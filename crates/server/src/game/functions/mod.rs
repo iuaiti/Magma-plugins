@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use calcite_nbt::{Compound, Tag};
 
-use super::commands::Chain;
+use super::commands::{Chain, Commands};
 use super::packs::PACKS;
 use macros::Macro;
 
@@ -53,10 +53,10 @@ impl CommandFunction {
         matches!(self.body, Body::Macro(_))
     }
 
-    pub fn instantiate(&self, arguments: Option<&Compound>) -> Result<Rc<Instantiated>, Instantiation> {
+    pub fn instantiate(&self, commands: &Commands, arguments: Option<&Compound>) -> Result<Rc<Instantiated>, Instantiation> {
         match &self.body {
             Body::Plain(function) => Ok(Rc::clone(function)),
-            Body::Macro(function) => function.instantiate(&self.id, arguments),
+            Body::Macro(function) => function.instantiate(commands, &self.id, arguments),
         }
     }
 }

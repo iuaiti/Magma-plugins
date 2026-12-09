@@ -16,7 +16,7 @@ use super::item_writes::{CommandSlots, Writable, modified, modifier_site};
 use super::message::{CommandError, escaped, failure, string as string_tag};
 use super::scoreboard::Tracker;
 use super::Target;
-use super::{COMMANDS, Ctx, Executor};
+use super::{Commands, Ctx, Executor};
 use crate::world::blocks::Pos;
 
 const ITEMS: &str = "minecraft:item";
@@ -78,16 +78,16 @@ pub fn executors() -> Vec<(String, Executor)> {
     list
 }
 
-fn distribution(context: &Ctx) -> Distribution {
-    match COMMANDS.tree.node(context.nodes[VERB_NODE].node).name() {
+fn distribution(commands: &Commands, context: &Ctx) -> Distribution {
+    match commands.tree.node(context.nodes[VERB_NODE].node).name() {
         FILL => Distribution::Fill,
         OVERRIDE => Distribution::Override,
         _ => Distribution::Replace,
     }
 }
 
-fn node_name(context: &Ctx, index: usize) -> &'static str {
-    COMMANDS.tree.node(context.nodes[index].node).name()
+fn node_name<'a>(commands: &'a Commands, context: &Ctx, index: usize) -> &'a str {
+    commands.tree.node(context.nodes[index].node).name()
 }
 
 pub(super) fn container_pos(game: &Game, context: &Ctx, name: &str, error: &'static str) -> Result<Pos, CommandError> {
@@ -104,7 +104,7 @@ enum Access {
 }
 
 fn access_targets(game: &Game, context: &Ctx) -> Result<Access, CommandError> {
-    if node_name(context, KIND_NODE) == BLOCK {
+    if node_name(&game.shared.commands, context, KIND_NODE) == BLOCK {
         return Ok(Access::Block(loaded_block_pos(game, context, context.source.level, TARGET)?));
     }
     Ok(Access::Entities(game.get_entities(entity(context, TARGET), &context.source)?.into_iter().map(Writable::of).collect()))
@@ -127,7 +127,7 @@ fn write_targets(game: &mut Game, context: &Ctx, access: Access, written: Writte
         let argument = loot_argument(context, MODIFIER);
         (argument, modifier_site(game, context.source.position, context.source.entity, argument))
     });
-    let mut provider = ItemProvider::new(items, distribution(context));
+    let mut provider = ItemProvider::new(items, distribution(&game.shared.commands, context));
     let mut counters = Counters::default();
     let selected = counters.add();
     let selector = Selector::tracking(written == Written::Modified, selected);
@@ -250,14 +250,15 @@ fn report(game: &Game, context: &Ctx, tracker: &Tracker, block: Option<Pos>, key
     ))
 }
 
-fn source_kind(context: &Ctx) -> &'static str {
-    let from = (0..context.nodes.len()).find(|&index| node_name(context, index) == FROM).expect("a source follows from");
-    node_name(context, from + 1)
+fn source_kind<'a>(commands: &'a Commands, context: &Ctx) -> &'a str {
+    let from = (0..context.nodes.len()).find(|&index| node_name(commands, context, index) == FROM).expect("a source follows from");
+    node_name(commands, context, from + 1)
 }
 
 fn source_items(game: &mut Game, context: &Ctx) -> Result<Vec<ItemStack>, CommandError> {
     let slots = slot_source(context, SOURCE_SLOTS);
-    let items = source_slot_items(game, context, source_kind(context) == BLOCK, slots)?;
+    let from_block = source_kind(&game.shared.commands, context) == BLOCK;
+    let items = source_slot_items(game, context, from_block, slots)?;
     if items.is_empty() {
         return Err(no_such_source_slot(slots));
     }

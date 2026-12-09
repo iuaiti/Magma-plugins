@@ -44,7 +44,7 @@ impl Game {
     }
 
     pub(in crate::game) fn execute_function(&mut self, function: &CommandFunction, source: Source) {
-        let Ok(instantiated) = function.instantiate(None) else {
+        let Ok(instantiated) = function.instantiate(&self.shared.commands, None) else {
             return;
         };
         if self.queue_in_context(Rc::clone(&instantiated), Rc::clone(&source)) {

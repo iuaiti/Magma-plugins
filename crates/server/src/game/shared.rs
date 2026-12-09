@@ -91,6 +91,7 @@ pub struct Shared {
     difficulty: u8,
     pub crossbow_charging: CrossbowCharging,
     pub executing: bool,
+    pub(crate) commands: super::commands::Commands,
 }
 
 #[derive(Default)]
@@ -129,6 +130,7 @@ impl Shared {
             difficulty,
             crossbow_charging: CrossbowCharging::default(),
             executing: false,
+            commands: super::commands::Commands::empty(),
         };
         shared.set_difficulty(difficulty);
         for level in &mut shared.world.levels {

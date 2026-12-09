@@ -3,7 +3,7 @@ use std::rc::Rc;
 use calcite_brigadier::StringReader;
 use calcite_java::character::utf16_len;
 
-use super::super::commands::{Chain, Source, exception_text, parse_line};
+use super::super::commands::{Chain, Commands, Source, exception_text, parse_line};
 use super::macros::{Macro, MacroEntry};
 use super::template::StringTemplate;
 use super::{Body, CommandFunction, Instantiated, Thrown};
@@ -69,7 +69,7 @@ fn checked_length(line: &str) -> Result<(), LoadError> {
     check_length(line).map_err(|thrown| LoadError { exceptions: vec![thrown.line()] })
 }
 
-pub fn from_lines(id: &str, lines: &[&str], compilation: &Source) -> Result<CommandFunction, LoadError> {
+pub fn from_lines(commands: &Commands, id: &str, lines: &[&str], compilation: &Source) -> Result<CommandFunction, LoadError> {
     let mut plain: Vec<Rc<Chain>> = Vec::new();
     let mut macros: Option<Vec<MacroEntry>> = None;
     let mut parameters: Vec<String> = Vec::new();
@@ -129,7 +129,7 @@ pub fn from_lines(id: &str, lines: &[&str], compilation: &Source) -> Result<Comm
             });
             continue;
         }
-        let parsed = parse_line(&line, compilation)
+        let parsed = parse_line(commands, &line, compilation)
             .map_err(|error| LoadError::argument(format!("Whilst parsing command on line {number}: {}", exception_text(&error))))?;
         let parsed = Rc::new(parsed);
         match &mut macros {

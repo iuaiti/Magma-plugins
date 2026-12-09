@@ -4,7 +4,7 @@ use std::rc::Rc;
 use calcite_java::{format_decimal, string_hash};
 use calcite_nbt::{Compound, Tag};
 
-use super::super::commands::{Chain, Source, exception_text, parse_line};
+use super::super::commands::{Chain, Commands, Source, exception_text, parse_line};
 use super::super::text::Text;
 use super::template::StringTemplate;
 use super::{Instantiated, Instantiation};
@@ -39,7 +39,7 @@ impl Macro {
         }
     }
 
-    pub fn instantiate(&self, id: &str, arguments: Option<&Compound>) -> Result<Rc<Instantiated>, Instantiation> {
+    pub fn instantiate(&self, commands: &Commands, id: &str, arguments: Option<&Compound>) -> Result<Rc<Instantiated>, Instantiation> {
         let id_tag = || Tag::String(id.to_owned());
         let Some(arguments) = arguments else {
             return Err(Instantiation::Failed(Text::translatable("commands.function.error.missing_arguments", vec![id_tag()]).into_tag()));
@@ -62,12 +62,12 @@ impl Macro {
         if cache.len() >= MAX_CACHE_ENTRIES {
             cache.remove(0);
         }
-        let function = Rc::new(self.substitute_and_parse(id, &values)?);
+        let function = Rc::new(self.substitute_and_parse(commands, id, &values)?);
         cache.push((values, Rc::clone(&function)));
         Ok(function)
     }
 
-    fn substitute_and_parse(&self, id: &str, values: &[String]) -> Result<Instantiated, Instantiation> {
+    fn substitute_and_parse(&self, commands: &Commands, id: &str, values: &[String]) -> Result<Instantiated, Instantiation> {
         let mut lines = Vec::with_capacity(self.entries.len());
         for entry in &self.entries {
             match entry {
@@ -79,7 +79,7 @@ impl Macro {
                 } => {
                     let arguments: Vec<&str> = indices.iter().map(|&index| values[index].as_str()).collect();
                     let command = template.substitute(&arguments).map_err(Instantiation::Thrown)?;
-                    let line = parse_line(&command, compilation).map_err(|error| {
+                    let line = parse_line(commands, &command, compilation).map_err(|error| {
                         let arguments = vec![
                             Tag::String(id.to_owned()),
                             Tag::String(command.clone()),

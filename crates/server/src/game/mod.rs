@@ -57,7 +57,7 @@ mod dragon_breath;
 mod dragon_fight;
 mod dragon_respawn;
 mod entity_portals;
-mod commands;
+pub(crate) mod commands;
 mod command_blocks;
 mod command_editing;
 mod structure_blocks;
@@ -138,6 +138,7 @@ mod rule_changes;
 mod saving;
 mod scoreboard;
 mod shared;
+mod plugin_bridge;
 mod sleepers;
 mod sounds;
 mod spawning;
@@ -291,6 +292,7 @@ pub struct Game {
     brush_dispenser_failed: bool,
     tnt_dispenser_failed: bool,
     usage: Option<crate::usage_stats::UsageStats>,
+    plugins: Option<crate::plugin::PluginHost>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -300,7 +302,7 @@ pub enum Stop {
 }
 
 impl Game {
-    pub fn new(events: Receiver<Event>, wake: Wake, open: Arc<AtomicUsize>, shared: Shared, (packs, resources): (packs::Packs, LoadedResources)) -> Result<Game, String> {
+    pub fn new(events: Receiver<Event>, wake: Wake, open: Arc<AtomicUsize>, shared: Shared, (packs, mut resources): (packs::Packs, LoadedResources)) -> Result<Game, String> {
         LazyLock::force(&packs::PACKS);
         let mut scoreboard = Scoreboard::mirrored(shared.world.loot.scores.clone());
         let folder = shared.world.dir.join(saving::SAVED_DATA_FOLDER);
@@ -363,12 +365,17 @@ impl Game {
             brush_dispenser_failed: false,
             tnt_dispenser_failed: false,
             usage: crate::usage_stats::UsageStats::start(),
+            plugins: None,
         };
         game.shared.world.rules.set_features(&game.packs.features.names());
         let redstone_experiments = game.packs.features.intersects(packs::Features::from_names([crate::world::redstone::EXPERIMENT]).0);
         for level in &mut game.shared.world.levels {
             level.set_redstone_experiments(redstone_experiments);
         }
+        game.shared.commands = resources
+            .commands
+            .take()
+            .expect("startup resources include command registry");
         game.install_resources(resources);
         game.prepare_world();
         Ok(game)
@@ -383,6 +390,7 @@ impl Game {
             if !self.is_headless() {
                 self.save_after_startup();
             }
+            self.load_plugins();
             self.shared.notifier.notify("server/started", None);
             if let Some(error) = self.shared.icon_error.take() {
                 log::error(&error);

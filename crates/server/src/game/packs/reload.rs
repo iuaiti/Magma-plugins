@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use calcite_advancements::{build, install_advancements};
 use calcite_data::{TagSet, install_recipes, install_tags, restore_tags, tags};
@@ -45,6 +45,7 @@ fn structure_files(resources: &Resources) -> HashMap<String, Vec<u8>> {
 pub struct LoadedResources {
     pub library: FunctionLibrary,
     pub structures: HashMap<String, Vec<u8>>,
+    pub commands: Option<commands::Commands>,
 }
 
 pub fn load_startup_resources(packs: &Packs, world: &[LoadedRegistry], function_permission_level: u8) -> Result<LoadedResources, RegistryErrors> {
@@ -54,15 +55,17 @@ pub fn load_startup_resources(packs: &Packs, world: &[LoadedRegistry], function_
     install_tags(load_registry_tags(&resources, None, WORKER_THREAD));
     calcite_worldgen::tables::install(world);
     commands::set_features(packs.features.names());
-    LazyLock::force(&commands::COMMANDS);
+    let commands = commands::Commands::load().unwrap_or_else(|error| panic!("{error}"));
     let compilation: Source = Rc::new(CommandSource::compilation(function_permission_level));
-    let (loaded, recipes) = load_reloadable_resources(&resources, previous, &compilation, (true, MAIN_THREAD))?;
+    let (mut loaded, recipes) = load_reloadable_resources(&commands, &resources, previous, &compilation, (true, MAIN_THREAD))?;
+    loaded.commands = Some(commands);
     Game::install_recipes(recipes, false);
     crate::game::enchanted_conditions::decode_enchantment_conditions();
     Ok(loaded)
 }
 
 fn load_reloadable_resources(
+    commands: &commands::Commands,
     resources: &Resources,
     previous: Arc<TagSet>,
     compilation: &Source,
@@ -85,8 +88,8 @@ fn load_reloadable_resources(
         super::super::gametest::load_test_environments();
         super::super::gametest::load_test_instances();
     }
-    let library = FunctionLibrary::load(&FunctionLoad { resources, compilation, thread });
-    Ok((LoadedResources { library, structures: structure_files(resources) }, finalize(recipes)))
+    let library = FunctionLibrary::load(&FunctionLoad { commands, resources, compilation, thread });
+    Ok((LoadedResources { library, structures: structure_files(resources), commands: None }, finalize(recipes)))
 }
 
 impl Game {
@@ -96,7 +99,7 @@ impl Game {
         let resources = Resources::open(&selected, Some(SERVER_THREAD));
         let previous = tags();
         install_tags(load_registry_tags(&resources, Some(&previous), SERVER_THREAD));
-        load_reloadable_resources(&resources, previous, &self.compilation_source(), (false, SERVER_THREAD))
+        load_reloadable_resources(&self.shared.commands, &resources, previous, &self.compilation_source(), (false, SERVER_THREAD))
     }
 
     pub(in crate::game) fn install_resources(&mut self, loaded: LoadedResources) {

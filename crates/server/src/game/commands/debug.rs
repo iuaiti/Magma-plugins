@@ -79,7 +79,7 @@ fn trace_functions(game: &mut Game, control: &mut Control, sender: &Source, chai
             control.trace_here();
             let traced = traced_source(sender);
             for function in &functions {
-                match function.instantiate(None) {
+                match function.instantiate(&game.shared.commands, None) {
                     Ok(instantiated) => {
                         tracked.push((Rc::clone(&function.id), instantiated.lines.len()));
                         control.queue(Action::TraceLine(Rc::clone(&function.id)));

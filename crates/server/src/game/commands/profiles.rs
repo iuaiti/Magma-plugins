@@ -39,7 +39,7 @@ impl Game {
         let (Some(player), Some(peer)) = (self.player(id), self.peers.get(&id)) else {
             return;
         };
-        player.send_permission_level(&peer.commands, self.shared.players.op_level(player.profile.id));
+        player.send_permission_level(&peer.commands, self.shared.players.op_level(player.profile.id), &self.shared.commands);
     }
 
     pub(in crate::game) fn kick_unlisted_players(&mut self) {

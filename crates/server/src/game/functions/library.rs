@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use calcite_data::NameHasher;
 use calcite_java::{hash_map_order, identifier_hash};
 
-use super::super::commands::Source;
+use super::super::commands::{Commands, Source};
 use super::super::packs::{PACKS, Resources, build_tags, load_tags, tags_dir};
 use super::CommandFunction;
 use super::parse::{LoadError, from_lines, split_lines};
@@ -49,6 +49,7 @@ impl fmt::Debug for FunctionCache {
 }
 
 pub struct FunctionLoad<'a> {
+    pub commands: &'a Commands,
     pub resources: &'a Resources,
     pub compilation: &'a Source,
     pub thread: &'a str,
@@ -64,7 +65,7 @@ impl FunctionLibrary {
                 continue;
             };
             let parsed = match resource.read() {
-                Ok(text) => from_lines(&id, &split_lines(&text), load.compilation),
+                Ok(text) => from_lines(load.commands, &id, &split_lines(&text), load.compilation),
                 Err(error) => Err(LoadError {
                     exceptions: vec![format!("java.io.UncheckedIOException: {error}")],
                 }),

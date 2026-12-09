@@ -7,7 +7,7 @@ use super::super::Game;
 use super::super::text::Text;
 use super::arguments::{boolean, integer};
 use super::message::{CommandError, failure, string};
-use super::{COMMANDS, Ctx, Executor};
+use super::{Commands, Ctx, Executor};
 use crate::log;
 use crate::messages::ConnectionId;
 
@@ -25,8 +25,8 @@ pub fn executors() -> Vec<(String, Executor)> {
     list
 }
 
-fn rule_of(context: &Ctx) -> usize {
-    let literal = COMMANDS.tree.node(context.nodes[RULE_NODE].node).name();
+fn rule_of(commands: &Commands, context: &Ctx) -> usize {
+    let literal = commands.tree.node(context.nodes[RULE_NODE].node).name();
     let name = literal.strip_prefix(NAMESPACE_PREFIX).unwrap_or(literal);
     game_rules()
         .iter()
@@ -35,7 +35,7 @@ fn rule_of(context: &Ctx) -> usize {
 }
 
 pub(super) fn query(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {
-    let id = rule_of(context);
+    let id = rule_of(&game.shared.commands, context);
     let value = game.shared.world.rules.get(id).expect("only enabled rules have commands");
     game.send_success(
         &context.source,
@@ -49,7 +49,7 @@ pub(super) fn query(game: &mut Game, context: &Ctx) -> Result<i32, CommandError>
 }
 
 pub(super) fn set(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {
-    let id = rule_of(context);
+    let id = rule_of(&game.shared.commands, context);
     let rule = &game_rules()[id];
     let value = match rule.kind {
         GameRuleKind::Bool { .. } => RuleValue::Bool(boolean(context, "value")),

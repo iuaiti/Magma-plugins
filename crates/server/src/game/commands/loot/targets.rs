@@ -7,7 +7,7 @@ use super::super::arguments::{entity, integer, position};
 use super::super::blocks::loaded_block_pos;
 use super::super::give::broadcast_inventory;
 use super::super::message::{CommandError, failure, runtime_exception};
-use super::super::{COMMANDS, Ctx, Target};
+use super::super::{Ctx, Target};
 use crate::game::entities::SlotWritten;
 use super::Used;
 use crate::world::blocks::Pos;
@@ -23,9 +23,10 @@ const VERB_NODE: usize = 1;
 const KIND_NODE: usize = 2;
 
 pub fn deliver(game: &mut Game, context: &Ctx, drops: Vec<ItemStack>) -> Result<Used, CommandError> {
-    let name = |index: usize| context.nodes.get(index).map(|node| COMMANDS.tree.node(node.node).name());
     let mut used = Used::default();
-    match (name(VERB_NODE), name(KIND_NODE)) {
+    let verb = context.nodes.get(VERB_NODE).map(|node| game.shared.commands.tree.node(node.node).name());
+    let kind = context.nodes.get(KIND_NODE).map(|node| game.shared.commands.tree.node(node.node).name());
+    match (verb, kind) {
         (Some("replace"), Some("entity")) => replace_entity(game, context, &drops, &mut used)?,
         (Some("replace"), _) => replace_block(game, context, &drops, &mut used)?,
         (Some("insert"), _) => insert(game, context, &drops, &mut used)?,

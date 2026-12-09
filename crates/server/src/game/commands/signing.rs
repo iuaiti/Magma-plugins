@@ -9,7 +9,7 @@ use super::super::text::Text;
 use super::super::{Game, Listener};
 use super::arguments::{Parser, Value};
 use super::source::{Origin, Source};
-use super::{COMMANDS, Parse, parse_command};
+use super::{Commands, Parse, finish_parsing, parse_command, parse_line};
 use crate::log;
 use crate::messages::ConnectionId;
 
@@ -20,24 +20,24 @@ struct SignableArgument {
     value: String,
 }
 
-fn signable_arguments(parse: &Parse, command: &str) -> Vec<SignableArgument> {
+fn signable_arguments(commands: &Commands, parse: &Parse, command: &str) -> Vec<SignableArgument> {
     let root = parse.context.root;
     let mut arguments = Vec::new();
-    visit_node_arguments(&parse.context, command, &mut arguments);
+    visit_node_arguments(commands, &parse.context, command, &mut arguments);
     let mut context = &parse.context;
     while let Some(child) = context.child.as_deref() {
         if child.root == root {
             break;
         }
-        visit_node_arguments(child, command, &mut arguments);
+        visit_node_arguments(commands, child, command, &mut arguments);
         context = child;
     }
     arguments
 }
 
-fn visit_node_arguments(context: &ContextBuilder<Source, Value>, command: &str, arguments: &mut Vec<SignableArgument>) {
+fn visit_node_arguments(commands: &Commands, context: &ContextBuilder<Source, Value>, command: &str, arguments: &mut Vec<SignableArgument>) {
     for parsed in &context.nodes {
-        let Kind::Argument { name, parser: Parser::Message } = &COMMANDS.tree.node(parsed.node).kind else {
+        let Kind::Argument { name, parser: Parser::Message } = &commands.tree.node(parsed.node).kind else {
             continue;
         };
         if let Some((_, value)) = context.arguments.iter().find(|(argument, _)| argument == name) {
@@ -51,9 +51,16 @@ fn visit_node_arguments(context: &ContextBuilder<Source, Value>, command: &str, 
 
 impl Game {
     pub(in crate::game) fn perform_unsigned_player_command(&mut self, id: ConnectionId, source: Source, command: &str) {
-        let parse = parse_command(source, command);
         let enforced = self.shared.services.enforces_secure_profile(&self.shared.properties);
-        if enforced && !signable_arguments(&parse, command).is_empty() {
+        let parsed = {
+            let parse = parse_command(&self.shared.commands, Rc::clone(&source), command);
+            if enforced && !signable_arguments(&self.shared.commands, &parse, command).is_empty() {
+                None
+            } else {
+                Some(finish_parsing(&self.shared.commands, &parse, command))
+            }
+        };
+        let Some(parsed) = parsed else {
             let name = self.player(id).map(|player| player.profile.name.clone()).unwrap_or_default();
             log::error(&format!(
                 "Received unsigned command packet from {name}, but the command requires signable arguments: {command}"
@@ -61,8 +68,8 @@ impl Game {
             let message = Text::translatable(INVALID_COMMAND_SIGNATURE, Vec::new()).color("red").into_tag();
             self.tell(Origin::Player(id), &message);
             return;
-        }
-        self.perform_parsed(parse, command);
+        };
+        self.perform_finished(source, parsed, command);
     }
 
     pub(in crate::game) fn perform_signed_player_command(
@@ -71,14 +78,17 @@ impl Game {
         source: Source,
         request: &SignedCommandRequest,
     ) {
-        let mut parse = parse_command(source, &request.command);
-        let expected = signable_arguments(&parse, &request.command);
+        let expected = {
+            let parse = parse_command(&self.shared.commands, Rc::clone(&source), &request.command);
+            signable_arguments(&self.shared.commands, &parse, &request.command)
+        };
         match self.collect_signed_arguments(id, request, &expected) {
             Ok(signed) => {
-                let mut source = (*parse.context.source).clone();
-                source.signed_arguments = signed;
-                parse.context.source = Rc::new(source);
-                self.perform_parsed(parse, &request.command);
+                let mut updated = (*source).clone();
+                updated.signed_arguments = signed;
+                let updated = Rc::new(updated);
+                let parsed = parse_line(&self.shared.commands, &request.command, &updated);
+                self.perform_finished(updated, parsed, &request.command);
             }
             Err(problem) => {
                 if let Some(peer) = self.peers.get(&id)

@@ -25,6 +25,7 @@ mod network;
 mod options;
 mod outbox;
 mod physics;
+mod plugin;
 mod players;
 mod properties;
 mod registry_sync;

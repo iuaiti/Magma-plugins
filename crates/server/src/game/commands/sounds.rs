@@ -10,7 +10,7 @@ use super::super::{Game, send};
 use super::arguments::{entity, float, identifier, position};
 use super::message::{CommandError, Message, failure};
 use super::suggestions::{Builder, Suggester, suggest_resources};
-use super::{COMMANDS, Ctx, Executor};
+use super::{Commands, Ctx, Executor};
 
 const SOURCES: [&str; 11] = [
     "master", "music", "record", "weather", "block", "hostile", "neutral", "player", "ambient", "voice", "ui",
@@ -66,8 +66,8 @@ fn suggest_sounds(_: &Game, _: &Ctx, mut builder: Builder) -> Suggestions<Messag
     builder.build()
 }
 
-fn source_of(context: &Ctx) -> Option<i32> {
-    let literal = COMMANDS.tree.node(context.nodes.get(SOURCE_NODE)?.node).name();
+fn source_of(commands: &Commands, context: &Ctx) -> Option<i32> {
+    let literal = commands.tree.node(context.nodes.get(SOURCE_NODE)?.node).name();
     SOURCES.iter().position(|source| *source == literal).map(|index| index as i32)
 }
 
@@ -81,7 +81,7 @@ fn play_sound(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {
         None => game.source_player(&context.source).into_iter().collect(),
     };
     let name = identifier(context, SOUND);
-    let source = source_of(context).unwrap_or(MASTER);
+    let source = source_of(&game.shared.commands, context).unwrap_or(MASTER);
     let origin = match context.argument(POS) {
         Some(_) => position(context, POS).position(&context.source),
         None => context.source.position,
@@ -135,7 +135,7 @@ fn play_sound(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {
 
 fn stop_sound(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {
     let targets = game.get_players(entity(context, TARGETS), &context.source)?;
-    let source = source_of(context);
+    let source = source_of(&game.shared.commands, context);
     let sound = context.argument(SOUND).map(|_| identifier(context, SOUND));
     let packet = play::stop_sound(sound, source).expect("a command argument fits in a protocol string");
     for target in &targets {

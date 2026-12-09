@@ -133,6 +133,14 @@ impl PlayerLists {
         self.ops.entries().into_iter().map(|(_, op)| op.name()).collect()
     }
 
+    pub fn op_entries(&self) -> Vec<(u128, &str, u8, bool)> {
+        self.ops
+            .entries()
+            .into_iter()
+            .map(|(_, op)| (op.user().id, op.name(), op.level(), op.bypasses_player_limit))
+            .collect()
+    }
+
     pub fn is_banned(&self, id: u128) -> bool {
         self.bans.contains(&uuid_to_string(id))
     }

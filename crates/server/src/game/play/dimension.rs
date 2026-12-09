@@ -52,7 +52,7 @@ impl PlayListener {
         let spawn = common_spawn_info(&shared.world, transition.level, game_modes, last_death, self.timers.portal_cooldown);
         send_spawn_packet(commands, play::respawn(&spawn, KEEP_ALL), "respawn");
         send(commands, play::change_difficulty(shared.difficulty(), shared.world.data.difficulty_locked));
-        send_permission_level(commands, self.entity_id, shared.players.op_level(self.profile.id));
+        send_permission_level(commands, self.entity_id, shared.players.op_level(self.profile.id), &shared.commands);
     }
 
     pub fn leave_level_chunks(&mut self) {
