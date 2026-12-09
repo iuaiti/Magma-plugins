@@ -59,8 +59,8 @@ impl World {
     }
 
     fn pump_chunk(&mut self, crashes: Crashes) {
-        let ran = self.update_chunk_maps();
-        if !ran && let Some(result) = self.workers.wait(CHUNK_WAIT, crashes) {
+        let progressed = self.update_chunk_maps();
+        if !progressed && let Some(result) = self.workers.wait(CHUNK_WAIT, crashes) {
             self.apply_background(result);
         }
         while let Some(result) = self.workers.try_next(crashes) {
@@ -95,11 +95,11 @@ impl World {
 
     pub fn update_chunk_maps(&mut self) -> bool {
         let mobs = self.original_mobs();
-        let mut ran = false;
+        let mut progressed = false;
         for index in 0..self.levels.len() {
-            ran |= self.update_chunk_map(index, mobs);
+            progressed |= self.update_chunk_map(index, mobs);
         }
-        ran
+        progressed
     }
 
     fn update_chunk_map(&mut self, index: usize, mobs: OriginalMobs) -> bool {

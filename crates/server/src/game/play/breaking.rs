@@ -1,7 +1,7 @@
 use crate::outbox::Outbox;
 use crate::world::block_entities::ReleaseStatus;
 use calcite_data::game_rule_ids::BLOCK_DROPS;
-use calcite_data::{BlockState, DestroyRule, PlayerDestroyRule, TAGS, WillDestroyRule, registry};
+use calcite_data::{BlockState, DestroyRule, PlayerDestroyRule, WillDestroyRule, registry, tagged};
 use calcite_items::{EquipmentSlot, ItemStack, Patch, Value, item_tag};
 
 
@@ -53,16 +53,9 @@ pub(in crate::game) fn has_enchantment_tagged(tool: &ItemStack, tag: &str) -> bo
     let Some(Value::Map(enchantments)) = tool.component(ENCHANTMENTS) else {
         return false;
     };
-    let Some(members) = TAGS
-        .iter()
-        .find(|tags| tags.registry == ENCHANTMENT_REGISTRY)
-        .and_then(|tags| tags.tags.iter().find(|candidate| candidate.name == tag))
-    else {
-        return false;
-    };
     enchantments
         .iter()
-        .any(|(enchantment, _)| matches!(enchantment, Value::Reference(id) if members.entries.contains(id)))
+        .any(|(enchantment, _)| matches!(enchantment, Value::Reference(id) if tagged(ENCHANTMENT_REGISTRY, tag, *id)))
 }
 
 impl PlayListener {

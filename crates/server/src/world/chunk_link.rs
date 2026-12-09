@@ -72,13 +72,14 @@ impl Level {
         let Some(link) = self.link.take() else {
             return false;
         };
-        let mut ran = false;
+        let mut progressed = false;
         for pos in self.chunk_reads.take_touched() {
             self.chunk_map.add_ticket(pos, KINDS.unknown, RULES.levels.full);
         }
         loop {
             if self.chunk_map.update() {
                 self.chunk_reads.forget_recent();
+                progressed = true;
             }
             for (x, z) in self.chunk_map.take_reads() {
                 link.io.read(Request { level: link.level, x, z });
@@ -91,7 +92,7 @@ impl Level {
                 match self.run_step(link.level, step, link.mobs) {
                     Ran::Done => {
                         self.step_finished(step);
-                        ran = true;
+                        progressed = true;
                     }
                     Ran::Job(job) => link.submit(job),
                 }
@@ -99,7 +100,7 @@ impl Level {
         }
         self.link = Some(link);
         self.note_levelled();
-        ran
+        progressed
     }
 
     pub fn refresh_read_levels(&mut self) {
