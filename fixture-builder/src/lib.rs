@@ -1,12 +1,17 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-wit_bindgen::generate!({
-    path: "../crates/server/wit/pumpkin/v0.1",
-    world: "plugin",
-});
+mod wit {
+    wit_bindgen::generate!({
+        path: "../crates/server/wit/pumpkin/v0.1",
+        world: "plugin",
+    });
 
-use exports::pumpkin::plugin::metadata::{Guest as MetadataGuest, PluginMetadata};
-use pumpkin::plugin::{
+    use super::PluginComponent;
+    export!(PluginComponent);
+}
+
+use wit::exports::pumpkin::plugin::metadata::{Guest as MetadataGuest, PluginMetadata};
+use wit::pumpkin::plugin::{
     command::{
         Arg, ArgumentType, Command, CommandError, CommandNode, CommandSender,
         CommandSuggestion, CommandSuggestions, ConsumedArgs, StringType, SuggestionRequest,
@@ -14,7 +19,7 @@ use pumpkin::plugin::{
     common::NamedColor,
     context::Context,
     event::{Event, EventPriority, EventType},
-    ipc::{IpcMessage, PluginId},
+    ipc::{self, IpcMessage, PluginId},
     logging::{self, Level},
     scheduler,
     server::Server,
@@ -27,8 +32,6 @@ static TICK_STARTS: AtomicU32 = AtomicU32::new(0);
 static TICK_ENDS: AtomicU32 = AtomicU32::new(0);
 
 struct PluginComponent;
-
-export!(PluginComponent);
 
 impl MetadataGuest for PluginComponent {
     fn get_metadata() -> PluginMetadata {
@@ -43,7 +46,7 @@ impl MetadataGuest for PluginComponent {
     }
 }
 
-impl Guest for PluginComponent {
+impl wit::Guest for PluginComponent {
     fn init_plugin() {
         INITIALIZED.store(true, Ordering::SeqCst);
     }
@@ -121,7 +124,7 @@ impl Guest for PluginComponent {
             99 => {
                 // Intentionally calls an unimplemented Phase 3 import so the host's
                 // `define_unknown_imports_as_traps` traps cleanly at this call site.
-                let _ = pumpkin::plugin::ipc::send_ipc_message("other", b"ping");
+                let _ = ipc::send_ipc_message("other", b"ping");
                 Ok(0)
             }
             _ => Err(CommandError::CommandFailed(TextComponent::text(
