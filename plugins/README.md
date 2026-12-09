@@ -7,13 +7,14 @@ Place compiled WebAssembly plugin components (`*.wasm`) built against Pumpkin's 
 ```text
 plugins/
 ├── my_plugin.wasm        # Loaded alphabetically before the first server tick
-└── my_plugin/            # Plugin data folder path returned by context.get-data-folder()
+└── my_plugin/            # Host data folder preopened at guest path "data"
 ```
 
 - **Discovery:** At startup (`Game::load_plugins`), the server automatically creates `plugins/` if it does not exist yet, then scans `plugins/*.wasm` synchronously in sorted path order.
 - **Lifecycle:** Each component is instantiated via Wasmtime (synchronous component model, Cranelift) and called in order: `init-plugin()` → `metadata::get-metadata()` → `on-load(context)`. On shutdown (`Game::stop` / crash stop), `on-unload(context)` is called for every loaded plugin.
-- **Data folder:** `context.get-data-folder()` returns `plugins/<file-stem>/`.
+- **Data folder:** `context.get-data-folder()` returns `"data"`, which is preopened (read/write) via WASI Preview 2 to `plugins/<file-stem>/` on the host (auto-created on plugin load).
 - **Active plugin list:** Run `/plugin` (or `/plugins`) from the console, RCON, or in-game chat to view active plugins along with their version, description, and authors (trapped/disabled plugins are excluded).
+- **Dynamic `handle-event` tick fallback:** If a `v0.1` plugin was built against an older `v0.1` snapshot with drifted unused packet/event fields (such as `s-spectate-entity.target: uuid` vs `s32`), `handle-event` falls back to dynamic tick-event dispatch (`server-tick-start-event`, `server-tick-end-event`) instead of rejecting the plugin at instantiation.
 
 ## Implemented vs. Trapped WIT Interfaces (`pumpkin:plugin@0.1.0`)
 
@@ -29,4 +30,4 @@ The full v0.1 WIT definitions live in [crates/server/wit/pumpkin/v0.1/](../crate
 | `command` | Live | Dynamic Brigadier registration (`command`, `command-node`), `handle-command` execution, `handle-command-suggestion` tab completion, `consumed-args.get-value`, `command-sender` queries and replies (`send-message`, `send-system-message`, `send-error`), and automatic client command tree refresh (`world` returns `none`, `get-locale` returns `en-us`, `require-with-handler-id` is a no-op). |
 | `player` | Partial (read-only + chat) | **Live:** `player.get-id`, `player.get-name`, `player.get-permission-level`, `player.get-display-name`, `player.send-system-message`.<br>**Traps:** all mutation, movement, inventory, kick/ban, packet, `java-player`, and `bedrock-player` methods. |
 | `gui`, `scoreboard`, `i18n`, `world`, `entity`, `boss-bar`, `forms`, `java-dialogs`, `status-effect`, `block-entity`, `ipc`, `attributes`, `advancement`, `recipe`, `inventory`, `datapack`, `enchantments`, `damage-types`, `screens`, `statistics`, `display`, `game-rules`, `game-events`, `potions`, `entity-statuses` | Traps | Unimplemented (Phase 3 / out of scope). Unknown imports trap at the call site without preventing plugin instantiation. |
-| Minimal WASI P2 | Shimmed | `wasi:random/insecure-seed@0.2.*`, `wasi:random/random@0.2.*`, and `wasi:cli/environment@0.2.*` are provided for `wasm32-wasip2` components; unimplemented WASI interfaces trap if called. |
+| WASI Preview 2 (`wasmtime-wasi` P2) | Live | Synchronous WASI P2 via `wasmtime_wasi::p2::add_to_linker_sync`: `filesystem` (`preopens`, `types` sandboxed read/write at guest path `"data"` -> `plugins/<file-stem>/`), `io`, `clocks`, `random`, `cli` (inherited stdout/stderr), and `sockets` (network access denied by default); semver-compatible across `wasi:*@0.2.x` (`0.2.9`, `0.2.12`, etc.). `wasi:http` remains unimplemented and traps if called. |

@@ -86,7 +86,7 @@ fn loads_fixture_metadata_and_lifecycle() {
     let (id, actions) = host
         .load_bytes(
             "magma_test_plugin",
-            "plugins/magma-test-plugin",
+            None,
             FIXTURE_WASM,
             test_snapshot(Vec::new()),
             0,
@@ -128,7 +128,7 @@ fn phase1_logging_server_text_scheduler_and_tick_events() {
     let (id, _) = host
         .load_bytes(
             "magma_test_plugin",
-            "plugins/magma-test-plugin",
+            None,
             FIXTURE_WASM,
             snapshot.clone(),
             0,
@@ -182,7 +182,7 @@ fn phase2_commands_registration_execution_suggestions_and_packet() {
     let (plugin_id, actions) = host
         .load_bytes(
             "magma_test_plugin",
-            "plugins/magma-test-plugin",
+            None,
             FIXTURE_WASM,
             snapshot.clone(),
             0,
@@ -303,7 +303,7 @@ fn unknown_import_traps_legibly_without_crashing() {
     let (trapping_id, trapping_actions) = host
         .load_bytes(
             "magma_test_plugin_trap",
-            "plugins/magma-test-plugin-trap",
+            None,
             FIXTURE_WASM,
             snapshot.clone(),
             0,
@@ -313,7 +313,7 @@ fn unknown_import_traps_legibly_without_crashing() {
     let (healthy_id, healthy_actions) = host
         .load_bytes(
             "magma_test_plugin_healthy",
-            "plugins/magma-test-plugin-healthy",
+            None,
             FIXTURE_WASM,
             snapshot.clone(),
             0,
@@ -506,6 +506,10 @@ fn load_dir_creates_missing_plugins_directory_and_loads_wasm() {
     std::fs::write(dir.join("fixture.wasm"), FIXTURE_WASM).expect("write fixture wasm");
     let mut loaded_host = PluginHost::new().expect("create wasmtime engine");
     let loaded_actions = loaded_host.load_dir(&dir, &snapshot, 0);
+    assert!(
+        dir.join("fixture").is_dir(),
+        "load_dir creates preopen data dir"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 
     assert!(!loaded_actions.is_empty());
@@ -534,19 +538,12 @@ fn builtin_plugin_command_parses_encodes_and_excludes_trapped_plugins() {
     let mut host = PluginHost::new().expect("create wasmtime engine");
     let snapshot = test_snapshot(sample_players());
     let (trapping_id, trapping_actions) = host
-        .load_bytes(
-            "trap_plugin",
-            "plugins/trap-plugin",
-            FIXTURE_WASM,
-            snapshot.clone(),
-            0,
-            true,
-        )
+        .load_bytes("trap_plugin", None, FIXTURE_WASM, snapshot.clone(), 0, true)
         .expect("load first fixture");
     let (_healthy_id, _) = host
         .load_bytes(
             "healthy_plugin",
-            "plugins/healthy-plugin",
+            None,
             FIXTURE_WASM,
             snapshot.clone(),
             0,
@@ -581,4 +578,72 @@ fn builtin_plugin_command_parses_encodes_and_excludes_trapped_plugins() {
     );
     assert!(trapped.is_err());
     assert_eq!(host.active_plugins().len(), 1);
+}
+
+#[test]
+fn dynamic_handle_event_dispatches_tick_events() {
+    let mut host = PluginHost::new().expect("create wasmtime engine");
+    let snapshot = test_snapshot(Vec::new());
+    let (id, _) = host
+        .load_bytes(
+            "magma_test_plugin",
+            None,
+            FIXTURE_WASM,
+            snapshot.clone(),
+            0,
+            true,
+        )
+        .expect("load fixture plugin");
+
+    host.force_dynamic_handle_event(id);
+    host.dispatch_tick_start(1, &snapshot, 1);
+    host.dispatch_tick_end(1, 500_000, &snapshot, 1);
+
+    let logs = host.captured_logs(id);
+    assert!(logs.iter().any(|(_, msg)| msg == "tick-start received"));
+    assert!(logs.iter().any(|(_, msg)| msg == "tick-end received"));
+}
+
+#[test]
+fn wasi_p2_preopens_data_dir_and_context_returns_data() {
+    use wasmtime_wasi::filesystem::WasiFilesystemView as _;
+
+    use crate::plugin::bindings::generated::pumpkin::plugin::context::HostContext;
+    use crate::plugin::state::{GUEST_DATA_FOLDER, PluginState};
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let pid = std::process::id();
+    let dir = std::env::temp_dir().join(format!("magma_wasi_data_test_{pid}_{nanos}"));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let mut state = PluginState::new(
+        "wasi_test".to_owned(),
+        Some(&dir),
+        test_snapshot(Vec::new()),
+        false,
+    )
+    .expect("create PluginState with preopened data dir");
+
+    assert!(
+        dir.is_dir(),
+        "PluginState::new must create host data folder"
+    );
+
+    let ctx = state.push_context();
+    let folder = HostContext::get_data_folder(&mut state, ctx).expect("get_data_folder");
+    assert_eq!(folder, GUEST_DATA_FOLDER);
+
+    let preopens = wasmtime_wasi::p2::bindings::filesystem::preopens::Host::get_directories(
+        &mut state.filesystem(),
+    )
+    .expect("query WASI P2 preopens");
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(
+        preopens.iter().any(|(_, guest_path)| guest_path == "data"),
+        "expected preopened 'data' directory, got: {:?}",
+        preopens.iter().map(|(_, p)| p.as_str()).collect::<Vec<_>>()
+    );
 }

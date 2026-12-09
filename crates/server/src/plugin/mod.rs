@@ -14,15 +14,18 @@ use std::fs;
 use std::path::Path;
 
 use calcite_nbt::Tag;
-use wasmtime::component::{Component, HasSelf, Linker};
+use wasmtime::component::{Component, Func, HasSelf, Instance, Linker, Resource, TypedFunc, Val};
 use wasmtime::{Config, Engine, Store};
 
 use bindings::generated::exports::pumpkin::plugin::metadata::PluginMetadata;
-use bindings::generated::pumpkin::plugin::{
-    command::CommandError as WitCommandError,
-    event::{Event, ServerTickEndEventData, ServerTickStartEventData},
+use bindings::generated::pumpkin::plugin::command::{
+    CommandError as WitCommandError, CommandSender, CommandSuggestions, ConsumedArgs,
 };
-use bindings::generated::{Plugin, PluginPre};
+use bindings::generated::pumpkin::plugin::context::Context;
+use bindings::generated::pumpkin::plugin::event::{
+    Event, ServerTickEndEventData, ServerTickStartEventData,
+};
+use bindings::generated::pumpkin::plugin::server::Server;
 use host_scheduler::SchedulerTable;
 use state::{HostAction, PluginCommandArgValue, PluginState, SenderSnapshot, ServerSnapshot};
 
@@ -31,12 +34,227 @@ pub use host_command::{
     encode_command_tree_with_plugins, extract_consumed_args, register_spec_in_commands,
 };
 
+type LifecycleFunc = TypedFunc<(Resource<Context>,), (Result<(), String>,)>;
+type HandleEventTypedFunc = TypedFunc<(u32, Resource<Server>, Event), (Event,)>;
+type HandleCommandFunc = TypedFunc<
+    (
+        u32,
+        Resource<CommandSender>,
+        Resource<Server>,
+        Resource<ConsumedArgs>,
+    ),
+    (Result<i32, WitCommandError>,),
+>;
+type HandleSuggestionFunc = TypedFunc<
+    (
+        u32,
+        Resource<CommandSender>,
+        Resource<Server>,
+        SuggestionRequest,
+    ),
+    (CommandSuggestions,),
+>;
+type HandleTaskFunc = TypedFunc<(u32, Resource<Server>), ()>;
+
+enum HandleEventExport {
+    Typed(HandleEventTypedFunc),
+    Dynamic(Func),
+}
+
+impl HandleEventExport {
+    fn call_tick_start(
+        &self,
+        store: &mut Store<PluginState>,
+        handler_id: u32,
+        server: Resource<Server>,
+        tick: i32,
+    ) -> wasmtime::Result<()> {
+        match self {
+            Self::Typed(func) => {
+                let event = Event::ServerTickStartEvent(ServerTickStartEventData { tick });
+                let _ = func.call(&mut *store, (handler_id, server, event))?;
+                Ok(())
+            }
+            Self::Dynamic(func) => {
+                let payload = Val::Record(vec![("tick".to_owned(), Val::S32(tick))]);
+                let event_val = Val::Variant(
+                    "server-tick-start-event".to_owned(),
+                    Some(Box::new(payload)),
+                );
+                call_dynamic_event(func, store, handler_id, server, event_val)
+            }
+        }
+    }
+
+    fn call_tick_end(
+        &self,
+        store: &mut Store<PluginState>,
+        handler_id: u32,
+        server: Resource<Server>,
+        tick: i32,
+        duration_nanos: i64,
+    ) -> wasmtime::Result<()> {
+        match self {
+            Self::Typed(func) => {
+                let event = Event::ServerTickEndEvent(ServerTickEndEventData {
+                    tick,
+                    duration_nanos,
+                });
+                let _ = func.call(&mut *store, (handler_id, server, event))?;
+                Ok(())
+            }
+            Self::Dynamic(func) => {
+                let payload = Val::Record(vec![
+                    ("tick".to_owned(), Val::S32(tick)),
+                    ("duration-nanos".to_owned(), Val::S64(duration_nanos)),
+                ]);
+                let event_val =
+                    Val::Variant("server-tick-end-event".to_owned(), Some(Box::new(payload)));
+                call_dynamic_event(func, store, handler_id, server, event_val)
+            }
+        }
+    }
+}
+
+fn call_dynamic_event(
+    func: &Func,
+    store: &mut Store<PluginState>,
+    handler_id: u32,
+    server: Resource<Server>,
+    event_val: Val,
+) -> wasmtime::Result<()> {
+    let server_is_borrow = matches!(
+        func.ty(&*store).params().nth(1).map(|(_, ty)| ty),
+        Some(wasmtime::component::Type::Borrow(_))
+    );
+    let server_any = server.try_into_resource_any(&mut *store)?;
+    let mut results = [Val::Bool(false)];
+    func.call(
+        &mut *store,
+        &[Val::U32(handler_id), Val::Resource(server_any), event_val],
+        &mut results,
+    )?;
+    if server_is_borrow {
+        server_any.resource_drop(&mut *store)?;
+    }
+    for val in results {
+        drop_val_resources(val, &mut *store);
+    }
+    Ok(())
+}
+
+fn drop_val_resources(val: Val, store: &mut Store<PluginState>) {
+    match val {
+        Val::Resource(res) => {
+            let _ = res.resource_drop(&mut *store);
+        }
+        Val::List(items) | Val::Tuple(items) | Val::FixedLengthList(items) => {
+            for item in items {
+                drop_val_resources(item, store);
+            }
+        }
+        Val::Map(entries) => {
+            for (key, value) in entries {
+                drop_val_resources(key, store);
+                drop_val_resources(value, store);
+            }
+        }
+        Val::Record(fields) => {
+            for (_, value) in fields {
+                drop_val_resources(value, store);
+            }
+        }
+        Val::Variant(_, Some(inner)) | Val::Option(Some(inner)) => {
+            drop_val_resources(*inner, store);
+        }
+        Val::Result(Ok(Some(inner)) | Err(Some(inner))) => {
+            drop_val_resources(*inner, store);
+        }
+        _ => {}
+    }
+}
+
+struct PluginExports {
+    init_plugin: TypedFunc<(), ()>,
+    get_metadata: TypedFunc<(), (PluginMetadata,)>,
+    on_load: LifecycleFunc,
+    on_unload: LifecycleFunc,
+    handle_event: HandleEventExport,
+    handle_command: HandleCommandFunc,
+    handle_command_suggestion: HandleSuggestionFunc,
+    handle_task: HandleTaskFunc,
+}
+
+impl PluginExports {
+    fn from_instance(
+        engine: &Engine,
+        component: &Component,
+        instance: &Instance,
+        store: &mut Store<PluginState>,
+        label: &str,
+    ) -> wasmtime::Result<Self> {
+        let metadata_iface_name = component
+            .component_type()
+            .exports(engine)
+            .find_map(|(name, _)| {
+                (name == "pumpkin:plugin/metadata"
+                    || name.starts_with("pumpkin:plugin/metadata@0.1."))
+                .then(|| name.to_owned())
+            })
+            .ok_or_else(|| wasmtime::format_err!("missing export `pumpkin:plugin/metadata`"))?;
+        let metadata_iface = instance
+            .get_export_index(&mut *store, None, &metadata_iface_name)
+            .ok_or_else(|| wasmtime::format_err!("missing export `{metadata_iface_name}`"))?;
+        let get_metadata_idx = instance
+            .get_export_index(&mut *store, Some(&metadata_iface), "get-metadata")
+            .ok_or_else(|| {
+                wasmtime::format_err!("missing export `get-metadata` in `{metadata_iface_name}`")
+            })?;
+
+        let init_plugin = instance.get_typed_func::<(), ()>(&mut *store, "init-plugin")?;
+        let get_metadata =
+            instance.get_typed_func::<(), (PluginMetadata,)>(&mut *store, &get_metadata_idx)?;
+        let on_load: LifecycleFunc = instance.get_typed_func(&mut *store, "on-load")?;
+        let on_unload: LifecycleFunc = instance.get_typed_func(&mut *store, "on-unload")?;
+        let handle_event = match instance
+            .get_typed_func::<(u32, Resource<Server>, Event), (Event,)>(&mut *store, "handle-event")
+        {
+            Ok(func) => HandleEventExport::Typed(func),
+            Err(err) => {
+                let Some(dynamic) = instance.get_func(&mut *store, "handle-event") else {
+                    return Err(err);
+                };
+                crate::log::warn(&format!(
+                    "[plugin:{label}] handle-event ABI differs from vendored v0.1 WIT ({err:#}); using dynamic tick event dispatch"
+                ));
+                HandleEventExport::Dynamic(dynamic)
+            }
+        };
+        let handle_command: HandleCommandFunc =
+            instance.get_typed_func(&mut *store, "handle-command")?;
+        let handle_command_suggestion: HandleSuggestionFunc =
+            instance.get_typed_func(&mut *store, "handle-command-suggestion")?;
+        let handle_task: HandleTaskFunc = instance.get_typed_func(&mut *store, "handle-task")?;
+
+        Ok(Self {
+            init_plugin,
+            get_metadata,
+            on_load,
+            on_unload,
+            handle_event,
+            handle_command,
+            handle_command_suggestion,
+            handle_task,
+        })
+    }
+}
+
 pub struct LoadedPlugin {
     pub name: String,
     pub version: String,
     pub metadata: PluginMetadata,
     store: Store<PluginState>,
-    instance: Plugin,
+    exports: PluginExports,
     tick_start_handlers: Vec<u32>,
     tick_end_handlers: Vec<u32>,
     unloaded: bool,
@@ -166,7 +384,7 @@ impl PluginHost {
                 .file_stem()
                 .map(|stem| stem.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "plugin".to_owned());
-            let data_folder = dir.join(&label).to_string_lossy().into_owned();
+            let host_data_dir = dir.join(&label);
             let bytes = match fs::read(&path) {
                 Ok(bytes) => bytes,
                 Err(err) => {
@@ -176,7 +394,7 @@ impl PluginHost {
             };
             match self.load_bytes(
                 &label,
-                &data_folder,
+                Some(&host_data_dir),
                 &bytes,
                 snapshot.clone(),
                 current_tick,
@@ -197,7 +415,7 @@ impl PluginHost {
     pub fn load_bytes(
         &mut self,
         label: &str,
-        data_folder: &str,
+        host_data_dir: Option<&Path>,
         bytes: &[u8],
         snapshot: ServerSnapshot,
         current_tick: u64,
@@ -233,32 +451,32 @@ impl PluginHost {
 
         host_server::register_readonly_player(&mut linker)?;
         bindings::register_trapped_resource_types(&mut linker)?;
-        bindings::register_minimal_wasi(&mut linker, &self.engine, &component)?;
+        wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
         linker.define_unknown_imports_as_traps(&component)?;
 
         let mut store = Store::new(
             &self.engine,
-            PluginState::new(
-                label.to_owned(),
-                data_folder.to_owned(),
-                snapshot,
-                capture_logs,
-            ),
+            PluginState::new(label.to_owned(), host_data_dir, snapshot, capture_logs)?,
         );
         let instance_pre = linker.instantiate_pre(&component)?;
-        let plugin_pre = PluginPre::new(instance_pre)?;
-        let instance = plugin_pre.instantiate(&mut store)?;
+        let raw_instance = instance_pre.instantiate(&mut store)?;
+        let exports = PluginExports::from_instance(
+            &self.engine,
+            &component,
+            &raw_instance,
+            &mut store,
+            label,
+        )?;
 
-        instance.call_init_plugin(&mut store)?;
-        let metadata = instance
-            .pumpkin_plugin_metadata()
-            .call_get_metadata(&mut store)?;
+        exports.init_plugin.call(&mut store, ())?;
+        let (metadata,) = exports.get_metadata.call(&mut store, ())?;
         let plugin_name = metadata.name.clone();
         let plugin_version = metadata.version.clone();
         store.data_mut().plugin_name.clone_from(&plugin_name);
 
         let ctx = store.data_mut().push_context();
-        match instance.call_on_load(&mut store, ctx)? {
+        let (load_result,) = exports.on_load.call(&mut store, (ctx,))?;
+        match load_result {
             Ok(()) => {}
             Err(reason) => {
                 return Err(wasmtime::format_err!(
@@ -275,7 +493,7 @@ impl PluginHost {
             version: plugin_version,
             metadata,
             store,
-            instance,
+            exports,
             tick_start_handlers: Vec::new(),
             tick_end_handlers: Vec::new(),
             unloaded: false,
@@ -303,9 +521,11 @@ impl PluginHost {
                 plugin.store.data_mut().snapshot = snapshot.clone();
                 plugin.store.data_mut().actions.clear();
                 let ctx = plugin.store.data_mut().push_context();
-                match plugin.instance.call_on_unload(&mut plugin.store, ctx) {
-                    Ok(Ok(())) => crate::log::info(&format!("Unloaded plugin {name} v{version}")),
-                    Ok(Err(reason)) => {
+                match plugin.exports.on_unload.call(&mut plugin.store, (ctx,)) {
+                    Ok((Ok(()),)) => {
+                        crate::log::info(&format!("Unloaded plugin {name} v{version}"));
+                    }
+                    Ok((Err(reason),)) => {
                         crate::log::error(&format!("[plugin:{name}] on-unload failed: {reason}"));
                     }
                     Err(trap) => {
@@ -343,12 +563,11 @@ impl PluginHost {
                 plugin.store.data_mut().snapshot = snapshot.clone();
                 for handler_id in handlers {
                     let server = plugin.store.data_mut().push_server();
-                    let event = Event::ServerTickStartEvent(ServerTickStartEventData { tick });
-                    if let Err(trap) = plugin.instance.call_handle_event(
+                    if let Err(trap) = plugin.exports.handle_event.call_tick_start(
                         &mut plugin.store,
                         handler_id,
                         server,
-                        &event,
+                        tick,
                     ) {
                         crate::log::error(&format!(
                             "[plugin:{plugin_name}] tick-start handler {handler_id} trapped (disabling plugin): {trap:#}"
@@ -392,15 +611,12 @@ impl PluginHost {
                 plugin.store.data_mut().snapshot = snapshot.clone();
                 for handler_id in handlers {
                     let server = plugin.store.data_mut().push_server();
-                    let event = Event::ServerTickEndEvent(ServerTickEndEventData {
-                        tick,
-                        duration_nanos,
-                    });
-                    if let Err(trap) = plugin.instance.call_handle_event(
+                    if let Err(trap) = plugin.exports.handle_event.call_tick_end(
                         &mut plugin.store,
                         handler_id,
                         server,
-                        &event,
+                        tick,
+                        duration_nanos,
                     ) {
                         crate::log::error(&format!(
                             "[plugin:{plugin_name}] tick-end handler {handler_id} trapped (disabling plugin): {trap:#}"
@@ -445,10 +661,10 @@ impl PluginHost {
             let plugin = &mut self.plugins[plugin_id];
             plugin.store.data_mut().snapshot = snapshot.clone();
             let server = plugin.store.data_mut().push_server();
-            if let Err(trap) =
-                plugin
-                    .instance
-                    .call_handle_task(&mut plugin.store, handler_id, server)
+            if let Err(trap) = plugin
+                .exports
+                .handle_task
+                .call(&mut plugin.store, (handler_id, server))
             {
                 crate::log::error(&format!(
                     "[plugin:{plugin_name}] task {task_id} (handler {handler_id}) trapped (disabling plugin): {trap:#}"
@@ -489,26 +705,23 @@ impl PluginHost {
         let sender_handle = plugin.store.data_mut().push_sender(sender);
         let server_handle = plugin.store.data_mut().push_server();
         let args_handle = plugin.store.data_mut().push_consumed_args(args);
-        let call = plugin.instance.call_handle_command(
+        let call = plugin.exports.handle_command.call(
             &mut plugin.store,
-            command_id,
-            sender_handle,
-            server_handle,
-            args_handle,
+            (command_id, sender_handle, server_handle, args_handle),
         );
         let raw_actions = std::mem::take(&mut plugin.store.data_mut().actions);
         let outcome = match call {
-            Ok(Ok(code)) => Ok(Ok(code)),
-            Ok(Err(WitCommandError::InvalidConsumption(msg))) => {
+            Ok((Ok(code),)) => Ok(Ok(code)),
+            Ok((Err(WitCommandError::InvalidConsumption(msg)),)) => {
                 Ok(Err(PluginCommandError::InvalidConsumption(msg)))
             }
-            Ok(Err(WitCommandError::InvalidRequirement)) => {
+            Ok((Err(WitCommandError::InvalidRequirement),)) => {
                 Ok(Err(PluginCommandError::InvalidRequirement))
             }
-            Ok(Err(WitCommandError::PermissionDenied)) => {
+            Ok((Err(WitCommandError::PermissionDenied),)) => {
                 Ok(Err(PluginCommandError::PermissionDenied))
             }
-            Ok(Err(WitCommandError::CommandFailed(tc))) => {
+            Ok((Err(WitCommandError::CommandFailed(tc)),)) => {
                 let tag = plugin
                     .store
                     .data_mut()
@@ -549,16 +762,13 @@ impl PluginHost {
         plugin.store.data_mut().snapshot = snapshot;
         let sender_handle = plugin.store.data_mut().push_sender(sender);
         let server_handle = plugin.store.data_mut().push_server();
-        let call = plugin.instance.call_handle_command_suggestion(
+        let call = plugin.exports.handle_command_suggestion.call(
             &mut plugin.store,
-            handler_id,
-            sender_handle,
-            server_handle,
-            &request,
+            (handler_id, sender_handle, server_handle, request),
         );
         let raw_actions = std::mem::take(&mut plugin.store.data_mut().actions);
         let result = match call {
-            Ok(suggestions) => {
+            Ok((suggestions,)) => {
                 let mut values = Vec::with_capacity(suggestions.values.len());
                 for item in suggestions.values {
                     let tooltip = item
@@ -672,5 +882,14 @@ impl PluginHost {
     #[cfg(test)]
     pub(crate) fn is_task_scheduled(&self, plugin_id: usize, task_id: u32) -> bool {
         self.scheduler.is_scheduled(plugin_id, task_id)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn force_dynamic_handle_event(&mut self, plugin_id: usize) {
+        if let Some(plugin) = self.plugins.get_mut(plugin_id)
+            && let HandleEventExport::Typed(typed) = &plugin.exports.handle_event
+        {
+            plugin.exports.handle_event = HandleEventExport::Dynamic(*typed.func());
+        }
     }
 }

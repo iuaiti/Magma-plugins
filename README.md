@@ -16,7 +16,7 @@
 
 Phases **0–2** are implemented. **Phase 3 is not built.**
 
-- **Phase 0 (Lifecycle & Loader):** Creates `plugins/` automatically if missing, scans `plugins/*.wasm` at startup, instantiates `pumpkin:plugin@0.1.0` components, invokes `init-plugin` → `metadata` → `on-load`, invokes `on-unload` on shutdown, and traps unknown imports cleanly instead of failing instantiation.
+- **Phase 0 (Lifecycle & Loader):** Creates `plugins/` automatically if missing, scans `plugins/*.wasm` at startup, instantiates `pumpkin:plugin@0.1.0` components with synchronous WASI Preview 2 (`wasmtime-wasi` P2, preopening `plugins/<file-stem>/` read/write at guest path `"data"`), invokes `init-plugin` → `metadata` → `on-load` (with dynamic tick-event fallback for `handle-event` if an older `v0.1` plugin has drifted packet/event definitions), invokes `on-unload` on shutdown, and traps unknown imports cleanly instead of failing instantiation.
 - **Phase 1 (Core Host APIs):** Implements `logging`, `server` (read-only queries, `op-manager` queries, chat broadcast, command execution), `text` components (NBT & JSON serialization, formatting, hover/click events, legacy `&`/`§` parsing), `scheduler` (delayed & repeating tick tasks), and `server-tick-start-event` / `server-tick-end-event`.
 - **Phase 2 (Dynamic Commands):** Refactors Calcite's startup-immutable `COMMANDS` registry into mutable `Shared.commands`, adds the built-in `/plugin` (alias `/plugins`) command to inspect active plugins, supports runtime plugin command & argument registration via Brigadier, tab completion via `handle-command-suggestion`, command execution via `handle-command`, and re-sends updated command trees to connected players.
 
@@ -30,13 +30,14 @@ Derived directly from `crates/server/src/plugin/` ([details in `plugins/README.m
 | WIT Interface | Status | Supported Operations | Traps / Unsupported |
 |---|---|---|---|
 | `logging` | Live | `log`, `log-tracing` | — |
-| `context` | Live (partial events) | `register-command`, `register-permission`, `get-data-folder`, `get-server`, `get-marketplace-metadata` (`none`), `register-event` (`server-tick-start-event`, `server-tick-end-event`) | Other event types warn and are ignored |
+| `context` | Live (partial events) | `register-command`, `register-permission`, `get-data-folder` (`"data"`), `get-server`, `get-marketplace-metadata` (`none`), `register-event` (`server-tick-start-event`, `server-tick-end-event`, with dynamic fallback for older `v0.1` `handle-event` ABIs) | Other event types warn and are ignored |
 | `text` | Live | Plain/translatable/keybind/selector components, legacy & JSON parsing/serialization, named/RGB colors, styles, click/hover events, NBT encoding | `rainbow` is a no-op |
 | `scheduler` | Live | `schedule-delayed-task`, `schedule-repeating-task`, `cancel-task` | — |
 | `server` | Partial | `get-sys-info`, `get-difficulty`, `get-player-count`, `get-mspt`, `get-tps`, `get-all-players`, `get-player-by-name`, `get-player-by-uuid`, `execute-command`, `broadcast`, `get-max-players`, `is-hardcore`, `is-online-mode`, `get-motd`, `has-whitelist`, `get-allow-nether`, `get-allow-end`, `get-view-distance`, `get-simulation-distance`, `get-default-gamemode`, `get-op-manager` (read-only queries) | World getters/create/unload/`save-all`, `ban-manager`, `whitelist-manager`, `op-player`, `deop-player`, `delete-message-*`, tab header/footer, server links, recipe/advancement/enchantment/datapack managers |
 | `command` | Live | Command & node builders, `consumed-args.get-value`, `command-sender` info/replies, `handle-command`, `handle-command-suggestion` | `command-sender.world` returns `none`, `require-with-handler-id` is a no-op |
 | `player` | Partial | `get-id`, `get-name`, `get-permission-level`, `get-display-name`, `send-system-message` | All mutation, movement, inventory, kick/ban, packet, `java-player`, and `bedrock-player` methods |
 | Remaining 25 WIT interfaces | Traps | None (types stubbed where needed for component instantiation) | `world`, `entity`, `inventory`, `block-entity`, `gui`, `scoreboard`, `boss-bar`, `forms`, `java-dialogs`, `status-effect`, `ipc`, `attributes`, `advancement`, `recipe`, `datapack`, `enchantments`, `damage-types`, `screens`, `statistics`, `display`, `game-rules`, `game-events`, `potions`, `entity-statuses`, `i18n` |
+| WASI Preview 2 (`wasi:*@0.2.x`) | Live (`wasmtime-wasi` P2) | `filesystem` (`preopens`/`types` sandboxed to `"data"` -> `plugins/<file-stem>/`), `io`, `clocks`, `random`, `cli` (inherited stdout/stderr) | `sockets` deny network access by default; `wasi:http` traps if called |
 
 ## Writing & Loading a Plugin
 
