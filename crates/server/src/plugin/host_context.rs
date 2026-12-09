@@ -7,7 +7,7 @@ use crate::plugin::bindings::generated::pumpkin::plugin::{
     permission::Permission,
     server::Server,
 };
-use crate::plugin::state::{HostAction, PluginState};
+use crate::plugin::state::{GUEST_DATA_FOLDER, HostAction, PluginState};
 
 impl PluginState {
     pub fn push_context(&mut self) -> Resource<Context> {
@@ -60,7 +60,7 @@ impl HostContext for PluginState {
     }
 
     fn get_data_folder(&mut self, _self_: Resource<Context>) -> wasmtime::Result<String> {
-        Ok(self.data_folder.clone())
+        Ok(GUEST_DATA_FOLDER.to_owned())
     }
 
     fn get_server(&mut self, _self_: Resource<Context>) -> wasmtime::Result<Resource<Server>> {

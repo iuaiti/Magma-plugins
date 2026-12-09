@@ -59,6 +59,7 @@ httparse.workspace = true
 flate2.workspace = true
 fancy-regex.workspace = true
 wasmtime.workspace = true
+wasmtime-wasi.workspace = true
 
 [features]
 gui = ["dep:eframe", "dep:winit", "dep:calcite-console"]

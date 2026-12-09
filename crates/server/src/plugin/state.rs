@@ -1,6 +1,10 @@
 use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
 
 use calcite_nbt::Tag;
+use wasmtime::component::ResourceTable;
+use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use crate::game::commands::arguments::Parser;
 use crate::messages::ConnectionId;
@@ -201,9 +205,12 @@ pub enum HostAction {
     CancelTask(u32),
 }
 
+pub const GUEST_DATA_FOLDER: &str = "data";
+
 pub struct PluginState {
     pub plugin_name: String,
-    pub data_folder: String,
+    pub wasi_ctx: WasiCtx,
+    pub resource_table: ResourceTable,
     pub snapshot: ServerSnapshot,
     pub actions: Vec<HostAction>,
     pub captured_logs: Option<Vec<(String, String)>>,
@@ -223,13 +230,21 @@ pub struct PluginState {
 impl PluginState {
     pub fn new(
         plugin_name: String,
-        data_folder: String,
+        host_data_dir: Option<&Path>,
         snapshot: ServerSnapshot,
         capture_logs: bool,
-    ) -> Self {
-        Self {
+    ) -> wasmtime::Result<Self> {
+        let mut wasi = WasiCtxBuilder::new();
+        wasi.inherit_stdout();
+        wasi.inherit_stderr();
+        if let Some(dir) = host_data_dir {
+            fs::create_dir_all(dir)?;
+            wasi.preopened_dir(dir, GUEST_DATA_FOLDER, FsPerms::ReadWrite)?;
+        }
+        Ok(Self {
             plugin_name,
-            data_folder,
+            wasi_ctx: wasi.build(),
+            resource_table: ResourceTable::new(),
             snapshot,
             actions: Vec::new(),
             captured_logs: capture_logs.then(Vec::new),
@@ -244,7 +259,7 @@ impl PluginState {
             senders: Slab::default(),
             consumed_args: Slab::default(),
             players: Slab::default(),
-        }
+        })
     }
 
     pub fn alloc_task_id(&mut self) -> u32 {
@@ -256,6 +271,15 @@ impl PluginState {
     pub fn record_log(&mut self, level: &str, message: &str) {
         if let Some(logs) = &mut self.captured_logs {
             logs.push((level.to_owned(), message.to_owned()));
+        }
+    }
+}
+
+impl WasiView for PluginState {
+    fn ctx(&mut self) -> WasiCtxView<'_> {
+        WasiCtxView {
+            ctx: &mut self.wasi_ctx,
+            table: &mut self.resource_table,
         }
     }
 }

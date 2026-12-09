@@ -7,7 +7,7 @@ pub mod generated {
     });
 }
 
-use wasmtime::component::{Component, Linker, ResourceType};
+use wasmtime::component::{Linker, ResourceType};
 
 use crate::plugin::state::PluginState;
 
@@ -252,57 +252,5 @@ pub fn register_trapped_resource_types(linker: &mut Linker<PluginState>) -> wasm
         ),
         ("vault-block-entity", wit::block_entity::VaultBlockEntity),
     );
-    Ok(())
-}
-
-/// Registers minimal synchronous WASI P2 imports actually present on `component`
-/// (random seeds/bytes for Rust `std` `HashMap` and empty CLI environment) so
-/// guests compiled for `wasm32-wasip2` instantiate without `wasmtime-wasi`.
-pub fn register_minimal_wasi(
-    linker: &mut Linker<PluginState>,
-    engine: &wasmtime::Engine,
-    component: &Component,
-) -> wasmtime::Result<()> {
-    let import_names: Vec<String> = component
-        .component_type()
-        .imports(engine)
-        .map(|(name, _)| name.to_owned())
-        .collect();
-
-    for name in import_names {
-        if name.starts_with("wasi:random/insecure-seed@0.2.") {
-            let mut inst = linker.instance(&name)?;
-            inst.func_wrap("get-insecure-seed", |_, (): ()| {
-                let mut buf = [0u8; 16];
-                getrandom::fill(&mut buf)
-                    .map_err(|err| wasmtime::format_err!("getrandom: {err}"))?;
-                let a = u64::from_le_bytes(buf[..8].try_into().unwrap_or([0; 8]));
-                let b = u64::from_le_bytes(buf[8..].try_into().unwrap_or([0; 8]));
-                Ok(((a, b),))
-            })?;
-        } else if name.starts_with("wasi:random/random@0.2.") {
-            let mut inst = linker.instance(&name)?;
-            inst.func_wrap("get-random-bytes", |_, (len,): (u64,)| {
-                let capped = usize::try_from(len).unwrap_or(usize::MAX).min(1024 * 1024);
-                let mut buf = vec![0u8; capped];
-                getrandom::fill(&mut buf)
-                    .map_err(|err| wasmtime::format_err!("getrandom: {err}"))?;
-                Ok((buf,))
-            })?;
-            inst.func_wrap("get-random-u64", |_, (): ()| {
-                let mut buf = [0u8; 8];
-                getrandom::fill(&mut buf)
-                    .map_err(|err| wasmtime::format_err!("getrandom: {err}"))?;
-                Ok((u64::from_le_bytes(buf),))
-            })?;
-        } else if name.starts_with("wasi:cli/environment@0.2.") {
-            let mut inst = linker.instance(&name)?;
-            inst.func_wrap("get-environment", |_, (): ()| {
-                Ok((Vec::<(String, String)>::new(),))
-            })?;
-            inst.func_wrap("get-arguments", |_, (): ()| Ok((Vec::<String>::new(),)))?;
-            inst.func_wrap("initial-cwd", |_, (): ()| Ok((None::<String>,)))?;
-        }
-    }
     Ok(())
 }
