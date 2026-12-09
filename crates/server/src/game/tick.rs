@@ -20,7 +20,6 @@ impl Game {
             return;
         }
         self.tick_count += 1;
-        let = ;
         self.on_plugin_tick_start();
         self.shared.tick_rate.tick();
         let runs = self.shared.tick_rate.runs_normally();
