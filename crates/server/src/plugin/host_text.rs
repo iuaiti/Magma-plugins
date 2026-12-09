@@ -36,6 +36,7 @@ pub enum TextClick {
 }
 
 #[derive(Debug, Clone)]
+#[allow(clippy::enum_variant_names)]
 pub enum TextHover {
     ShowText(Box<PluginText>),
     ShowItem(String),

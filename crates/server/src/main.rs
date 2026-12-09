@@ -25,6 +25,7 @@ mod network;
 mod options;
 mod outbox;
 mod physics;
+#[deny(clippy::all)]
 mod plugin;
 mod players;
 mod properties;

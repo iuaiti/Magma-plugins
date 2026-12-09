@@ -160,7 +160,7 @@ pub enum PluginCommandArgValue {
     Pos2d(f64, f64),
     GameMode(u8),
     Identifier(String),
-    Text(PluginText),
+    Text(Box<PluginText>),
 }
 
 #[derive(Debug, Clone)]

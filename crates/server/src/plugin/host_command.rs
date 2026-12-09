@@ -445,7 +445,7 @@ impl HostConsumedArgs for PluginState {
             PluginCommandArgValue::Pos2d(x, z) => Arg::Pos2d((x, z)),
             PluginCommandArgValue::GameMode(m) => Arg::Gamemode(game_mode_from_u8(m)),
             PluginCommandArgValue::Identifier(id) => Arg::ResourceLocation(id),
-            PluginCommandArgValue::Text(tc) => Arg::TextComponent(self.push_text(tc)),
+            PluginCommandArgValue::Text(tc) => Arg::TextComponent(self.push_text(*tc)),
         })
     }
 
@@ -557,7 +557,7 @@ pub fn extract_consumed_args(
                     },
                     str::to_owned,
                 );
-                PluginCommandArgValue::Text(PluginText::plain(text))
+                PluginCommandArgValue::Text(Box::new(PluginText::plain(text)))
             }
             other => {
                 let raw = parsed.range.get(&context.input);

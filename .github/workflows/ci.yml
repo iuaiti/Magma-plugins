@@ -41,10 +41,33 @@ jobs:
           shared-key: clippy
       - run: sudo apt-get update && sudo apt-get install -y jq unzip
       - run: tools/vanilla.sh
-      # Scope clippy to calcite-server (--no-deps compiles all workspace dependencies) so
-      # untouched upstream crates/build scripts (calcite-java, calcite-datafix, calcite-data)
-      # with pre-existing Rust 1.100 lints do not mask warnings in fork-owned code.
-      - run: cargo clippy --no-deps -p calcite-server --all-targets -- -D warnings -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of
+      # Scope clippy to calcite-server (--no-deps compiles all workspace dependencies) and allow
+      # pre-existing upstream calcite-server lints while plugin modules enforce #[deny(clippy::all)].
+      - run: |
+          cargo clippy --no-deps -p calcite-server --all-targets -- \
+            -D warnings \
+            -A clippy::borrowed_box \
+            -A clippy::chunks_exact_to_as_chunks \
+            -A clippy::clone_on_copy \
+            -A clippy::collapsible_if \
+            -A clippy::default_constructed_unit_structs \
+            -A clippy::enum_variant_names \
+            -A clippy::explicit_auto_deref \
+            -A clippy::large_enum_variant \
+            -A clippy::manual_clamp \
+            -A clippy::manual_contains \
+            -A clippy::manual_is_multiple_of \
+            -A clippy::manual_strip \
+            -A clippy::needless_borrow \
+            -A clippy::needless_range_loop \
+            -A clippy::question_mark \
+            -A clippy::redundant_closure \
+            -A clippy::result_large_err \
+            -A clippy::reversed_empty_ranges \
+            -A clippy::suspicious_open_options \
+            -A clippy::type_complexity \
+            -A clippy::unnecessary_lazy_evaluations \
+            -A clippy::wrong_self_convention
 
   test:
     runs-on: ubuntu-latest

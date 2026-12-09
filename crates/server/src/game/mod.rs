@@ -138,6 +138,7 @@ mod rule_changes;
 mod saving;
 mod scoreboard;
 mod shared;
+#[deny(clippy::all)]
 mod plugin_bridge;
 mod sleepers;
 mod sounds;

@@ -300,6 +300,7 @@ impl PluginHost {
             }
             let handlers = self.plugins[plugin_id].tick_start_handlers.clone();
             let plugin_name = self.plugins[plugin_id].name.clone();
+            let mut trapped = false;
             let raw_actions = {
                 let plugin = &mut self.plugins[plugin_id];
                 plugin.store.data_mut().snapshot = snapshot.clone();
@@ -313,13 +314,18 @@ impl PluginHost {
                         &event,
                     ) {
                         crate::log::error(&format!(
-                            "[plugin:{plugin_name}] tick-start handler {handler_id} trapped: {trap:#}"
+                            "[plugin:{plugin_name}] tick-start handler {handler_id} trapped (disabling plugin): {trap:#}"
                         ));
+                        trapped = true;
+                        break;
                     }
                 }
                 std::mem::take(&mut plugin.store.data_mut().actions)
             };
             let remaining = self.consume_host_actions(plugin_id, raw_actions, current_tick);
+            if trapped {
+                self.disable_trapped_plugin(plugin_id);
+            }
             if !remaining.is_empty() {
                 all_actions.push((plugin_id, remaining));
             }
@@ -343,6 +349,7 @@ impl PluginHost {
             }
             let handlers = self.plugins[plugin_id].tick_end_handlers.clone();
             let plugin_name = self.plugins[plugin_id].name.clone();
+            let mut trapped = false;
             let raw_actions = {
                 let plugin = &mut self.plugins[plugin_id];
                 plugin.store.data_mut().snapshot = snapshot.clone();
@@ -359,13 +366,18 @@ impl PluginHost {
                         &event,
                     ) {
                         crate::log::error(&format!(
-                            "[plugin:{plugin_name}] tick-end handler {handler_id} trapped: {trap:#}"
+                            "[plugin:{plugin_name}] tick-end handler {handler_id} trapped (disabling plugin): {trap:#}"
                         ));
+                        trapped = true;
+                        break;
                     }
                 }
                 std::mem::take(&mut plugin.store.data_mut().actions)
             };
             let remaining = self.consume_host_actions(plugin_id, raw_actions, current_tick);
+            if trapped {
+                self.disable_trapped_plugin(plugin_id);
+            }
             if !remaining.is_empty() {
                 all_actions.push((plugin_id, remaining));
             }
@@ -391,6 +403,7 @@ impl PluginHost {
             return Vec::new();
         }
         let plugin_name = self.plugins[plugin_id].name.clone();
+        let mut trapped = false;
         let raw_actions = {
             let plugin = &mut self.plugins[plugin_id];
             plugin.store.data_mut().snapshot = snapshot.clone();
@@ -401,12 +414,17 @@ impl PluginHost {
                     .call_handle_task(&mut plugin.store, handler_id, server)
             {
                 crate::log::error(&format!(
-                    "[plugin:{plugin_name}] task {task_id} (handler {handler_id}) trapped: {trap:#}"
+                    "[plugin:{plugin_name}] task {task_id} (handler {handler_id}) trapped (disabling plugin): {trap:#}"
                 ));
+                trapped = true;
             }
             std::mem::take(&mut plugin.store.data_mut().actions)
         };
-        self.consume_host_actions(plugin_id, raw_actions, current_tick)
+        let remaining = self.consume_host_actions(plugin_id, raw_actions, current_tick);
+        if trapped {
+            self.disable_trapped_plugin(plugin_id);
+        }
+        remaining
     }
 
     #[cfg(test)]
@@ -469,6 +487,9 @@ impl PluginHost {
             }
         };
         let remaining = self.consume_host_actions(plugin_id, raw_actions, current_tick);
+        if outcome.is_err() {
+            self.disable_trapped_plugin(plugin_id);
+        }
         outcome.map(|res| (res, remaining))
     }
 
@@ -524,7 +545,17 @@ impl PluginHost {
             }
         };
         let remaining = self.consume_host_actions(plugin_id, raw_actions, current_tick);
+        if result.is_err() {
+            self.disable_trapped_plugin(plugin_id);
+        }
         result.map(|res| (res, remaining))
+    }
+
+    fn disable_trapped_plugin(&mut self, plugin_id: usize) {
+        if let Some(plugin) = self.plugins.get_mut(plugin_id) {
+            plugin.unloaded = true;
+        }
+        self.scheduler.remove_plugin(plugin_id);
     }
 
     fn consume_host_actions(

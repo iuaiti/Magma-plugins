@@ -7,6 +7,7 @@ use calcite_nbt::Tag;
 use calcite_protocol::{Reader, plain_text};
 
 use crate::game::commands::{CommandSource, Commands, finish_parsing, parse_command};
+use crate::plugin::PluginHost;
 use crate::plugin::bindings::generated::pumpkin::plugin::command::SuggestionRequest;
 use crate::plugin::host_command::{
     encode_command_tree_with_plugins, extract_consumed_args, register_spec_in_commands,
@@ -15,7 +16,6 @@ use crate::plugin::host_text::PluginText;
 use crate::plugin::state::{
     HostAction, PlayerSnapshot, PluginCommandArgValue, SenderOrigin, SenderSnapshot, ServerSnapshot,
 };
-use crate::plugin::PluginHost;
 
 const FIXTURE_WASM: &[u8] = include_bytes!("../../tests/fixtures/magma_test_plugin.wasm");
 
@@ -300,21 +300,40 @@ fn phase2_commands_registration_execution_suggestions_and_packet() {
 fn unknown_import_traps_legibly_without_crashing() {
     let mut host = PluginHost::new().expect("create wasmtime engine");
     let snapshot = test_snapshot(sample_players());
-    let (plugin_id, actions) = host
+    let (trapping_id, trapping_actions) = host
         .load_bytes(
-            "magma_test_plugin",
-            "plugins/magma-test-plugin",
+            "magma_test_plugin_trap",
+            "plugins/magma-test-plugin-trap",
             FIXTURE_WASM,
             snapshot.clone(),
             0,
             true,
         )
-        .expect("load fixture plugin");
+        .expect("load trapping fixture plugin");
+    let (healthy_id, healthy_actions) = host
+        .load_bytes(
+            "magma_test_plugin_healthy",
+            "plugins/magma-test-plugin-healthy",
+            FIXTURE_WASM,
+            snapshot.clone(),
+            0,
+            true,
+        )
+        .expect("load healthy fixture plugin");
 
     let mut commands = Commands::load().expect("load vanilla commands");
-    for action in actions {
-        if let HostAction::RegisterCommand { spec, permission } = action {
-            register_spec_in_commands(&mut commands, plugin_id, &spec, &permission);
+    for action in trapping_actions {
+        if let HostAction::RegisterCommand { spec, permission } = action
+            && spec.names.iter().any(|name| name == "traptest")
+        {
+            register_spec_in_commands(&mut commands, trapping_id, &spec, &permission);
+        }
+    }
+    for action in healthy_actions {
+        if let HostAction::RegisterCommand { spec, permission } = action
+            && spec.names.iter().any(|name| name == "hello")
+        {
+            register_spec_in_commands(&mut commands, healthy_id, &spec, &permission);
         }
     }
 
@@ -342,7 +361,24 @@ fn unknown_import_traps_legibly_without_crashing() {
         "trap message should name unimplemented import, got: {err}"
     );
 
-    // Subsequent calls on the same plugin instance continue working normally.
+    // Wasmtime poisons a component instance once it traps, so the host disables
+    // only the trapped instance cleanly without crashing or blocking sibling plugins.
+    let followup_err = host
+        .execute_command(
+            trapping_id,
+            trap_binding.command_id,
+            console_sender(),
+            HashMap::new(),
+            snapshot.clone(),
+            2,
+        )
+        .err()
+        .expect("re-entering a trapped plugin instance should be rejected as unloaded");
+    assert!(
+        followup_err.contains("unloaded"),
+        "expected disabled/unloaded error after trap, got: {followup_err}"
+    );
+
     let name_node = commands
         .tree
         .find(&["hello", "name"])
@@ -364,7 +400,7 @@ fn unknown_import_traps_legibly_without_crashing() {
             snapshot,
             2,
         )
-        .expect("subsequent command should still run");
+        .expect("sibling plugin instance should still run");
     assert_eq!(ok_res.ok(), Some(1));
     assert!(ok_actions.iter().any(|action| match action {
         HostAction::SendToSender { message, .. } => plain_text(message) == "Hello, Bob!",
