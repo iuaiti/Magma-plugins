@@ -126,7 +126,7 @@ impl PlayListener {
         }
         send(commands, self.carried.post_effects_packet());
         send_level_info(commands, shared, self.level);
-        send_permission_level(commands, self.entity_id, shared.players.op_level(self.profile.id));
+        send_permission_level(commands, self.entity_id, shared.players.op_level(self.profile.id), &shared.commands);
     }
 
     pub fn finish_respawn(&mut self, commands: &Outbox, shared: &Shared) {

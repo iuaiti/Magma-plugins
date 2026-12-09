@@ -3,7 +3,7 @@ use std::ops::Deref;
 use calcite_brigadier::ContextChain;
 
 use super::arguments::Value;
-use super::{COMMANDS, CustomExecutor, CustomModifier, Executor, Filter, Modifier, Source};
+use super::{Commands, CustomExecutor, CustomModifier, Executor, Filter, Modifier, PluginCommandBinding, Source};
 
 #[derive(Clone, Copy)]
 pub struct Stage {
@@ -18,15 +18,16 @@ pub struct Chain {
     stages: Box<[Stage]>,
     pub custom_executor: Option<CustomExecutor>,
     pub executor: Option<Executor>,
+    pub plugin_executor: Option<PluginCommandBinding>,
 }
 
 impl Chain {
-    pub fn new(links: ContextChain<Source, Value>) -> Chain {
+    pub fn new(commands: &Commands, links: ContextChain<Source, Value>) -> Chain {
         let stages = links
             .modifiers
             .iter()
             .map(|context| {
-                let handlers = context.modifier.map(|node| COMMANDS.handlers(node));
+                let handlers = context.modifier.map(|node| commands.handlers(node));
                 Stage {
                     forks: context.forks,
                     custom_modifier: handlers.and_then(|handlers| handlers.custom_modifier),
@@ -38,8 +39,9 @@ impl Chain {
         let node = links.executable.command.expect("flattened chains end in a command");
         Chain {
             stages,
-            custom_executor: COMMANDS.custom_executor(node),
-            executor: COMMANDS.executor(node),
+            custom_executor: commands.custom_executor(node),
+            executor: commands.executor(node),
+            plugin_executor: commands.plugin_executor(node),
             links,
         }
     }

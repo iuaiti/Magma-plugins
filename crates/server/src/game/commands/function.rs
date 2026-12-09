@@ -15,7 +15,7 @@ use super::list::format_list;
 use super::message::{CommandError, Message, failure};
 use super::source::{Source, Sources};
 use super::suggestions::{Builder, Suggester, suggest_resources};
-use super::{Chain, CustomExecutor, Ctx};
+use super::{Chain, Commands, CustomExecutor, Ctx};
 
 const NAME: &str = "name";
 const ARGUMENTS: &str = "arguments";
@@ -72,8 +72,8 @@ fn run_plain(game: &mut Game, control: &mut Control, sender: &Source, chain: &Rc
 }
 
 fn run_compound(game: &mut Game, control: &mut Control, sender: &Source, chain: &Rc<Chain>, modifiers: ChainModifiers) -> Result<(), Failure> {
-    run_function(game, control, sender, chain, modifiers, |_, context, functions| match nbt(context, ARGUMENTS) {
-        Tag::Compound(arguments) => Ok(Some(instantiate_all(functions, arguments))),
+    run_function(game, control, sender, chain, modifiers, |game, context, functions| match nbt(context, ARGUMENTS) {
+        Tag::Compound(arguments) => Ok(Some(instantiate_all(&game.shared.commands, functions, arguments))),
         _ => unreachable!("compound arguments hold compounds"),
     })
 }
@@ -83,7 +83,7 @@ fn run_data(game: &mut Game, control: &mut Control, sender: &Source, chain: &Rc<
         let accessor = game.accessor(context, SOURCE)?;
         game.load_data(&accessor);
         match &*game.data(&accessor) {
-            Tag::Compound(data) => Ok(Some(instantiate_all(functions, data))),
+            Tag::Compound(data) => Ok(Some(instantiate_all(&game.shared.commands, functions, data))),
             _ => unreachable!("data holders hold compounds"),
         }
     })
@@ -95,7 +95,7 @@ fn run_data_path(game: &mut Game, control: &mut Control, sender: &Source, chain:
         game.load_data(&accessor);
         let path = nbt_path(context, PATH);
         game.read_path_unordered(&accessor, path, |found| match &*only(found)? {
-            Tag::Compound(arguments) => Ok(Some(instantiate_all(functions, arguments))),
+            Tag::Compound(arguments) => Ok(Some(instantiate_all(&game.shared.commands, functions, arguments))),
             other => Err(failure(
                 "commands.function.error.argument_not_compound",
                 vec![Tag::String(other.type_name().to_owned())],
@@ -131,7 +131,7 @@ fn run_function(
         let output = sender.callback.chain(&control.frame().result);
         for function in &functions {
             let collector = decorate(sender, &function.id, &output);
-            queue_call(control, next_instance(&mut prepared, function)?, &common, collector, true);
+            queue_call(control, next_instance(&game.shared.commands, &mut prepared, function)?, &common, collector, true);
         }
         control.queue(Action::Fallthrough);
         return Ok(());
@@ -140,7 +140,7 @@ fn run_function(
     if functions.len() == 1 || original.is_empty() {
         for function in &functions {
             let collector = decorate(sender, &function.id, &original);
-            queue_call(control, next_instance(&mut prepared, function)?, &common, collector, false);
+            queue_call(control, next_instance(&game.shared.commands, &mut prepared, function)?, &common, collector, false);
         }
         return Ok(());
     }
@@ -148,7 +148,7 @@ fn run_function(
     let partial = Callback::of(Sink::Accumulate(Rc::clone(&accumulator)));
     for function in &functions {
         let collector = decorate(sender, &function.id, &partial);
-        queue_call(control, next_instance(&mut prepared, function)?, &common, collector, false);
+        queue_call(control, next_instance(&game.shared.commands, &mut prepared, function)?, &common, collector, false);
     }
     control.queue(Action::Accumulated {
         accumulator,
@@ -170,10 +170,10 @@ fn decorate(sender: &Source, id: &Rc<str>, callback: &Callback) -> Callback {
 
 type Instances = SmallVec<[Result<Rc<Instantiated>, Failure>; 1]>;
 
-fn instantiate_all(functions: &[Rc<CommandFunction>], arguments: &Compound) -> Instances {
+fn instantiate_all(commands: &Commands, functions: &[Rc<CommandFunction>], arguments: &Compound) -> Instances {
     let mut instances = Instances::new();
     for function in functions {
-        let instance = instantiate(function, Some(arguments), CALL_FAILURE);
+        let instance = instantiate(commands, function, Some(arguments), CALL_FAILURE);
         let failed = instance.is_err();
         instances.push(instance);
         if failed {
@@ -183,10 +183,14 @@ fn instantiate_all(functions: &[Rc<CommandFunction>], arguments: &Compound) -> I
     instances
 }
 
-fn next_instance(prepared: &mut Option<smallvec::IntoIter<[Result<Rc<Instantiated>, Failure>; 1]>>, function: &CommandFunction) -> Result<Rc<Instantiated>, Failure> {
+fn next_instance(
+    commands: &Commands,
+    prepared: &mut Option<smallvec::IntoIter<[Result<Rc<Instantiated>, Failure>; 1]>>,
+    function: &CommandFunction,
+) -> Result<Rc<Instantiated>, Failure> {
     match prepared {
         Some(instances) => instances.next().expect("functions after a failed instantiation are never queued"),
-        None => instantiate(function, None, CALL_FAILURE),
+        None => instantiate(commands, function, None, CALL_FAILURE),
     }
 }
 
@@ -199,8 +203,8 @@ fn queue_call(control: &mut Control, function: Rc<Instantiated>, source: &Source
     });
 }
 
-fn instantiate(function: &CommandFunction, arguments: Option<&Compound>, key: &'static str) -> Result<Rc<Instantiated>, Failure> {
-    function.instantiate(arguments).map_err(|error| match error {
+fn instantiate(commands: &Commands, function: &CommandFunction, arguments: Option<&Compound>, key: &'static str) -> Result<Rc<Instantiated>, Failure> {
+    function.instantiate(commands, arguments).map_err(|error| match error {
         Instantiation::Failed(reason) => failure(key, vec![Tag::String(function.id.to_string()), reason]).into(),
         Instantiation::Thrown(thrown) => Escape::from(&thrown).into(),
     })
@@ -252,7 +256,7 @@ pub fn if_function<const PASSES_NONZERO: bool>(game: &mut Game, control: &mut Co
     }
     let mut instantiated = Vec::with_capacity(functions.len());
     for function in &functions {
-        match instantiate(function, None, "commands.execute.function.instantiationFailure") {
+        match instantiate(&game.shared.commands, function, None, "commands.execute.function.instantiationFailure") {
             Ok(function) => instantiated.push(function),
             Err(Failure::Syntax(error)) => {
                 game.handle_error(&step.original, error, step.modifiers.forked);

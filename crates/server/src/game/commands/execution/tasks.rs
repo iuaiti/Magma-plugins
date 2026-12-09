@@ -156,26 +156,29 @@ impl Game {
     ) -> Result<(), Escape> {
         execution.increment_cost();
         let context = chain.executable.copy_for(Rc::clone(source));
-        let result = match chain.executor {
+        let executed = if let Some(binding) = &chain.plugin_executor {
+            Some(self.execute_plugin_command(binding, &context))
+        } else {
+            chain.executor.map(|executor| self.execute_resolving_signs(executor, &context))
+        };
+        let result = match executed {
             None => {
                 self.send_failure(source, command_failed());
                 Ok(())
             }
-            Some(executor) => match self.execute_resolving_signs(executor, &context) {
-                Ok(result) => self.report_result(&source.callback, true, result).map(|()| {
-                    let returned = if modifiers.forked { 1 } else { result };
-                    self.trace(|tracer| tracer.on_return(depth, &chain.executable.input, returned));
+            Some(Ok(result)) => self.report_result(&source.callback, true, result).map(|()| {
+                let returned = if modifiers.forked { 1 } else { result };
+                self.trace(|tracer| tracer.on_return(depth, &chain.executable.input, returned));
+            }),
+            Some(Err(error)) => match escalate(error) {
+                Ok(error) => self.report_result(&source.callback, false, 0).map(|()| {
+                    if modifiers.forked {
+                        self.trace(|tracer| tracer.on_return(depth, &chain.executable.input, 0));
+                    } else {
+                        self.handle_error(source, error, false);
+                    }
                 }),
-                Err(error) => match escalate(error) {
-                    Ok(error) => self.report_result(&source.callback, false, 0).map(|()| {
-                        if modifiers.forked {
-                            self.trace(|tracer| tracer.on_return(depth, &chain.executable.input, 0));
-                        } else {
-                            self.handle_error(source, error, false);
-                        }
-                    }),
-                    Err(escape) => Err(escape),
-                },
+                Err(escape) => Err(escape),
             },
         };
         self.settle_after_command();

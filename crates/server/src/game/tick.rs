@@ -20,6 +20,7 @@ impl Game {
             return;
         }
         self.tick_count += 1;
+        self.on_plugin_tick_start();
         self.shared.tick_rate.tick();
         let runs = self.shared.tick_rate.runs_normally();
         self.apply_poi_changes();
@@ -91,6 +92,7 @@ impl Game {
         self.refresh_status();
         self.tick_autosave();
         self.tick_times.record(self.tick_count, started.elapsed().as_nanos() as u64);
+        self.on_plugin_tick_end(started);
     }
 
     fn tick_gui(&mut self) {

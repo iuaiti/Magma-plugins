@@ -20,7 +20,7 @@ use super::coordinates;
 use super::message::Message;
 use super::selector::SelectorParser;
 use super::source::{CommandSource, SELECTOR_LEVEL, Source};
-use super::{COMMANDS, Ctx, Vanilla, escaped};
+use super::{Ctx, Vanilla, escaped};
 use crate::gui::Completion;
 use crate::log;
 use crate::messages::ConnectionId;
@@ -105,7 +105,7 @@ fn matches_sub_str(pattern: &str, input: &str) -> bool {
 }
 
 impl Game {
-    pub(in crate::game) fn answer_suggestions(&self, id: ConnectionId, request: i32, command: &str, source: Source) {
+    pub(in crate::game) fn answer_suggestions(&mut self, id: ConnectionId, request: i32, command: &str, source: Source) {
         let suggestions = self.command_suggestions(source, command);
         if let Some(thrown) = escaped::take() {
             if let Some(player) = self.player(id) {
@@ -133,8 +133,8 @@ impl Game {
         }
     }
 
-    pub(in crate::game) fn suggest_for_console(&self, command: &str) {
-        let Some(link) = &self.shared.gui else {
+    pub(in crate::game) fn suggest_for_console(&mut self, command: &str) {
+        let Some(link) = self.shared.gui.clone() else {
             return;
         };
         let suggestions = self.command_suggestions(Rc::new(CommandSource::console(&self.shared.world)), command);
@@ -147,44 +147,61 @@ impl Game {
         link.set_completion(Completion { command: command.to_owned(), start: suggestions.range.start, options });
     }
 
-    fn command_suggestions(&self, source: Source, command: &str) -> Suggestions<Message> {
+    fn command_suggestions(&mut self, source: Source, command: &str) -> Suggestions<Message> {
         let mut reader = StringReader::new(command);
         if reader.peek() == Some('/') {
             reader.skip();
         }
         escaped::clear();
-        let parse = calcite_brigadier::parse::<Vanilla>(&COMMANDS.tree, reader, source);
-        let cursor = command.len();
-        let found = parse.context.find_suggestion_context(cursor);
-        let start = found.start.min(cursor);
-        let context = found.context.build(&Rc::from(command));
-        let lists = COMMANDS
-            .tree
-            .node(found.parent)
-            .children()
-            .iter()
-            .map(|&child| self.list_suggestions(child, &context, SuggestionsBuilder::new(command, start)))
+        let (start, context, children) = {
+            let parse = calcite_brigadier::parse::<Vanilla>(&self.shared.commands.tree, reader, source);
+            let cursor = command.len();
+            let found = parse.context.find_suggestion_context(cursor);
+            let start = found.start.min(cursor);
+            let context = found.context.build(&Rc::from(command));
+            let children = self.shared.commands.tree.node(found.parent).children().to_vec();
+            (start, context, children)
+        };
+        let lists = children
+            .into_iter()
+            .map(|child| self.list_suggestions(child, &context, SuggestionsBuilder::new(command, start)))
             .collect();
         let mut suggestions = Suggestions::merge(command, lists);
         suggestions.truncate(MAX_SUGGESTIONS);
         suggestions
     }
 
-    fn list_suggestions(&self, node: NodeId, context: &Ctx, mut builder: Builder) -> Suggestions<Message> {
-        match &COMMANDS.tree.node(node).kind {
-            Kind::Root => Suggestions::empty(),
-            Kind::Literal(literal) => {
+    fn list_suggestions(&mut self, node: NodeId, context: &Ctx, mut builder: Builder) -> Suggestions<Message> {
+        if let Some(binding) = self.shared.commands.plugin_suggester(node) {
+            return self.suggest_plugin_command(binding, context, builder);
+        }
+        enum NodeSuggester {
+            Root,
+            Literal(String),
+            Custom(Suggester),
+            VanillaEmpty,
+            Parser(Parser),
+        }
+        let action = match &self.shared.commands.tree.node(node).kind {
+            Kind::Root => NodeSuggester::Root,
+            Kind::Literal(literal) => NodeSuggester::Literal(literal.clone()),
+            Kind::Argument { parser, .. } => match self.shared.commands.suggester(node) {
+                Some(suggester) => NodeSuggester::Custom(suggester),
+                None if COMMAND_NODES.get(node).is_some_and(|node| node.suggests) => NodeSuggester::VanillaEmpty,
+                None => NodeSuggester::Parser(parser.clone()),
+            },
+        };
+        match action {
+            NodeSuggester::Root | NodeSuggester::VanillaEmpty => Suggestions::empty(),
+            NodeSuggester::Literal(literal) => {
                 if !literal.to_lowercase().starts_with(builder.remaining_lower()) {
                     return Suggestions::empty();
                 }
-                builder.suggest(literal);
+                builder.suggest(&literal);
                 builder.build()
             }
-            Kind::Argument { parser, .. } => match COMMANDS.suggester(node) {
-                Some(suggester) => suggester(self, context, builder),
-                None if COMMAND_NODES.get(node).is_some_and(|node| node.suggests) => Suggestions::empty(),
-                None => self.list_parser_suggestions(parser, &context.source, builder),
-            },
+            NodeSuggester::Custom(suggester) => suggester(self, context, builder),
+            NodeSuggester::Parser(parser) => self.list_parser_suggestions(&parser, &context.source, builder),
         }
     }
 

@@ -82,3 +82,14 @@ Except as contained in this notice, the name of a copyright holder shall
 not be used in advertising or otherwise to promote the sale, use or other
 dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
+
+------------------------------------------------------------------------------
+Pumpkin Plugin WIT (pumpkin:plugin@0.1.0)
+https://github.com/Pumpkin-MC/Pumpkin (commit 1fbe8ff3029e64564152a4c6390ad33199524c63)
+
+Used in crates/server/wit/pumpkin/v0.1/.
+
+Dual-licensed under the MIT License or the Apache License, Version 2.0.
+See crates/server/wit/pumpkin/v0.1/LICENSE-MIT,
+crates/server/wit/pumpkin/v0.1/LICENSE-MIT-MICROSOFT, and
+crates/server/wit/pumpkin/v0.1/LICENSE-APACHE for full license texts.

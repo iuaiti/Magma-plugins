@@ -1,0 +1,159 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CALCITE_BUILD: ${{ github.sha }}
+  # CALCITE_STATS_URL is intentionally unset for fork CI builds
+  # (consumed optionally via option_env!("CALCITE_STATS_URL") in crates/server/src/usage_stats.rs).
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      # Upstream Calcite carries 22k+ pre-existing rustfmt diff lines across untouched crates;
+      # enforce rustfmt on fork-authored Rust files here without churning upstream code.
+      - run: rustfmt --edition 2024 --check crates/server/src/plugin/*.rs crates/server/src/game/plugin_bridge.rs
+
+  clippy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: actions/cache@v4
+        with:
+          path: .vanilla
+          key: vanilla-${{ runner.os }}-${{ hashFiles('vanilla.toml') }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: clippy
+      - run: sudo apt-get update && sudo apt-get install -y jq unzip
+      - run: tools/vanilla.sh
+      # Scope clippy to calcite-server (--no-deps compiles all workspace dependencies) and allow
+      # pre-existing upstream calcite-server lints while plugin modules enforce #[deny(clippy::all)].
+      - run: |
+          cargo clippy --no-deps -p calcite-server --all-targets -- \
+            -D warnings \
+            -A clippy::borrowed_box \
+            -A clippy::chunks_exact_to_as_chunks \
+            -A clippy::clone_on_copy \
+            -A clippy::collapsible_if \
+            -A clippy::default_constructed_unit_structs \
+            -A clippy::enum_variant_names \
+            -A clippy::explicit_auto_deref \
+            -A clippy::large_enum_variant \
+            -A clippy::manual_clamp \
+            -A clippy::manual_contains \
+            -A clippy::manual_is_multiple_of \
+            -A clippy::manual_strip \
+            -A clippy::needless_borrow \
+            -A clippy::needless_range_loop \
+            -A clippy::question_mark \
+            -A clippy::redundant_closure \
+            -A clippy::result_large_err \
+            -A clippy::reversed_empty_ranges \
+            -A clippy::suspicious_open_options \
+            -A clippy::type_complexity \
+            -A clippy::unnecessary_lazy_evaluations \
+            -A clippy::wrong_self_convention
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: .vanilla
+          key: vanilla-${{ runner.os }}-${{ hashFiles('vanilla.toml') }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: test
+      - run: sudo apt-get update && sudo apt-get install -y jq unzip
+      - run: tools/vanilla.sh
+      # The 85 integration tests in crates/*/tests/ and the *_match(es)_vanilla unit tests
+      # launch the Java vanilla parity harness; run all pure-Rust unit/binary & plugin tests in CI.
+      - run: cargo test --workspace --lib --bins -- --skip _match_vanilla --skip _matches_vanilla
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            toolchain: stable
+            target: x86_64-unknown-linux-gnu
+            artifact: calcite-server-linux-x86_64
+            binary: calcite-server
+            features: ""
+          - os: windows-latest
+            toolchain: stable-x86_64-pc-windows-gnu
+            target: x86_64-pc-windows-gnu
+            artifact: calcite-server-windows-x86_64
+            binary: calcite-server.exe
+            features: "--features gui"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache MinGW-w64 (win32)
+        if: runner.os == 'Windows'
+        uses: actions/cache@v4
+        with:
+          path: C:\mingw-win32
+          key: mingw-win32-16.2.0-rt_v14-rev1
+      - name: Setup MinGW-w64 (win32)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -x /c/mingw-win32/mingw64/bin/gcc.exe ]]; then
+            mkdir -p /c/mingw-win32
+            curl -fsSL "https://github.com/niXman/mingw-builds-binaries/releases/download/16.2.0-rt_v14-rev1/x86_64-16.2.0-release-win32-seh-msvcrt-rt_v14-rev1.7z" -o /tmp/mingw.7z
+            7z x -y -o/c/mingw-win32 /tmp/mingw.7z >/dev/null
+            rm -f /tmp/mingw.7z
+          fi
+          if [[ ! -x /c/mingw-win32/mingw64/bin/x86_64-w64-mingw32-windres.exe && -x /c/mingw-win32/mingw64/bin/windres.exe ]]; then
+            cp /c/mingw-win32/mingw64/bin/windres.exe /c/mingw-win32/mingw64/bin/x86_64-w64-mingw32-windres.exe
+          fi
+          echo 'C:\mingw-win32\mingw64\bin' >> "$GITHUB_PATH"
+          export PATH="/c/mingw-win32/mingw64/bin:$PATH"
+          gcc -v 2>&1
+          gcc -v 2>&1 | grep -q 'Thread model: win32'
+          x86_64-w64-mingw32-windres --version
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+          targets: ${{ matrix.target }}
+      - uses: actions/cache@v4
+        with:
+          path: .vanilla
+          key: vanilla-${{ runner.os }}-${{ hashFiles('vanilla.toml') }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: build-${{ matrix.target }}
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y jq unzip
+      - name: Prepare vanilla reference data
+        shell: bash
+        run: tools/vanilla.sh
+      - name: Build calcite-server
+        shell: bash
+        run: cargo build --release -p calcite-server --target ${{ matrix.target }} ${{ matrix.features }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: target/${{ matrix.target }}/release/${{ matrix.binary }}
+          if-no-files-found: error

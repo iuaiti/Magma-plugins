@@ -20,6 +20,7 @@ enum Work {
     Player(ConnectionId, Followup),
     Rcon(RconRequest),
     Management(crate::management::ManagementRequest),
+    Plugin { plugin_id: usize, task_id: u32 },
 }
 
 struct Wait {
@@ -47,6 +48,13 @@ impl Game {
 
     pub(super) fn submit_management(&mut self, request: crate::management::ManagementRequest) {
         self.tasks.push_back(ServerTask { tick: self.tick_count, work: Work::Management(request) });
+    }
+
+    pub(super) fn submit_plugin_task(&mut self, plugin_id: usize, task_id: u32) {
+        self.tasks.push_back(ServerTask {
+            tick: self.tick_count,
+            work: Work::Plugin { plugin_id, task_id },
+        });
     }
 
     fn run_rcon(&mut self, request: RconRequest) {
@@ -107,6 +115,7 @@ impl Game {
             Work::Player(origin, followup) => self.follow_up(origin, followup),
             Work::Rcon(request) => self.run_rcon(request),
             Work::Management(request) => self.run_management(request),
+            Work::Plugin { plugin_id, task_id } => self.run_plugin_task(plugin_id, task_id),
         }
         self.recompute_every_reshaped_path();
         true

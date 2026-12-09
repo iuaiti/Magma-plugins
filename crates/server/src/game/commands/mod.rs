@@ -3,7 +3,7 @@ mod experiment_rules;
 pub(in crate::game) use experiment_rules::{enabled_features, set_features};
 pub(in crate::game) use give::{broadcast_inventory, play_pickup_sound};
 mod advancement;
-mod arguments;
+pub(crate) mod arguments;
 pub(in crate::game) use arguments::{CommandItems, GAME_MODES};
 mod attribute;
 mod bans;
@@ -12,7 +12,7 @@ mod bossbar;
 mod bounds;
 mod chain;
 mod clear;
-pub(in crate::game) mod coordinates;
+pub(crate) mod coordinates;
 pub(in crate::game) use coordinates::in_spawnable_bounds;
 mod data;
 mod compute;
@@ -93,7 +93,6 @@ mod whitelist;
 mod world_border;
 
 use std::rc::Rc;
-use std::sync::LazyLock;
 
 use calcite_brigadier::{BuiltIn, Context, ContextChain, Family, Flags, Kind, StringReader, SyntaxError, Tree};
 use calcite_data::{COMMAND_NODES, CommandNodeKind};
@@ -114,6 +113,8 @@ pub(in crate::game) use fetch_profile::{fetched_profile_report, profile_tag};
 pub(in crate::game) use execution::{Reentrant, Tracer};
 pub(in crate::game) use message::{CommandError, Message, failure, failure_at};
 pub use source::{CommandSource, FUNCTION_LEVEL, Source, Sources};
+pub(in crate::game) use source::Origin;
+pub(in crate::game) use suggestions::Builder;
 pub(in crate::game) use messaging::Delivery;
 pub(in crate::game) use target::{Target, View};
 
@@ -270,16 +271,41 @@ struct Handlers {
     executor: Option<Executor>,
 }
 
+#[derive(Clone, Debug)]
+pub struct PluginCommandBinding {
+    pub plugin_id: usize,
+    pub command_id: u32,
+    pub permission: String,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PluginSuggestionBinding {
+    pub plugin_id: usize,
+    pub handler_id: u32,
+}
+
 pub struct Commands {
     pub tree: Tree<Parser>,
     handlers: Vec<Handlers>,
     suggesters: Vec<Option<Suggester>>,
+    plugin_executors: Vec<Option<PluginCommandBinding>>,
+    plugin_suggesters: Vec<Option<PluginSuggestionBinding>>,
+    plugin_roots: Vec<usize>,
 }
 
-pub static COMMANDS: LazyLock<Commands> = LazyLock::new(|| Commands::load().unwrap_or_else(|error| panic!("{error}")));
-
 impl Commands {
-    fn load() -> Result<Commands, String> {
+    pub(in crate::game) fn empty() -> Commands {
+        Commands {
+            tree: Tree::default(),
+            handlers: vec![Handlers::default()],
+            suggesters: vec![None],
+            plugin_executors: vec![None],
+            plugin_suggesters: vec![None],
+            plugin_roots: Vec::new(),
+        }
+    }
+
+    pub(crate) fn load() -> Result<Commands, String> {
         let mut tree = Tree::default();
         let (parents, paths) = node_paths();
         for (id, node) in COMMAND_NODES.iter().enumerate() {
@@ -385,7 +411,16 @@ impl Commands {
                 executor: executors[id],
             })
             .collect();
-        let mut commands = Commands { tree, handlers, suggesters };
+        let plugin_executors = vec![None; COMMAND_NODES.len()];
+        let plugin_suggesters = vec![None; COMMAND_NODES.len()];
+        let mut commands = Commands {
+            tree,
+            handlers,
+            suggesters,
+            plugin_executors,
+            plugin_suggesters,
+            plugin_roots: Vec::new(),
+        };
         experiment_rules::add(&mut commands);
         Ok(commands)
     }
@@ -393,6 +428,8 @@ impl Commands {
     fn grow(&mut self, len: usize) {
         self.handlers.resize(len, Handlers::default());
         self.suggesters.resize(len, None);
+        self.plugin_executors.resize(len, None);
+        self.plugin_suggesters.resize(len, None);
     }
 
     fn set_executor(&mut self, node: usize, executor: Executor) {
@@ -413,6 +450,40 @@ impl Commands {
 
     fn suggester(&self, node: usize) -> Option<Suggester> {
         self.suggesters[node]
+    }
+
+    pub(crate) fn plugin_executor(&self, node: usize) -> Option<PluginCommandBinding> {
+        self.plugin_executors.get(node).and_then(Clone::clone)
+    }
+
+    pub(crate) fn plugin_suggester(&self, node: usize) -> Option<PluginSuggestionBinding> {
+        self.plugin_suggesters.get(node).copied().flatten()
+    }
+
+    pub(crate) fn plugin_roots(&self) -> &[usize] {
+        &self.plugin_roots
+    }
+
+    pub(crate) fn add_plugin_node(
+        &mut self,
+        parent: usize,
+        kind: Kind<Parser>,
+        flags: Flags,
+        executor: Option<PluginCommandBinding>,
+        suggester: Option<PluginSuggestionBinding>,
+    ) -> usize {
+        let id = self.tree.add(parent, kind, flags);
+        self.grow(id + 1);
+        self.plugin_executors[id] = executor;
+        self.plugin_suggesters[id] = suggester;
+        if parent == calcite_brigadier::ROOT {
+            self.plugin_roots.push(id);
+        }
+        id
+    }
+
+    pub(crate) fn command_tree_packet(&self, level: u8, features: &[&str]) -> Vec<u8> {
+        crate::plugin::encode_command_tree_with_plugins(self, level, features)
     }
 }
 
@@ -440,22 +511,22 @@ pub fn trim_slash(command: &str) -> &str {
     command.strip_prefix('/').unwrap_or(command)
 }
 
-pub fn parse_command(source: Source, command: &str) -> Parse<'_> {
-    calcite_brigadier::parse::<Vanilla>(&COMMANDS.tree, StringReader::new(command), source)
+pub fn parse_command<'a>(commands: &'a Commands, source: Source, command: &'a str) -> Parse<'a> {
+    calcite_brigadier::parse::<Vanilla>(&commands.tree, StringReader::new(command), source)
 }
 
-pub fn finish_parsing(parse: &Parse, command: &str) -> Result<Chain, CommandError> {
+pub fn finish_parsing(commands: &Commands, parse: &Parse, command: &str) -> Result<Chain, CommandError> {
     if let Some(error) = calcite_brigadier::parse_error(parse) {
         return Err(error);
     }
     ContextChain::flatten(parse.context.build(&Rc::from(command)))
-        .map(Chain::new)
+        .map(|links| Chain::new(commands, links))
         .ok_or_else(|| SyntaxError::at(BuiltIn::UnknownCommand, &parse.reader))
 }
 
-pub fn parse_line(command: &str, compilation: &Source) -> Result<Chain, CommandError> {
-    let parse = parse_command(Rc::clone(compilation), command);
-    finish_parsing(&parse, command)
+pub fn parse_line(commands: &Commands, command: &str, compilation: &Source) -> Result<Chain, CommandError> {
+    let parse = parse_command(commands, Rc::clone(compilation), command);
+    finish_parsing(commands, &parse, command)
 }
 
 impl Game {
@@ -464,12 +535,12 @@ impl Game {
     }
 
     pub(in crate::game) fn perform_command(&mut self, source: Source, command: &str) {
-        self.perform_parsed(parse_command(source, command), command);
+        let parsed = parse_line(&self.shared.commands, command, &source);
+        self.perform_finished(source, parsed, command);
     }
 
-    pub(in crate::game) fn perform_parsed(&mut self, parse: Parse, command: &str) {
-        let source = Rc::clone(&parse.context.source);
-        match finish_parsing(&parse, command) {
+    pub(in crate::game) fn perform_finished(&mut self, source: Source, parsed: Result<Chain, CommandError>, command: &str) {
+        match parsed {
             Ok(chain) => {
                 self.place_players();
                 self.sync_vehicle_movements();

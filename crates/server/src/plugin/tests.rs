@@ -1,0 +1,486 @@
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use calcite_brigadier::{Kind, StringReader};
+use calcite_data::registry;
+use calcite_nbt::Tag;
+use calcite_protocol::{Reader, plain_text};
+
+use crate::game::commands::{CommandSource, Commands, finish_parsing, parse_command};
+use crate::plugin::PluginHost;
+use crate::plugin::bindings::generated::pumpkin::plugin::command::SuggestionRequest;
+use crate::plugin::host_command::{
+    encode_command_tree_with_plugins, extract_consumed_args, register_spec_in_commands,
+};
+use crate::plugin::host_text::PluginText;
+use crate::plugin::state::{
+    HostAction, PlayerSnapshot, PluginCommandArgValue, SenderOrigin, SenderSnapshot, ServerSnapshot,
+};
+
+const FIXTURE_WASM: &[u8] = include_bytes!("../../tests/fixtures/magma_test_plugin.wasm");
+
+fn test_snapshot(players: Vec<PlayerSnapshot>) -> ServerSnapshot {
+    ServerSnapshot {
+        players,
+        ops: Vec::new(),
+        tick_count: 0,
+        mspt: 2.5,
+        tps: 20.0,
+        difficulty: 2,
+        max_players: 20,
+        hardcore: false,
+        online_mode: false,
+        motd: "Magma test".to_owned(),
+        whitelist: false,
+        view_distance: 10,
+        simulation_distance: 10,
+        default_gamemode: 0,
+        allow_nether: true,
+        allow_end: true,
+    }
+}
+
+fn sample_players() -> Vec<PlayerSnapshot> {
+    vec![
+        PlayerSnapshot {
+            conn_id: 1,
+            uuid: 1,
+            name: "Alice".to_owned(),
+            op_level: 0,
+            display_name: Tag::String("Alice".to_owned()),
+        },
+        PlayerSnapshot {
+            conn_id: 2,
+            uuid: 2,
+            name: "Alex".to_owned(),
+            op_level: 0,
+            display_name: Tag::String("Alex".to_owned()),
+        },
+        PlayerSnapshot {
+            conn_id: 3,
+            uuid: 3,
+            name: "Bob".to_owned(),
+            op_level: 4,
+            display_name: Tag::String("Bob".to_owned()),
+        },
+    ]
+}
+
+fn console_sender() -> SenderSnapshot {
+    SenderSnapshot {
+        origin: SenderOrigin::Console,
+        name: "Server".to_owned(),
+        player: None,
+        permission_level: 4,
+        position: Some((0.0, 64.0, 0.0)),
+        should_receive_feedback: true,
+        should_broadcast_console_to_ops: true,
+        should_track_output: true,
+        success_count: None,
+    }
+}
+
+#[test]
+fn loads_fixture_metadata_and_lifecycle() {
+    let mut host = PluginHost::new().expect("create wasmtime engine");
+    let (id, actions) = host
+        .load_bytes(
+            "magma_test_plugin",
+            "plugins/magma-test-plugin",
+            FIXTURE_WASM,
+            test_snapshot(Vec::new()),
+            0,
+            true,
+        )
+        .expect("load fixture plugin");
+
+    let plugin = host.plugin(id).expect("loaded plugin entry");
+    assert_eq!(plugin.name, "magma-test-plugin");
+    assert_eq!(plugin.version, "0.1.0");
+    assert_eq!(plugin.metadata.authors, vec!["Magma-plugins".to_owned()]);
+    assert!(
+        actions
+            .iter()
+            .any(|a| matches!(a, HostAction::RegisterCommand { .. }))
+    );
+
+    let logs = host.captured_logs(id);
+    assert!(
+        logs.iter()
+            .any(|(lvl, msg)| lvl == "INFO" && msg.contains("initialized=true")),
+        "expected init log, got: {logs:?}"
+    );
+
+    let _ = host.unload_all(&test_snapshot(Vec::new()), 0);
+    let logs = host.captured_logs(id);
+    assert!(
+        logs.iter()
+            .any(|(lvl, msg)| lvl == "INFO" && msg.contains("unloaded")),
+        "expected unload log, got: {logs:?}"
+    );
+}
+
+#[test]
+fn phase1_logging_server_text_scheduler_and_tick_events() {
+    let mut host = PluginHost::new().expect("create wasmtime engine");
+    let players = vec![sample_players()[0].clone(), sample_players()[2].clone()];
+    let snapshot = test_snapshot(players);
+    let (id, _) = host
+        .load_bytes(
+            "magma_test_plugin",
+            "plugins/magma-test-plugin",
+            FIXTURE_WASM,
+            snapshot.clone(),
+            0,
+            true,
+        )
+        .expect("load fixture plugin");
+
+    host.dispatch_tick_start(1, &snapshot, 1);
+    host.dispatch_tick_end(1, 500_000, &snapshot, 1);
+
+    let due_tick1 = host.drain_due_tasks(1);
+    assert_eq!(due_tick1, vec![(id, 2)]);
+    for (pid, task_id) in due_tick1 {
+        let _ = host.run_task(pid, task_id, &snapshot, 1);
+    }
+
+    assert!(host.drain_due_tasks(19).is_empty());
+    let due_tick20 = host.drain_due_tasks(20);
+    assert_eq!(due_tick20, vec![(id, 1)]);
+    let mut broadcasts = Vec::new();
+    for (pid, task_id) in due_tick20 {
+        for action in host.run_task(pid, task_id, &snapshot, 20) {
+            if let HostAction::Broadcast(tag) = action {
+                broadcasts.push(plain_text(&tag));
+            }
+        }
+    }
+    assert_eq!(broadcasts, vec!["Online: 2".to_owned()]);
+
+    // Repeating task should be scheduled again for tick 40 until cancelled.
+    assert!(host.is_task_scheduled(id, 1));
+    host.cancel_task(id, 1);
+    assert!(!host.is_task_scheduled(id, 1));
+    assert!(host.drain_due_tasks(40).is_empty());
+
+    let logs = host.captured_logs(id);
+    assert!(logs.iter().any(|(_, msg)| msg == "tick-start received"));
+    assert!(logs.iter().any(|(_, msg)| msg == "tick-end received"));
+    assert!(logs.iter().any(|(_, msg)| msg == "Delayed task fired"));
+    assert!(logs.iter().any(|(_, msg)| msg == "Online players: 2"));
+
+    let legacy = PluginText::from_legacy("§b§lHello", '§');
+    assert_eq!(legacy.plain_text(), "Hello");
+    assert!(legacy.to_json().contains("\"aqua\""));
+}
+
+#[test]
+fn phase2_commands_registration_execution_suggestions_and_packet() {
+    let mut host = PluginHost::new().expect("create wasmtime engine");
+    let snapshot = test_snapshot(sample_players());
+    let (plugin_id, actions) = host
+        .load_bytes(
+            "magma_test_plugin",
+            "plugins/magma-test-plugin",
+            FIXTURE_WASM,
+            snapshot.clone(),
+            0,
+            true,
+        )
+        .expect("load fixture plugin");
+
+    let mut commands = Commands::load().expect("load vanilla commands");
+    for action in actions {
+        if let HostAction::RegisterCommand { spec, permission } = action {
+            register_spec_in_commands(&mut commands, plugin_id, &spec, &permission);
+        }
+    }
+
+    let hello_root = commands
+        .tree
+        .find(&["hello"])
+        .expect("plugin command /hello registered");
+    let name_node = commands
+        .tree
+        .find(&["hello", "name"])
+        .expect("plugin command /hello <name> registered");
+    assert!(matches!(
+        commands.tree.node(name_node).kind,
+        Kind::Argument { .. }
+    ));
+    assert!(commands.plugin_executor(name_node).is_some());
+    assert!(commands.plugin_suggester(name_node).is_some());
+    assert!(commands.plugin_roots().contains(&hello_root));
+
+    let source = Rc::new(CommandSource::compilation(4));
+    let parse = parse_command(&commands, Rc::clone(&source), "hello Alice");
+    let chain = finish_parsing(&commands, &parse, "hello Alice").expect("parse /hello Alice");
+    let binding = chain
+        .plugin_executor
+        .clone()
+        .expect("hello <name> has plugin executor");
+    let ctx = chain.executable.copy_for(source);
+    let extracted = extract_consumed_args(&ctx, &snapshot.players);
+    assert!(matches!(
+        extracted.get("name"),
+        Some(PluginCommandArgValue::String(val)) if val == "Alice"
+    ));
+
+    let (cmd_result, cmd_actions) = host
+        .execute_command(
+            binding.plugin_id,
+            binding.command_id,
+            console_sender(),
+            extracted,
+            snapshot.clone(),
+            5,
+        )
+        .expect("execute /hello Alice");
+    assert_eq!(cmd_result.ok(), Some(1));
+    let replies: Vec<_> = cmd_actions
+        .iter()
+        .filter_map(|action| match action {
+            HostAction::SendToSender {
+                message,
+                is_error: false,
+                ..
+            } => Some(message),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(replies.len(), 1);
+    assert_eq!(plain_text(replies[0]), "Hello, Alice!");
+    if let Tag::Compound(fields) = replies[0] {
+        assert_eq!(fields.get("color"), Some(&Tag::String("aqua".to_owned())));
+        assert_eq!(fields.get("bold"), Some(&Tag::Byte(1)));
+    } else {
+        panic!("expected styled compound tag, got {:?}", replies[0]);
+    }
+
+    // Verify tab-completion handler via Brigadier context
+    let suggester = commands
+        .plugin_suggester(name_node)
+        .expect("name node has suggester");
+    let mut reader = StringReader::new("hello al");
+    reader.set_cursor(6);
+    let _ = reader;
+    let (suggestions, _) = host
+        .suggest_command(
+            suggester.plugin_id,
+            suggester.handler_id,
+            console_sender(),
+            SuggestionRequest {
+                input: "hello al".to_owned(),
+                cursor: 8,
+                start: 6,
+                remaining: "al".to_owned(),
+            },
+            snapshot,
+            5,
+        )
+        .expect("suggest /hello al");
+    let names: Vec<_> = suggestions.values.into_iter().map(|(v, _)| v).collect();
+    assert_eq!(names, vec!["Alice".to_owned(), "Alex".to_owned()]);
+
+    // Verify wire packet encodes cleanly and round-trips through Reader
+    let packet = encode_command_tree_with_plugins(&commands, 0, &[]);
+    let decoded = decode_wire_command_tree(&packet);
+    assert!(
+        decoded.contains(&"hello".to_owned()),
+        "missing /hello in wire tree"
+    );
+    assert!(
+        decoded.contains(&"name:ask_server".to_owned()),
+        "missing ask_server on /hello <name> in wire tree: {decoded:?}"
+    );
+}
+
+#[test]
+fn unknown_import_traps_legibly_without_crashing() {
+    let mut host = PluginHost::new().expect("create wasmtime engine");
+    let snapshot = test_snapshot(sample_players());
+    let (trapping_id, trapping_actions) = host
+        .load_bytes(
+            "magma_test_plugin_trap",
+            "plugins/magma-test-plugin-trap",
+            FIXTURE_WASM,
+            snapshot.clone(),
+            0,
+            true,
+        )
+        .expect("load trapping fixture plugin");
+    let (healthy_id, healthy_actions) = host
+        .load_bytes(
+            "magma_test_plugin_healthy",
+            "plugins/magma-test-plugin-healthy",
+            FIXTURE_WASM,
+            snapshot.clone(),
+            0,
+            true,
+        )
+        .expect("load healthy fixture plugin");
+
+    let mut commands = Commands::load().expect("load vanilla commands");
+    for action in trapping_actions {
+        if let HostAction::RegisterCommand { spec, permission } = action
+            && spec.names.iter().any(|name| name == "traptest")
+        {
+            register_spec_in_commands(&mut commands, trapping_id, &spec, &permission);
+        }
+    }
+    for action in healthy_actions {
+        if let HostAction::RegisterCommand { spec, permission } = action
+            && spec.names.iter().any(|name| name == "hello")
+        {
+            register_spec_in_commands(&mut commands, healthy_id, &spec, &permission);
+        }
+    }
+
+    let trap_node = commands
+        .tree
+        .find(&["traptest"])
+        .expect("/traptest registered");
+    let trap_binding = commands
+        .plugin_executor(trap_node)
+        .expect("/traptest has executor");
+
+    let err = host
+        .execute_command(
+            trap_binding.plugin_id,
+            trap_binding.command_id,
+            console_sender(),
+            HashMap::new(),
+            snapshot.clone(),
+            1,
+        )
+        .err()
+        .expect("/traptest must trap on unimplemented ipc import");
+    assert!(
+        err.contains("send-ipc-message") || err.contains("ipc"),
+        "trap message should name unimplemented import, got: {err}"
+    );
+
+    // Wasmtime poisons a component instance once it traps, so the host disables
+    // only the trapped instance cleanly without crashing or blocking sibling plugins.
+    let followup_err = host
+        .execute_command(
+            trapping_id,
+            trap_binding.command_id,
+            console_sender(),
+            HashMap::new(),
+            snapshot.clone(),
+            2,
+        )
+        .err()
+        .expect("re-entering a trapped plugin instance should be rejected as unloaded");
+    assert!(
+        followup_err.contains("unloaded"),
+        "expected disabled/unloaded error after trap, got: {followup_err}"
+    );
+
+    let name_node = commands
+        .tree
+        .find(&["hello", "name"])
+        .expect("/hello <name> registered");
+    let hello_binding = commands
+        .plugin_executor(name_node)
+        .expect("/hello <name> has executor");
+    let mut args = HashMap::new();
+    args.insert(
+        "name".to_owned(),
+        PluginCommandArgValue::String("Bob".to_owned()),
+    );
+    let (ok_res, ok_actions) = host
+        .execute_command(
+            hello_binding.plugin_id,
+            hello_binding.command_id,
+            console_sender(),
+            args,
+            snapshot,
+            2,
+        )
+        .expect("sibling plugin instance should still run");
+    assert_eq!(ok_res.ok(), Some(1));
+    assert!(ok_actions.iter().any(|action| match action {
+        HostAction::SendToSender { message, .. } => plain_text(message) == "Hello, Bob!",
+        _ => false,
+    }));
+}
+
+fn decode_wire_command_tree(bytes: &[u8]) -> Vec<String> {
+    let mut reader = Reader::new(bytes);
+    let count = reader.varint().expect("node count") as usize;
+    let arg_registry = registry("minecraft:command_argument_type").expect("argument registry");
+    let mut summary = Vec::with_capacity(count);
+    for _ in 0..count {
+        let flags = reader.u8().expect("flags");
+        let children = reader.varint().expect("child count");
+        for _ in 0..children {
+            let _ = reader.varint().expect("child id");
+        }
+        if flags & 0x08 != 0 {
+            let _ = reader.varint().expect("redirect");
+        }
+        let kind = flags & 0x03;
+        let name = if kind == 1 || kind == 2 {
+            reader.utf(32_767).expect("node name")
+        } else {
+            String::new()
+        };
+        if kind == 2 {
+            let parser_id = reader.varint().expect("parser id") as usize;
+            let parser_name = arg_registry.name_of(parser_id).expect("valid parser id");
+            match parser_name {
+                "brigadier:float" | "brigadier:integer" => {
+                    let b = reader.u8().expect("bounds");
+                    if b & 1 != 0 {
+                        reader.i32().expect("min");
+                    }
+                    if b & 2 != 0 {
+                        reader.i32().expect("max");
+                    }
+                }
+                "brigadier:double" | "brigadier:long" => {
+                    let b = reader.u8().expect("bounds");
+                    if b & 1 != 0 {
+                        reader.i64().expect("min");
+                    }
+                    if b & 2 != 0 {
+                        reader.i64().expect("max");
+                    }
+                }
+                "brigadier:string" => {
+                    reader.varint().expect("string kind");
+                }
+                "minecraft:entity" | "minecraft:score_holder" => {
+                    reader.u8().expect("entity flags");
+                }
+                "minecraft:time" => {
+                    reader.i32().expect("time min");
+                }
+                "minecraft:resource"
+                | "minecraft:resource_key"
+                | "minecraft:resource_or_tag"
+                | "minecraft:resource_or_tag_key"
+                | "minecraft:resource_selector" => {
+                    reader.identifier().expect("registry id");
+                }
+                _ => {}
+            }
+        }
+        if flags & 0x10 != 0 {
+            let sugg = reader.identifier().expect("suggestions id");
+            summary.push(format!(
+                "{name}:{}",
+                sugg.strip_prefix("minecraft:").unwrap_or(&sugg)
+            ));
+        } else {
+            summary.push(name);
+        }
+    }
+    let root = reader.varint().expect("root index") as usize;
+    assert!(root < count);
+    reader.finish().expect("no trailing bytes");
+    summary
+}

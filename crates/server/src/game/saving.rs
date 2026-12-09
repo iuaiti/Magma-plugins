@@ -196,6 +196,7 @@ impl Game {
     pub(super) fn stop(&mut self) {
         self.shared.notifier.notify("server/stopping", None);
         log::info("Stopping server");
+        self.unload_plugins();
         log::info("Saving players");
         self.no_save = false;
         self.save_all(true, true);
@@ -213,6 +214,7 @@ impl Game {
     pub(super) fn stop_after_worker_crash(&mut self, trace: &str) {
         self.shared.notifier.notify("server/stopping", None);
         log::info("Stopping server");
+        self.unload_plugins();
         log::info("Saving players");
         for (_, player) in self.in_game() {
             self.save_player(player);

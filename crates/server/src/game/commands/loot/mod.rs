@@ -14,7 +14,7 @@ use crate::world::drops::center;
 use calcite_data::damage_type_ids::MAGIC;
 use super::blocks::loaded_block_pos;
 use super::message::{CommandError, escaped, failure, string};
-use super::{COMMANDS, Ctx, Executor, View};
+use super::{Ctx, Executor, View};
 use calcite_loot::EntityParams;
 use crate::world::block_entities::BlockEntity;
 use crate::world::drops::LootBreaker;
@@ -149,7 +149,7 @@ fn tool(game: &Game, context: &Ctx) -> Result<ItemStack, CommandError> {
     if context.argument(TOOL).is_some() {
         return create_stack(item(context, TOOL), 1);
     }
-    let last = context.nodes.last().map(|node| COMMANDS.tree.node(node.node).name());
+    let last = context.nodes.last().map(|node| game.shared.commands.tree.node(node.node).name());
     let slot = match last {
         Some(MAINHAND) => EquipmentSlot::MainHand,
         Some(OFFHAND) => EquipmentSlot::OffHand,

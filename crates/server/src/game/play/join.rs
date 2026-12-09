@@ -179,7 +179,7 @@ pub fn place_new_player(
     send(commands, abilities.packet());
     send(commands, play::set_held_slot(inventory.selected_slot()));
     send(commands, play::update_recipes(&recipes().update_recipes));
-    send_permission_level(commands, entity_id, shared.players.op_level(profile.id));
+    send_permission_level(commands, entity_id, shared.players.op_level(profile.id), &shared.commands);
     stats.mark_all_dirty();
     let recipe_book = RecipeBook::load(
         spawn
