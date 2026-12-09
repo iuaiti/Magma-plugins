@@ -48,6 +48,8 @@ mod watchdog;
 mod world;
 
 use calcite_byte_compare as _;
+#[cfg(test)]
+use calcite_bot as _;
 
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;

@@ -422,6 +422,7 @@ impl Commands {
             plugin_roots: Vec::new(),
         };
         experiment_rules::add(&mut commands);
+        super::plugin_bridge::register_builtin_commands(&mut commands);
         Ok(commands)
     }
 
@@ -476,6 +477,24 @@ impl Commands {
         self.grow(id + 1);
         self.plugin_executors[id] = executor;
         self.plugin_suggesters[id] = suggester;
+        if parent == calcite_brigadier::ROOT {
+            self.plugin_roots.push(id);
+        }
+        id
+    }
+
+    pub(crate) fn add_builtin_node(
+        &mut self,
+        parent: usize,
+        kind: Kind<Parser>,
+        flags: Flags,
+        executor: Option<Executor>,
+    ) -> usize {
+        let id = self.tree.add(parent, kind, flags);
+        self.grow(id + 1);
+        if let Some(executor) = executor {
+            self.set_executor(id, executor);
+        }
         if parent == calcite_brigadier::ROOT {
             self.plugin_roots.push(id);
         }

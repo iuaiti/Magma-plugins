@@ -34,13 +34,20 @@ pub use host_command::{
 pub struct LoadedPlugin {
     pub name: String,
     pub version: String,
-    #[allow(dead_code)]
     pub metadata: PluginMetadata,
     store: Store<PluginState>,
     instance: Plugin,
     tick_start_handlers: Vec<u32>,
     tick_end_handlers: Vec<u32>,
     unloaded: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginInfo {
+    pub name: String,
+    pub version: String,
+    pub authors: Vec<String>,
+    pub description: String,
 }
 
 pub enum PluginCommandError {
@@ -79,6 +86,19 @@ impl PluginHost {
         self.plugins.len()
     }
 
+    pub fn active_plugins(&self) -> Vec<PluginInfo> {
+        self.plugins
+            .iter()
+            .filter(|plugin| !plugin.unloaded)
+            .map(|plugin| PluginInfo {
+                name: plugin.name.clone(),
+                version: plugin.version.clone(),
+                authors: plugin.metadata.authors.clone(),
+                description: plugin.metadata.description.clone(),
+            })
+            .collect()
+    }
+
     pub fn check_permission(&self, plugin_id: usize, node: &str, op_level: u8) -> bool {
         use bindings::generated::pumpkin::plugin::permission::PermissionDefault;
 
@@ -106,7 +126,24 @@ impl PluginHost {
         snapshot: &ServerSnapshot,
         current_tick: u64,
     ) -> Vec<(usize, Vec<HostAction>)> {
-        if !dir.is_dir() {
+        if !dir.exists() {
+            match fs::create_dir_all(dir) {
+                Ok(()) => {
+                    crate::log::info(&format!("Created plugins directory {}", dir.display()));
+                }
+                Err(err) => {
+                    crate::log::warn(&format!(
+                        "Could not create plugins directory {}: {err}",
+                        dir.display()
+                    ));
+                    return Vec::new();
+                }
+            }
+        } else if !dir.is_dir() {
+            crate::log::warn(&format!(
+                "Plugins path {} exists and is not a directory",
+                dir.display()
+            ));
             return Vec::new();
         }
         let Ok(entries) = fs::read_dir(dir) else {

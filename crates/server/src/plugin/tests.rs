@@ -484,3 +484,101 @@ fn decode_wire_command_tree(bytes: &[u8]) -> Vec<String> {
     reader.finish().expect("no trailing bytes");
     summary
 }
+
+#[test]
+fn load_dir_creates_missing_plugins_directory_and_loads_wasm() {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let pid = std::process::id();
+    let folder = format!("magma_plugins_dir_test_{pid}_{nanos}");
+    let dir = std::env::temp_dir().join(folder);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!dir.exists());
+
+    let snapshot = test_snapshot(Vec::new());
+    let mut empty_host = PluginHost::new().expect("create wasmtime engine");
+    let empty_actions = empty_host.load_dir(&dir, &snapshot, 0);
+    assert!(dir.is_dir(), "load_dir creates missing folder");
+    assert!(empty_actions.is_empty());
+    assert!(empty_host.active_plugins().is_empty());
+
+    std::fs::write(dir.join("fixture.wasm"), FIXTURE_WASM).expect("write fixture wasm");
+    let mut loaded_host = PluginHost::new().expect("create wasmtime engine");
+    let loaded_actions = loaded_host.load_dir(&dir, &snapshot, 0);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(!loaded_actions.is_empty());
+    let active = loaded_host.active_plugins();
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].name, "magma-test-plugin");
+    assert_eq!(active[0].version, "0.1.0");
+}
+
+#[test]
+fn builtin_plugin_command_parses_encodes_and_excludes_trapped_plugins() {
+    let commands = Commands::load().expect("load vanilla commands");
+    let source = Rc::new(CommandSource::compilation(0));
+    for name in ["plugin", "plugins"] {
+        let parse = parse_command(&commands, Rc::clone(&source), name);
+        let chain = finish_parsing(&commands, &parse, name).expect("parse builtin");
+        assert!(chain.executor.is_some());
+        assert!(chain.plugin_executor.is_none());
+    }
+
+    let packet = encode_command_tree_with_plugins(&commands, 0, &[]);
+    let decoded = decode_wire_command_tree(&packet);
+    assert!(decoded.contains(&"plugin".to_owned()));
+    assert!(decoded.contains(&"plugins".to_owned()));
+
+    let mut host = PluginHost::new().expect("create wasmtime engine");
+    let snapshot = test_snapshot(sample_players());
+    let (trapping_id, trapping_actions) = host
+        .load_bytes(
+            "trap_plugin",
+            "plugins/trap-plugin",
+            FIXTURE_WASM,
+            snapshot.clone(),
+            0,
+            true,
+        )
+        .expect("load first fixture");
+    let (_healthy_id, _) = host
+        .load_bytes(
+            "healthy_plugin",
+            "plugins/healthy-plugin",
+            FIXTURE_WASM,
+            snapshot.clone(),
+            0,
+            true,
+        )
+        .expect("load second fixture");
+    assert_eq!(host.active_plugins().len(), 2);
+
+    let mut plugin_commands = Commands::load().expect("load vanilla commands");
+    for action in trapping_actions {
+        if let HostAction::RegisterCommand { spec, permission } = action
+            && spec.names.iter().any(|name| name == "traptest")
+        {
+            register_spec_in_commands(&mut plugin_commands, trapping_id, &spec, &permission);
+        }
+    }
+    let trap_node = plugin_commands
+        .tree
+        .find(&["traptest"])
+        .expect("/traptest registered");
+    let trap_binding = plugin_commands
+        .plugin_executor(trap_node)
+        .expect("/traptest has executor");
+
+    let trapped = host.execute_command(
+        trap_binding.plugin_id,
+        trap_binding.command_id,
+        console_sender(),
+        HashMap::new(),
+        snapshot,
+        1,
+    );
+    assert!(trapped.is_err());
+    assert_eq!(host.active_plugins().len(), 1);
+}

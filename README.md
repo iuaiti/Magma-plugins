@@ -16,9 +16,9 @@
 
 Phases **0–2** are implemented. **Phase 3 is not built.**
 
-- **Phase 0 (Lifecycle & Loader):** Scans `plugins/*.wasm` at startup, instantiates `pumpkin:plugin@0.1.0` components, invokes `init-plugin` → `metadata` → `on-load`, invokes `on-unload` on shutdown, and traps unknown imports cleanly instead of failing instantiation.
+- **Phase 0 (Lifecycle & Loader):** Creates `plugins/` automatically if missing, scans `plugins/*.wasm` at startup, instantiates `pumpkin:plugin@0.1.0` components, invokes `init-plugin` → `metadata` → `on-load`, invokes `on-unload` on shutdown, and traps unknown imports cleanly instead of failing instantiation.
 - **Phase 1 (Core Host APIs):** Implements `logging`, `server` (read-only queries, `op-manager` queries, chat broadcast, command execution), `text` components (NBT & JSON serialization, formatting, hover/click events, legacy `&`/`§` parsing), `scheduler` (delayed & repeating tick tasks), and `server-tick-start-event` / `server-tick-end-event`.
-- **Phase 2 (Dynamic Commands):** Refactors Calcite's startup-immutable `COMMANDS` registry into mutable `Shared.commands`, supports runtime plugin command & argument registration via Brigadier, tab completion via `handle-command-suggestion`, command execution via `handle-command`, and re-sends updated command trees to connected players.
+- **Phase 2 (Dynamic Commands):** Refactors Calcite's startup-immutable `COMMANDS` registry into mutable `Shared.commands`, adds the built-in `/plugin` (alias `/plugins`) command to inspect active plugins, supports runtime plugin command & argument registration via Brigadier, tab completion via `handle-command-suggestion`, command execution via `handle-command`, and re-sends updated command trees to connected players.
 
 > [!WARNING]
 > **What traps at runtime:** World manipulation (`world`), entity manipulation (`entity`), inventory/item manipulation (`inventory`, `item-stack`), `block-entity`, player mutation (teleporting, kicking, health, inventory), GUIs, scoreboards, boss bars, forms/dialogs, custom recipes/advancements/enchantments, IPC, i18n, and gameplay events beyond tick start/end are **not implemented** and will trap if invoked. Hot reload, plugin signing/marketplace verification, native `cdylib` plugins, and WIT `v0.2` are also out of scope.
@@ -98,8 +98,8 @@ impl exports::pumpkin::plugin::metadata::Guest for MyPlugin {
 }
 ```
 
-2. Drop the `.wasm` component into `plugins/` next to the server binary (`plugins/my_plugin.wasm`).
-3. Start the server (`./calcite-server nogui`). See [plugins/README.md](plugins/README.md) for directory layout and interface details.
+2. Drop the `.wasm` component into `plugins/` next to the server binary (`plugins/my_plugin.wasm`; the directory is created automatically on first startup).
+3. Start the server (`./calcite-server nogui`) and run `/plugin` (or `/plugins`) to verify the plugin is active. See [plugins/README.md](plugins/README.md) for directory layout and interface details.
 
 ## Building from Source
 
@@ -112,7 +112,7 @@ tools/vanilla.sh
 cargo build --release -p calcite-server
 ```
 
-The server binary is written to `target/release/calcite-server` (add `--features gui` for the GUI window). Run `./calcite-server nogui` in a directory containing an optional `plugins/` folder.
+The server binary is written to `target/release/calcite-server` (add `--features gui` for the GUI window). Run `./calcite-server nogui`; it creates `plugins/` automatically if missing and loads any `plugins/*.wasm` components.
 
 On Windows, run the commands below in **Git Bash** with Rust's GNU toolchain and [MinGW-w64](https://github.com/niXman/mingw-builds-binaries/releases) (`win32` thread model) on your `PATH`. MSVC cannot compile one of the C dependencies (`core-math`). Verified on GitHub Actions `windows-latest`:
 

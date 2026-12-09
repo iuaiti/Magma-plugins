@@ -10,9 +10,10 @@ plugins/
 └── my_plugin/            # Plugin data folder path returned by context.get-data-folder()
 ```
 
-- **Discovery:** At startup (`Game::load_plugins`), the server scans `plugins/*.wasm` synchronously in sorted path order.
+- **Discovery:** At startup (`Game::load_plugins`), the server automatically creates `plugins/` if it does not exist yet, then scans `plugins/*.wasm` synchronously in sorted path order.
 - **Lifecycle:** Each component is instantiated via Wasmtime (synchronous component model, Cranelift) and called in order: `init-plugin()` → `metadata::get-metadata()` → `on-load(context)`. On shutdown (`Game::stop` / crash stop), `on-unload(context)` is called for every loaded plugin.
 - **Data folder:** `context.get-data-folder()` returns `plugins/<file-stem>/`.
+- **Active plugin list:** Run `/plugin` (or `/plugins`) from the console, RCON, or in-game chat to view active plugins along with their version, description, and authors (trapped/disabled plugins are excluded).
 
 ## Implemented vs. Trapped WIT Interfaces (`pumpkin:plugin@0.1.0`)
 
