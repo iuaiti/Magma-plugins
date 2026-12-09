@@ -108,10 +108,8 @@ impl HandleEventExport {
                     ("tick".to_owned(), Val::S32(tick)),
                     ("duration-nanos".to_owned(), Val::S64(duration_nanos)),
                 ]);
-                let event_val = Val::Variant(
-                    "server-tick-end-event".to_owned(),
-                    Some(Box::new(payload)),
-                );
+                let event_val =
+                    Val::Variant("server-tick-end-event".to_owned(), Some(Box::new(payload)));
                 call_dynamic_event(func, store, handler_id, server, event_val)
             }
         }
@@ -125,6 +123,10 @@ fn call_dynamic_event(
     server: Resource<Server>,
     event_val: Val,
 ) -> wasmtime::Result<()> {
+    let server_is_borrow = matches!(
+        func.ty(&*store).params().nth(1).map(|(_, ty)| ty),
+        Some(wasmtime::component::Type::Borrow(_))
+    );
     let server_any = server.try_into_resource_any(&mut *store)?;
     let mut results = [Val::Bool(false)];
     func.call(
@@ -132,7 +134,9 @@ fn call_dynamic_event(
         &[Val::U32(handler_id), Val::Resource(server_any), event_val],
         &mut results,
     )?;
-    server_any.resource_drop(&mut *store)?;
+    if server_is_borrow {
+        server_any.resource_drop(&mut *store)?;
+    }
     for val in results {
         drop_val_resources(val, &mut *store);
     }
@@ -212,22 +216,20 @@ impl PluginExports {
             instance.get_typed_func::<(), (PluginMetadata,)>(&mut *store, &get_metadata_idx)?;
         let on_load: LifecycleFunc = instance.get_typed_func(&mut *store, "on-load")?;
         let on_unload: LifecycleFunc = instance.get_typed_func(&mut *store, "on-unload")?;
-        let handle_event =
-            match instance.get_typed_func::<(u32, Resource<Server>, Event), (Event,)>(
-                &mut *store,
-                "handle-event",
-            ) {
-                Ok(func) => HandleEventExport::Typed(func),
-                Err(err) => {
-                    let Some(dynamic) = instance.get_func(&mut *store, "handle-event") else {
-                        return Err(err);
-                    };
-                    crate::log::warn(&format!(
-                        "[plugin:{label}] handle-event ABI differs from vendored v0.1 WIT ({err:#}); using dynamic tick event dispatch"
-                    ));
-                    HandleEventExport::Dynamic(dynamic)
-                }
-            };
+        let handle_event = match instance
+            .get_typed_func::<(u32, Resource<Server>, Event), (Event,)>(&mut *store, "handle-event")
+        {
+            Ok(func) => HandleEventExport::Typed(func),
+            Err(err) => {
+                let Some(dynamic) = instance.get_func(&mut *store, "handle-event") else {
+                    return Err(err);
+                };
+                crate::log::warn(&format!(
+                    "[plugin:{label}] handle-event ABI differs from vendored v0.1 WIT ({err:#}); using dynamic tick event dispatch"
+                ));
+                HandleEventExport::Dynamic(dynamic)
+            }
+        };
         let handle_command: HandleCommandFunc =
             instance.get_typed_func(&mut *store, "handle-command")?;
         let handle_command_suggestion: HandleSuggestionFunc =

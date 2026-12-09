@@ -538,14 +538,7 @@ fn builtin_plugin_command_parses_encodes_and_excludes_trapped_plugins() {
     let mut host = PluginHost::new().expect("create wasmtime engine");
     let snapshot = test_snapshot(sample_players());
     let (trapping_id, trapping_actions) = host
-        .load_bytes(
-            "trap_plugin",
-            None,
-            FIXTURE_WASM,
-            snapshot.clone(),
-            0,
-            true,
-        )
+        .load_bytes("trap_plugin", None, FIXTURE_WASM, snapshot.clone(), 0, true)
         .expect("load first fixture");
     let (_healthy_id, _) = host
         .load_bytes(
@@ -592,7 +585,14 @@ fn dynamic_handle_event_dispatches_tick_events() {
     let mut host = PluginHost::new().expect("create wasmtime engine");
     let snapshot = test_snapshot(Vec::new());
     let (id, _) = host
-        .load_bytes("magma_test_plugin", None, FIXTURE_WASM, snapshot.clone(), 0, true)
+        .load_bytes(
+            "magma_test_plugin",
+            None,
+            FIXTURE_WASM,
+            snapshot.clone(),
+            0,
+            true,
+        )
         .expect("load fixture plugin");
 
     host.force_dynamic_handle_event(id);
@@ -626,7 +626,10 @@ fn wasi_p2_preopens_data_dir_and_context_returns_data() {
     )
     .expect("create PluginState with preopened data dir");
 
-    assert!(dir.is_dir(), "PluginState::new must create host data folder");
+    assert!(
+        dir.is_dir(),
+        "PluginState::new must create host data folder"
+    );
 
     let ctx = state.push_context();
     let folder = HostContext::get_data_folder(&mut state, ctx).expect("get_data_folder");
