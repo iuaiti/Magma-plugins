@@ -1,0 +1,33 @@
+name: Build Test Fixture
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/wasm-plugins]
+    paths:
+      - 'fixture-builder/**'
+
+jobs:
+  build-fixture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip2
+      - name: Build magma_test_plugin.wasm
+        run: cargo build --manifest-path fixture-builder/Cargo.toml --release --target wasm32-wasip2
+      - name: Verify component wasm header
+        run: |
+          set -euo pipefail
+          wasm="fixture-builder/target/wasm32-wasip2/release/magma_test_plugin.wasm"
+          test -f "$wasm"
+          ls -lh "$wasm"
+          magic=$(od -An -tx1 -N8 "$wasm" | tr -d ' \n')
+          echo "magic=$magic"
+          test "$magic" = "0061736d0d000100"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: magma-test-plugin-wasm
+          path: fixture-builder/target/wasm32-wasip2/release/magma_test_plugin.wasm
+          if-no-files-found: error
