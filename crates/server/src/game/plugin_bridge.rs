@@ -223,11 +223,11 @@ impl Game {
             .players
             .op_entries()
             .into_iter()
-            .map(|(uuid, name, level, bypasses_player_limit)| OpSnapshot {
-                uuid,
-                name: name.to_owned(),
-                level,
-                bypasses_player_limit,
+            .map(|entry| OpSnapshot {
+                uuid: entry.user.id,
+                name: entry.user.name,
+                level: entry.level,
+                bypasses_player_limit: entry.bypasses_player_limit,
             })
             .collect();
         let mspt = self.tick_times.average(self.tick_count) as f64 / 1_000_000.0;

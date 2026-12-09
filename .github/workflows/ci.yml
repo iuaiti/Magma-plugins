@@ -41,8 +41,10 @@ jobs:
           shared-key: clippy
       - run: sudo apt-get update && sudo apt-get install -y jq unzip
       - run: tools/vanilla.sh
-      # Allow upstream Rust 1.100 style lints in untouched crates while denying warnings everywhere else.
-      - run: cargo clippy --workspace --all-targets -- -D warnings -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of
+      # Scope clippy to calcite-server (--no-deps compiles all workspace dependencies) so
+      # untouched upstream crates/build scripts (calcite-java, calcite-datafix, calcite-data)
+      # with pre-existing Rust 1.100 lints do not mask warnings in fork-owned code.
+      - run: cargo clippy --no-deps -p calcite-server --all-targets -- -D warnings -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of
 
   test:
     runs-on: ubuntu-latest

@@ -526,7 +526,7 @@ pub fn extract_consumed_args(
     snapshot_players: &[PlayerSnapshot],
 ) -> HashMap<String, PluginCommandArgValue> {
     let mut map = HashMap::new();
-    for (name, parsed) in &context.arguments {
+    for (name, parsed) in context.arguments.iter() {
         let converted = match &parsed.value {
             Value::Bool(v) => PluginCommandArgValue::Bool(*v),
             Value::Integer(v) => PluginCommandArgValue::Int32(*v),
@@ -541,17 +541,20 @@ pub fn extract_consumed_args(
                 let [x, y, z] = coords.position(&context.source);
                 PluginCommandArgValue::Pos3d(x, y, z)
             }
-            Value::Profiles(Profiles::Name(name)) => {
+            Value::Profiles(Profiles::Name(player_name)) => {
                 let matched = snapshot_players
                     .iter()
-                    .filter(|p| p.name.eq_ignore_case(name))
+                    .filter(|p| p.name.eq_ignore_case(player_name))
                     .cloned()
                     .collect();
                 PluginCommandArgValue::Players(matched)
             }
             Value::Component(comp) => {
                 let text = comp.collapsed().map_or_else(
-                    || calcite_protocol::plain_text(&crate::game::component::encode(comp)),
+                    || {
+                        let encoded = crate::game::component::encode(comp.as_ref());
+                        calcite_protocol::plain_text(&encoded)
+                    },
                     str::to_owned,
                 );
                 PluginCommandArgValue::Text(PluginText::plain(text))

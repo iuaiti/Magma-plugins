@@ -127,7 +127,7 @@ cargo +stable-x86_64-pc-windows-gnu build --release -p calcite-server --features
 The workflow in [.github/workflows/ci.yml](.github/workflows/ci.yml) runs on pushes to `main`/`master`, pull requests, and manual `workflow_dispatch`:
 
 - `fmt` — runs `rustfmt --edition 2024 --check` on the fork's plugin host and bridge modules.
-- `clippy` — runs `cargo clippy --workspace --all-targets -- -D warnings -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of`.
+- `clippy` — runs `cargo clippy --no-deps -p calcite-server --all-targets -- -D warnings -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of`.
 - `test` — runs `cargo test --workspace --lib --bins -- --skip _match_vanilla --skip _matches_vanilla` (including the bundled WASM fixture tests under `crates/server/src/plugin/tests.rs`), skipping integration/Java-parity harnesses that require a JVM vanilla server.
 - `build` — builds `x86_64-unknown-linux-gnu` and `x86_64-pc-windows-gnu` (`--features gui`) with separate caches for `.vanilla/` and Cargo `target/`, sets `CALCITE_BUILD` to the commit SHA, and uploads `calcite-server-linux-x86_64` and `calcite-server-windows-x86_64` workflow artifacts.
 

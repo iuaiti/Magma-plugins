@@ -15,7 +15,7 @@ use crate::plugin::host_text::PluginText;
 use crate::plugin::state::{
     HostAction, PlayerSnapshot, PluginCommandArgValue, SenderOrigin, SenderSnapshot, ServerSnapshot,
 };
-use crate::plugin::{PluginCommandError, PluginHost};
+use crate::plugin::PluginHost;
 
 const FIXTURE_WASM: &[u8] = include_bytes!("../../tests/fixtures/magma_test_plugin.wasm");
 
@@ -218,6 +218,7 @@ fn phase2_commands_registration_execution_suggestions_and_packet() {
     let chain = finish_parsing(&commands, &parse, "hello Alice").expect("parse /hello Alice");
     let binding = chain
         .plugin_executor
+        .clone()
         .expect("hello <name> has plugin executor");
     let ctx = chain.executable.copy_for(source);
     let extracted = extract_consumed_args(&ctx, &snapshot.players);
