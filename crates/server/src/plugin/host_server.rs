@@ -10,9 +10,7 @@ use crate::plugin::bindings::generated::pumpkin::plugin::{
     datapack::DatapackManager,
     enchantments::{CustomEnchantment, EnchantmentManager},
     permission::PermissionLevel,
-    player::{
-        BanIpOptions, BanPlayerOptions, BedrockPlayer, JavaPlayer, Player, ServerLink,
-    },
+    player::{BanIpOptions, BanPlayerOptions, BedrockPlayer, JavaPlayer, Player, ServerLink},
     recipe::RecipeManager,
     server::{
         BanManager, BannedIpEntry, BannedPlayerEntry, CommandSender, Difficulty, Dimension, Host,
@@ -126,10 +124,7 @@ impl HostServer for PluginState {
         _self_: Resource<Server>,
     ) -> wasmtime::Result<Vec<Resource<Player>>> {
         let players = self.snapshot.players.clone();
-        Ok(players
-            .into_iter()
-            .map(|p| self.push_player(p))
-            .collect())
+        Ok(players.into_iter().map(|p| self.push_player(p)).collect())
     }
 
     fn get_player_by_name(
@@ -241,7 +236,8 @@ impl HostServer for PluginState {
     }
 
     fn broadcast(&mut self, _self_: Resource<Server>, message: String) -> wasmtime::Result<()> {
-        self.actions.push(HostAction::Broadcast(Tag::String(message)));
+        self.actions
+            .push(HostAction::Broadcast(Tag::String(message)));
         Ok(())
     }
 
@@ -410,12 +406,17 @@ impl HostOpManager for PluginState {
         id: Uuid,
     ) -> wasmtime::Result<Option<OpEntry>> {
         let target = u128_from_wit(id);
-        Ok(self.snapshot.ops.iter().find(|op| op.uuid == target).map(|op| OpEntry {
-            uuid: wit_from_u128(op.uuid),
-            name: op.name.clone(),
-            level: permission_level_from_u8(op.level),
-            bypasses_player_limit: op.bypasses_player_limit,
-        }))
+        Ok(self
+            .snapshot
+            .ops
+            .iter()
+            .find(|op| op.uuid == target)
+            .map(|op| OpEntry {
+                uuid: wit_from_u128(op.uuid),
+                name: op.name.clone(),
+                level: permission_level_from_u8(op.level),
+                bypasses_player_limit: op.bypasses_player_limit,
+            }))
     }
 
     fn get_permission_level(
@@ -469,7 +470,11 @@ impl HostOpManager for PluginState {
 }
 
 impl HostBanManager for PluginState {
-    fn is_player_banned(&mut self, _self_: Resource<BanManager>, _id: Uuid) -> wasmtime::Result<bool> {
+    fn is_player_banned(
+        &mut self,
+        _self_: Resource<BanManager>,
+        _id: Uuid,
+    ) -> wasmtime::Result<bool> {
         Err(unsupported("ban-manager.is-player-banned"))
     }
 
@@ -502,7 +507,11 @@ impl HostBanManager for PluginState {
         Err(unsupported("ban-manager.list-player-bans"))
     }
 
-    fn is_ip_banned(&mut self, _self_: Resource<BanManager>, _ip: String) -> wasmtime::Result<bool> {
+    fn is_ip_banned(
+        &mut self,
+        _self_: Resource<BanManager>,
+        _ip: String,
+    ) -> wasmtime::Result<bool> {
         Err(unsupported("ban-manager.is-ip-banned"))
     }
 
@@ -605,11 +614,9 @@ pub fn register_readonly_player(
             Ok(())
         },
     )?;
-    inst.resource(
-        "java-player",
-        ResourceType::host::<JavaPlayer>(),
-        |_, _| Ok(()),
-    )?;
+    inst.resource("java-player", ResourceType::host::<JavaPlayer>(), |_, _| {
+        Ok(())
+    })?;
     inst.resource(
         "bedrock-player",
         ResourceType::host::<BedrockPlayer>(),

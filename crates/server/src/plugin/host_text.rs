@@ -309,10 +309,7 @@ impl PluginText {
                     name,
                 } => {
                     let mut map = Map::new();
-                    map.insert(
-                        "action".to_owned(),
-                        Value::String("show_entity".to_owned()),
-                    );
+                    map.insert("action".to_owned(), Value::String("show_entity".to_owned()));
                     map.insert("id".to_owned(), Value::String(entity_type.clone()));
                     map.insert("uuid".to_owned(), Value::String(id.clone()));
                     if let Some(name) = name {

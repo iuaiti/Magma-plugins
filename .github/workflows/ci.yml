@@ -41,8 +41,8 @@ jobs:
           shared-key: clippy
       - run: sudo apt-get update && sudo apt-get install -y jq unzip
       - run: tools/vanilla.sh
-      # Allow upstream crates/java/src/hash.rs lint triggered on Rust 1.100 while denying warnings everywhere else.
-      - run: cargo clippy --workspace --all-targets -- -D warnings -A clippy::chunks_exact_to_as_chunks
+      # Allow upstream Rust 1.100 style lints in untouched crates while denying warnings everywhere else.
+      - run: cargo clippy --workspace --all-targets -- -D warnings -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of
 
   test:
     runs-on: ubuntu-latest

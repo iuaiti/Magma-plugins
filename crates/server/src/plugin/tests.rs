@@ -7,7 +7,6 @@ use calcite_nbt::Tag;
 use calcite_protocol::{Reader, plain_text};
 
 use crate::game::commands::{CommandSource, Commands, finish_parsing, parse_command};
-use crate::messages::ConnectionId;
 use crate::plugin::bindings::generated::pumpkin::plugin::command::SuggestionRequest;
 use crate::plugin::host_command::{
     encode_command_tree_with_plugins, extract_consumed_args, register_spec_in_commands,
@@ -44,21 +43,21 @@ fn test_snapshot(players: Vec<PlayerSnapshot>) -> ServerSnapshot {
 fn sample_players() -> Vec<PlayerSnapshot> {
     vec![
         PlayerSnapshot {
-            conn_id: ConnectionId(1),
+            conn_id: 1,
             uuid: 1,
             name: "Alice".to_owned(),
             op_level: 0,
             display_name: Tag::String("Alice".to_owned()),
         },
         PlayerSnapshot {
-            conn_id: ConnectionId(2),
+            conn_id: 2,
             uuid: 2,
             name: "Alex".to_owned(),
             op_level: 0,
             display_name: Tag::String("Alex".to_owned()),
         },
         PlayerSnapshot {
-            conn_id: ConnectionId(3),
+            conn_id: 3,
             uuid: 3,
             name: "Bob".to_owned(),
             op_level: 4,
@@ -217,7 +216,9 @@ fn phase2_commands_registration_execution_suggestions_and_packet() {
     let source = Rc::new(CommandSource::compilation(4));
     let parse = parse_command(&commands, Rc::clone(&source), "hello Alice");
     let chain = finish_parsing(&commands, &parse, "hello Alice").expect("parse /hello Alice");
-    let binding = chain.plugin_executor.expect("hello <name> has plugin executor");
+    let binding = chain
+        .plugin_executor
+        .expect("hello <name> has plugin executor");
     let ctx = chain.executable.copy_for(source);
     let extracted = extract_consumed_args(&ctx, &snapshot.players);
     assert!(matches!(
@@ -239,7 +240,11 @@ fn phase2_commands_registration_execution_suggestions_and_packet() {
     let replies: Vec<_> = cmd_actions
         .iter()
         .filter_map(|action| match action {
-            HostAction::SendToSender { message, is_error: false, .. } => Some(message),
+            HostAction::SendToSender {
+                message,
+                is_error: false,
+                ..
+            } => Some(message),
             _ => None,
         })
         .collect();
@@ -280,7 +285,10 @@ fn phase2_commands_registration_execution_suggestions_and_packet() {
     // Verify wire packet encodes cleanly and round-trips through Reader
     let packet = encode_command_tree_with_plugins(&commands, 0, &[]);
     let decoded = decode_wire_command_tree(&packet);
-    assert!(decoded.contains(&"hello".to_owned()), "missing /hello in wire tree");
+    assert!(
+        decoded.contains(&"hello".to_owned()),
+        "missing /hello in wire tree"
+    );
     assert!(
         decoded.contains(&"name:ask_server".to_owned()),
         "missing ask_server on /hello <name> in wire tree: {decoded:?}"

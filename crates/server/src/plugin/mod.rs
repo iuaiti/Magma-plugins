@@ -19,7 +19,7 @@ use wasmtime::{Config, Engine, Store};
 
 use bindings::generated::exports::pumpkin::plugin::metadata::PluginMetadata;
 use bindings::generated::pumpkin::plugin::{
-    command::{CommandError as WitCommandError, SuggestionRequest},
+    command::CommandError as WitCommandError,
     event::{Event, ServerTickEndEventData, ServerTickStartEventData},
 };
 use bindings::generated::{Plugin, PluginPre};
@@ -34,6 +34,7 @@ pub use host_command::{
 pub struct LoadedPlugin {
     pub name: String,
     pub version: String,
+    #[allow(dead_code)]
     pub metadata: PluginMetadata,
     store: Store<PluginState>,
     instance: Plugin,
@@ -51,6 +52,7 @@ pub enum PluginCommandError {
 
 pub struct PluginSuggestionResult {
     pub start: u32,
+    #[allow(dead_code)]
     pub length: u32,
     pub values: Vec<(String, Option<Tag>)>,
 }
@@ -108,7 +110,10 @@ impl PluginHost {
             return Vec::new();
         }
         let Ok(entries) = fs::read_dir(dir) else {
-            crate::log::warn(&format!("Could not read plugins directory {}", dir.display()));
+            crate::log::warn(&format!(
+                "Could not read plugins directory {}",
+                dir.display()
+            ));
             return Vec::new();
         };
         let mut paths: Vec<_> = entries
@@ -132,8 +137,14 @@ impl PluginHost {
                     continue;
                 }
             };
-            match self.load_bytes(&label, &data_folder, &bytes, snapshot.clone(), current_tick, false)
-            {
+            match self.load_bytes(
+                &label,
+                &data_folder,
+                &bytes,
+                snapshot.clone(),
+                current_tick,
+                false,
+            ) {
                 Ok((plugin_id, actions)) => collected.push((plugin_id, actions)),
                 Err(err) => {
                     crate::log::error(&format!(
@@ -190,7 +201,12 @@ impl PluginHost {
 
         let mut store = Store::new(
             &self.engine,
-            PluginState::new(label.to_owned(), data_folder.to_owned(), snapshot, capture_logs),
+            PluginState::new(
+                label.to_owned(),
+                data_folder.to_owned(),
+                snapshot,
+                capture_logs,
+            ),
         );
         let instance_pre = linker.instantiate_pre(&component)?;
         let plugin_pre = PluginPre::new(instance_pre)?;
@@ -393,6 +409,7 @@ impl PluginHost {
         self.consume_host_actions(plugin_id, raw_actions, current_tick)
     }
 
+    #[cfg(test)]
     pub fn cancel_task(&mut self, plugin_id: usize, task_id: u32) {
         self.scheduler.cancel(plugin_id, task_id);
     }
@@ -446,9 +463,7 @@ impl PluginHost {
                 Ok(Err(PluginCommandError::CommandFailed(tag)))
             }
             Err(trap) => {
-                let msg = format!(
-                    "[plugin:{plugin_name}] command {command_id} trapped: {trap:#}"
-                );
+                let msg = format!("[plugin:{plugin_name}] command {command_id} trapped: {trap:#}");
                 crate::log::error(&msg);
                 Err(msg)
             }

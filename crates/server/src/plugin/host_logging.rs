@@ -33,7 +33,11 @@ impl Host for PluginState {
 
     fn log_tracing(&mut self, event: Vec<u8>) -> wasmtime::Result<()> {
         let summary = match std::str::from_utf8(&event) {
-            Ok(text) if text.chars().all(|ch| !ch.is_control() || ch == '\n' || ch == '\t') => {
+            Ok(text)
+                if text
+                    .chars()
+                    .all(|ch| !ch.is_control() || ch == '\n' || ch == '\t') =>
+            {
                 text.to_owned()
             }
             _ => format!("tracing event ({} bytes)", event.len()),

@@ -45,10 +45,8 @@ impl HostContext for PluginState {
             .commands
             .remove(command.rep())
             .ok_or_else(|| wasmtime::format_err!("stale command handle"))?;
-        self.actions.push(HostAction::RegisterCommand {
-            spec,
-            permission,
-        });
+        self.actions
+            .push(HostAction::RegisterCommand { spec, permission });
         Ok(())
     }
 

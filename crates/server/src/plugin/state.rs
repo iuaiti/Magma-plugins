@@ -42,7 +42,9 @@ impl<T> Slab<T> {
     }
 
     pub fn get_mut(&mut self, index: u32) -> Option<&mut T> {
-        self.entries.get_mut(index as usize).and_then(Option::as_mut)
+        self.entries
+            .get_mut(index as usize)
+            .and_then(Option::as_mut)
     }
 
     pub fn remove(&mut self, index: u32) -> Option<T> {
@@ -74,6 +76,7 @@ pub struct OpSnapshot {
 pub struct ServerSnapshot {
     pub players: Vec<PlayerSnapshot>,
     pub ops: Vec<OpSnapshot>,
+    #[allow(dead_code)]
     pub tick_count: u64,
     pub mspt: f64,
     pub tps: f64,
@@ -109,6 +112,7 @@ pub struct SenderSnapshot {
     pub should_receive_feedback: bool,
     pub should_broadcast_console_to_ops: bool,
     pub should_track_output: bool,
+    #[allow(dead_code)]
     pub success_count: Option<i32>,
 }
 
@@ -118,6 +122,7 @@ pub enum PluginCommandNodeKind {
     Argument {
         name: String,
         parser: Parser,
+        #[allow(dead_code)]
         arg_type: ArgumentType,
     },
 }
@@ -133,12 +138,14 @@ pub struct PluginCommandNodeSpec {
 #[derive(Debug, Clone)]
 pub struct PluginCommandSpec {
     pub names: Vec<String>,
+    #[allow(dead_code)]
     pub description: String,
     pub children: Vec<PluginCommandNodeSpec>,
     pub execute_handler_id: Option<u32>,
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub enum PluginCommandArgValue {
     String(String),
     Message(String),
@@ -176,7 +183,9 @@ pub enum HostAction {
     RegisterEvent {
         handler_id: u32,
         event_type: EventType,
+        #[allow(dead_code)]
         priority: EventPriority,
+        #[allow(dead_code)]
         blocking: bool,
     },
     RegisterCommand {
@@ -212,7 +221,12 @@ pub struct PluginState {
 }
 
 impl PluginState {
-    pub fn new(plugin_name: String, data_folder: String, snapshot: ServerSnapshot, capture_logs: bool) -> Self {
+    pub fn new(
+        plugin_name: String,
+        data_folder: String,
+        snapshot: ServerSnapshot,
+        capture_logs: bool,
+    ) -> Self {
         Self {
             plugin_name,
             data_folder,

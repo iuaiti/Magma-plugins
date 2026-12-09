@@ -299,10 +299,7 @@ impl HostCommandSender for PluginState {
         &mut self,
         self_: Resource<CommandSender>,
     ) -> wasmtime::Result<Option<Resource<Player>>> {
-        let player = self
-            .senders
-            .get(self_.rep())
-            .and_then(|s| s.player.clone());
+        let player = self.senders.get(self_.rep()).and_then(|s| s.player.clone());
         Ok(player.map(|p| self.push_player(p)))
     }
 
@@ -353,7 +350,10 @@ impl HostCommandSender for PluginState {
         Ok(sender.position)
     }
 
-    fn world(&mut self, _self_: Resource<CommandSender>) -> wasmtime::Result<Option<Resource<World>>> {
+    fn world(
+        &mut self,
+        _self_: Resource<CommandSender>,
+    ) -> wasmtime::Result<Option<Resource<World>>> {
         Ok(None)
     }
 
@@ -420,11 +420,7 @@ impl PluginState {
 }
 
 impl HostConsumedArgs for PluginState {
-    fn get_value(
-        &mut self,
-        self_: Resource<ConsumedArgs>,
-        key: String,
-    ) -> wasmtime::Result<Arg> {
+    fn get_value(&mut self, self_: Resource<ConsumedArgs>, key: String) -> wasmtime::Result<Arg> {
         let value = self
             .consumed_args
             .get(self_.rep())
@@ -592,11 +588,13 @@ pub fn register_spec_in_commands(
         if trimmed.is_empty() {
             continue;
         }
-        let executor = spec.execute_handler_id.map(|command_id| PluginCommandBinding {
-            plugin_id,
-            command_id,
-            permission: permission.to_owned(),
-        });
+        let executor = spec
+            .execute_handler_id
+            .map(|command_id| PluginCommandBinding {
+                plugin_id,
+                command_id,
+                permission: permission.to_owned(),
+            });
         let flags = Flags {
             level: 0,
             executable: executor.is_some(),
@@ -630,11 +628,13 @@ fn add_child_node(
             parser: parser.clone(),
         },
     };
-    let executor = spec.execute_handler_id.map(|command_id| PluginCommandBinding {
-        plugin_id,
-        command_id,
-        permission: permission.to_owned(),
-    });
+    let executor = spec
+        .execute_handler_id
+        .map(|command_id| PluginCommandBinding {
+            plugin_id,
+            command_id,
+            permission: permission.to_owned(),
+        });
     let suggester = spec
         .suggest_handler_id
         .map(|handler_id| PluginSuggestionBinding {
@@ -742,8 +742,8 @@ fn write_plugin_wire_node(
     out: &mut Vec<u8>,
 ) {
     let node = commands.tree.node(node_id);
-    let has_suggestions = matches!(&node.kind, Kind::Argument { .. })
-        && commands.plugin_suggester(node_id).is_some();
+    let has_suggestions =
+        matches!(&node.kind, Kind::Argument { .. }) && commands.plugin_suggester(node_id).is_some();
     let mut flags = match &node.kind {
         Kind::Root => ROOT_KIND,
         Kind::Literal(_) => LITERAL_KIND,
@@ -784,11 +784,7 @@ fn write_plugin_wire_node(
 
 fn write_parser_wire(parser: &Parser, out: &mut Vec<u8>) {
     let arg_registry = registry(ARGUMENT_TYPES_REGISTRY);
-    let parser_id = |name: &str| {
-        arg_registry
-            .and_then(|reg| reg.id_of(name))
-            .unwrap_or(0) as i32
-    };
+    let parser_id = |name: &str| arg_registry.and_then(|reg| reg.id_of(name)).unwrap_or(0) as i32;
     match parser {
         Parser::Bool => write_varint(out, parser_id("brigadier:bool")),
         Parser::Integer { min, max } => {

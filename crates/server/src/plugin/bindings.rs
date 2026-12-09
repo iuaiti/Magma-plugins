@@ -88,57 +88,168 @@ pub fn register_trapped_resource_types(linker: &mut Linker<PluginState>) -> wasm
         linker,
         "pumpkin:plugin/block-entity@0.1.0",
         ("block-entity", wit::block_entity::BlockEntity),
-        ("container-block-entity", wit::block_entity::ContainerBlockEntity),
-        ("command-block-entity", wit::block_entity::CommandBlockEntity),
+        (
+            "container-block-entity",
+            wit::block_entity::ContainerBlockEntity
+        ),
+        (
+            "command-block-entity",
+            wit::block_entity::CommandBlockEntity
+        ),
         ("sign-block-entity", wit::block_entity::SignBlockEntity),
-        ("jukebox-block-entity", wit::block_entity::JukeboxBlockEntity),
+        (
+            "jukebox-block-entity",
+            wit::block_entity::JukeboxBlockEntity
+        ),
         ("chest-block-entity", wit::block_entity::ChestBlockEntity),
-        ("mob-spawner-block-entity", wit::block_entity::MobSpawnerBlockEntity),
+        (
+            "mob-spawner-block-entity",
+            wit::block_entity::MobSpawnerBlockEntity
+        ),
         ("map-block-entity", wit::block_entity::MapBlockEntity),
-        ("hanging-sign-block-entity", wit::block_entity::HangingSignBlockEntity),
-        ("trapped-chest-block-entity", wit::block_entity::TrappedChestBlockEntity),
+        (
+            "hanging-sign-block-entity",
+            wit::block_entity::HangingSignBlockEntity
+        ),
+        (
+            "trapped-chest-block-entity",
+            wit::block_entity::TrappedChestBlockEntity
+        ),
         ("banner-block-entity", wit::block_entity::BannerBlockEntity),
         ("barrel-block-entity", wit::block_entity::BarrelBlockEntity),
         ("beacon-block-entity", wit::block_entity::BeaconBlockEntity),
         ("bed-block-entity", wit::block_entity::BedBlockEntity),
-        ("beehive-block-entity", wit::block_entity::BeehiveBlockEntity),
+        (
+            "beehive-block-entity",
+            wit::block_entity::BeehiveBlockEntity
+        ),
         ("bell-block-entity", wit::block_entity::BellBlockEntity),
-        ("blasting-furnace-block-entity", wit::block_entity::BlastingFurnaceBlockEntity),
-        ("brewing-stand-block-entity", wit::block_entity::BrewingStandBlockEntity),
-        ("brushable-block-block-entity", wit::block_entity::BrushableBlockBlockEntity),
-        ("calibrated-sculk-sensor-block-entity", wit::block_entity::CalibratedSculkSensorBlockEntity),
-        ("campfire-block-entity", wit::block_entity::CampfireBlockEntity),
-        ("chiseled-bookshelf-block-entity", wit::block_entity::ChiseledBookshelfBlockEntity),
-        ("comparator-block-entity", wit::block_entity::ComparatorBlockEntity),
-        ("conduit-block-entity", wit::block_entity::ConduitBlockEntity),
-        ("copper-golem-statue-block-entity", wit::block_entity::CopperGolemStatueBlockEntity),
-        ("crafter-block-entity", wit::block_entity::CrafterBlockEntity),
-        ("creaking-heart-block-entity", wit::block_entity::CreakingHeartBlockEntity),
-        ("daylight-detector-block-entity", wit::block_entity::DaylightDetectorBlockEntity),
-        ("decorated-pot-block-entity", wit::block_entity::DecoratedPotBlockEntity),
-        ("dispenser-block-entity", wit::block_entity::DispenserBlockEntity),
-        ("dropper-block-entity", wit::block_entity::DropperBlockEntity),
-        ("enchanting-table-block-entity", wit::block_entity::EnchantingTableBlockEntity),
-        ("end-gateway-block-entity", wit::block_entity::EndGatewayBlockEntity),
-        ("end-portal-block-entity", wit::block_entity::EndPortalBlockEntity),
-        ("ender-chest-block-entity", wit::block_entity::EnderChestBlockEntity),
-        ("furnace-block-entity", wit::block_entity::FurnaceBlockEntity),
+        (
+            "blasting-furnace-block-entity",
+            wit::block_entity::BlastingFurnaceBlockEntity
+        ),
+        (
+            "brewing-stand-block-entity",
+            wit::block_entity::BrewingStandBlockEntity
+        ),
+        (
+            "brushable-block-block-entity",
+            wit::block_entity::BrushableBlockBlockEntity
+        ),
+        (
+            "calibrated-sculk-sensor-block-entity",
+            wit::block_entity::CalibratedSculkSensorBlockEntity
+        ),
+        (
+            "campfire-block-entity",
+            wit::block_entity::CampfireBlockEntity
+        ),
+        (
+            "chiseled-bookshelf-block-entity",
+            wit::block_entity::ChiseledBookshelfBlockEntity
+        ),
+        (
+            "comparator-block-entity",
+            wit::block_entity::ComparatorBlockEntity
+        ),
+        (
+            "conduit-block-entity",
+            wit::block_entity::ConduitBlockEntity
+        ),
+        (
+            "copper-golem-statue-block-entity",
+            wit::block_entity::CopperGolemStatueBlockEntity
+        ),
+        (
+            "crafter-block-entity",
+            wit::block_entity::CrafterBlockEntity
+        ),
+        (
+            "creaking-heart-block-entity",
+            wit::block_entity::CreakingHeartBlockEntity
+        ),
+        (
+            "daylight-detector-block-entity",
+            wit::block_entity::DaylightDetectorBlockEntity
+        ),
+        (
+            "decorated-pot-block-entity",
+            wit::block_entity::DecoratedPotBlockEntity
+        ),
+        (
+            "dispenser-block-entity",
+            wit::block_entity::DispenserBlockEntity
+        ),
+        (
+            "dropper-block-entity",
+            wit::block_entity::DropperBlockEntity
+        ),
+        (
+            "enchanting-table-block-entity",
+            wit::block_entity::EnchantingTableBlockEntity
+        ),
+        (
+            "end-gateway-block-entity",
+            wit::block_entity::EndGatewayBlockEntity
+        ),
+        (
+            "end-portal-block-entity",
+            wit::block_entity::EndPortalBlockEntity
+        ),
+        (
+            "ender-chest-block-entity",
+            wit::block_entity::EnderChestBlockEntity
+        ),
+        (
+            "furnace-block-entity",
+            wit::block_entity::FurnaceBlockEntity
+        ),
         ("hopper-block-entity", wit::block_entity::HopperBlockEntity),
         ("jigsaw-block-entity", wit::block_entity::JigsawBlockEntity),
-        ("lectern-block-entity", wit::block_entity::LecternBlockEntity),
+        (
+            "lectern-block-entity",
+            wit::block_entity::LecternBlockEntity
+        ),
         ("piston-block-entity", wit::block_entity::PistonBlockEntity),
-        ("potent-sulfur-block-entity", wit::block_entity::PotentSulfurBlockEntity),
-        ("sculk-catalyst-block-entity", wit::block_entity::SculkCatalystBlockEntity),
-        ("sculk-sensor-block-entity", wit::block_entity::SculkSensorBlockEntity),
-        ("sculk-shrieker-block-entity", wit::block_entity::SculkShriekerBlockEntity),
+        (
+            "potent-sulfur-block-entity",
+            wit::block_entity::PotentSulfurBlockEntity
+        ),
+        (
+            "sculk-catalyst-block-entity",
+            wit::block_entity::SculkCatalystBlockEntity
+        ),
+        (
+            "sculk-sensor-block-entity",
+            wit::block_entity::SculkSensorBlockEntity
+        ),
+        (
+            "sculk-shrieker-block-entity",
+            wit::block_entity::SculkShriekerBlockEntity
+        ),
         ("shelf-block-entity", wit::block_entity::ShelfBlockEntity),
-        ("shulker-box-block-entity", wit::block_entity::ShulkerBoxBlockEntity),
+        (
+            "shulker-box-block-entity",
+            wit::block_entity::ShulkerBoxBlockEntity
+        ),
         ("skull-block-entity", wit::block_entity::SkullBlockEntity),
         ("smoker-block-entity", wit::block_entity::SmokerBlockEntity),
-        ("structure-block-block-entity", wit::block_entity::StructureBlockBlockEntity),
-        ("test-block-block-entity", wit::block_entity::TestBlockBlockEntity),
-        ("test-instance-block-block-entity", wit::block_entity::TestInstanceBlockBlockEntity),
-        ("trial-spawner-block-entity", wit::block_entity::TrialSpawnerBlockEntity),
+        (
+            "structure-block-block-entity",
+            wit::block_entity::StructureBlockBlockEntity
+        ),
+        (
+            "test-block-block-entity",
+            wit::block_entity::TestBlockBlockEntity
+        ),
+        (
+            "test-instance-block-block-entity",
+            wit::block_entity::TestInstanceBlockBlockEntity
+        ),
+        (
+            "trial-spawner-block-entity",
+            wit::block_entity::TrialSpawnerBlockEntity
+        ),
         ("vault-block-entity", wit::block_entity::VaultBlockEntity),
     );
     Ok(())
@@ -163,7 +274,8 @@ pub fn register_minimal_wasi(
             let mut inst = linker.instance(&name)?;
             inst.func_wrap("get-insecure-seed", |_, (): ()| {
                 let mut buf = [0u8; 16];
-                getrandom::fill(&mut buf).map_err(|err| wasmtime::format_err!("getrandom: {err}"))?;
+                getrandom::fill(&mut buf)
+                    .map_err(|err| wasmtime::format_err!("getrandom: {err}"))?;
                 let a = u64::from_le_bytes(buf[..8].try_into().unwrap_or([0; 8]));
                 let b = u64::from_le_bytes(buf[8..].try_into().unwrap_or([0; 8]));
                 Ok(((a, b),))
@@ -173,17 +285,21 @@ pub fn register_minimal_wasi(
             inst.func_wrap("get-random-bytes", |_, (len,): (u64,)| {
                 let capped = usize::try_from(len).unwrap_or(usize::MAX).min(1024 * 1024);
                 let mut buf = vec![0u8; capped];
-                getrandom::fill(&mut buf).map_err(|err| wasmtime::format_err!("getrandom: {err}"))?;
+                getrandom::fill(&mut buf)
+                    .map_err(|err| wasmtime::format_err!("getrandom: {err}"))?;
                 Ok((buf,))
             })?;
             inst.func_wrap("get-random-u64", |_, (): ()| {
                 let mut buf = [0u8; 8];
-                getrandom::fill(&mut buf).map_err(|err| wasmtime::format_err!("getrandom: {err}"))?;
+                getrandom::fill(&mut buf)
+                    .map_err(|err| wasmtime::format_err!("getrandom: {err}"))?;
                 Ok((u64::from_le_bytes(buf),))
             })?;
         } else if name.starts_with("wasi:cli/environment@0.2.") {
             let mut inst = linker.instance(&name)?;
-            inst.func_wrap("get-environment", |_, (): ()| Ok((Vec::<(String, String)>::new(),)))?;
+            inst.func_wrap("get-environment", |_, (): ()| {
+                Ok((Vec::<(String, String)>::new(),))
+            })?;
             inst.func_wrap("get-arguments", |_, (): ()| Ok((Vec::<String>::new(),)))?;
             inst.func_wrap("initial-cwd", |_, (): ()| Ok((None::<String>,)))?;
         }

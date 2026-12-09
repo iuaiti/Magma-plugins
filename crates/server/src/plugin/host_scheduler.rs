@@ -78,13 +78,18 @@ impl SchedulerTable {
             .or_else(|| self.pending_oneshot.remove(&key))
     }
 
+    #[cfg(test)]
     pub fn is_scheduled(&self, plugin_id: usize, task_id: u32) -> bool {
         self.tasks.contains_key(&(plugin_id, task_id))
     }
 }
 
 impl Host for PluginState {
-    fn schedule_delayed_task(&mut self, handler_id: u32, delay_ticks: u64) -> wasmtime::Result<u32> {
+    fn schedule_delayed_task(
+        &mut self,
+        handler_id: u32,
+        delay_ticks: u64,
+    ) -> wasmtime::Result<u32> {
         let task_id = self.alloc_task_id();
         self.actions.push(HostAction::ScheduleTask {
             task_id,

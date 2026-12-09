@@ -135,11 +135,11 @@ impl Game {
 
         match result {
             Ok(code) => Ok(code),
-            Err(PluginCommandError::InvalidConsumption(msg)) => Err(SyntaxError::new(
-                Message::plain(Tag::String(
+            Err(PluginCommandError::InvalidConsumption(msg)) => {
+                Err(SyntaxError::new(Message::plain(Tag::String(
                     msg.unwrap_or_else(|| "Invalid command arguments".to_owned()),
-                )),
-            )),
+                ))))
+            }
             Err(PluginCommandError::InvalidRequirement) => Err(SyntaxError::new(Message::plain(
                 Tag::String("Command requirements were not met".to_owned()),
             ))),
