@@ -10,6 +10,7 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   CALCITE_BUILD: ${{ github.sha }}
+  TARGET_CPU: x86-64-v2
   # CALCITE_STATS_URL is intentionally unset for fork CI builds
   # (consumed optionally via option_env!("CALCITE_STATS_URL") in crates/server/src/usage_stats.rs).
 
@@ -38,7 +39,7 @@ jobs:
           key: vanilla-${{ runner.os }}-${{ hashFiles('vanilla.toml') }}
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: clippy
+          shared-key: clippy-x86-64-v2
       - run: sudo apt-get update && sudo apt-get install -y jq unzip
       - run: tools/vanilla.sh
       # Scope clippy to calcite-server (--no-deps compiles all workspace dependencies) and allow
@@ -80,7 +81,7 @@ jobs:
           key: vanilla-${{ runner.os }}-${{ hashFiles('vanilla.toml') }}
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: test
+          shared-key: test-x86-64-v2
       - run: sudo apt-get update && sudo apt-get install -y jq unzip
       - run: tools/vanilla.sh
       # The 85 integration tests in crates/*/tests/ and the *_match(es)_vanilla unit tests
@@ -142,7 +143,7 @@ jobs:
           key: vanilla-${{ runner.os }}-${{ hashFiles('vanilla.toml') }}
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: build-${{ matrix.target }}
+          shared-key: build-x86-64-v2-${{ matrix.target }}
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y jq unzip

@@ -467,12 +467,7 @@ fn format_active_plugins_message(plugins: &[PluginInfo]) -> Tag {
 mod tests {
     use super::*;
 
-    fn sample_plugin(
-        name: &str,
-        version: &str,
-        authors: &[&str],
-        description: &str,
-    ) -> PluginInfo {
+    fn sample_plugin(name: &str, version: &str, authors: &[&str], description: &str) -> PluginInfo {
         PluginInfo {
             name: name.to_owned(),
             version: version.to_owned(),
@@ -489,7 +484,7 @@ mod tests {
         let alpha = sample_plugin("alpha", "1.2.3", &["Alice"], "Alpha plugin");
         let beta = sample_plugin("beta", "0.1.0", &[], "");
 
-        let single = format_active_plugins_message(&[alpha.clone()]);
+        let single = format_active_plugins_message(std::slice::from_ref(&alpha));
         assert_eq!(plain_text(&single), "Active plugins (1): alpha v1.2.3");
 
         let multiple = format_active_plugins_message(&[alpha, beta]);
