@@ -1,15 +1,16 @@
 use std::path::Path;
 use std::rc::Rc;
 
-use calcite_brigadier::{Suggestions, SyntaxError};
+use calcite_brigadier::{Flags, Kind, ROOT, Suggestions, SyntaxError};
 use calcite_data::game_rule_ids::SEND_COMMAND_FEEDBACK;
 use calcite_nbt::Tag;
 use calcite_protocol::plain_text;
 
 use super::commands::{
-    Builder, CommandError, CommandSource, Ctx, Message, Origin, PluginCommandBinding,
+    Builder, CommandError, CommandSource, Commands, Ctx, Message, Origin, PluginCommandBinding,
     PluginSuggestionBinding,
 };
+use super::text::Text;
 use super::{Game, SystemChat};
 use crate::clock::Moment;
 use crate::log;
@@ -17,7 +18,7 @@ use crate::plugin::state::{
     HostAction, OpSnapshot, PlayerSnapshot, SenderOrigin, SenderSnapshot, ServerSnapshot,
 };
 use crate::plugin::{
-    PluginCommandError, PluginHost, SuggestionRequest, extract_consumed_args,
+    PluginCommandError, PluginHost, PluginInfo, SuggestionRequest, extract_consumed_args,
     register_spec_in_commands,
 };
 use crate::world::portal_kind::{END, NETHER};
@@ -32,7 +33,12 @@ impl Game {
             }
         };
         let snapshot = self.plugin_snapshot();
-        let batches = host.load_dir(Path::new("plugins"), &snapshot, self.tick_count);
+        let plugins_dir = Path::new("plugins");
+        let batches = if self.is_headless() && !plugins_dir.is_dir() {
+            Vec::new()
+        } else {
+            host.load_dir(plugins_dir, &snapshot, self.tick_count)
+        };
         let count = host.plugin_count();
         self.plugins = Some(host);
         if count > 0 {
@@ -393,5 +399,101 @@ impl Game {
                 player.send_permission_level(&peer.commands, level, &self.shared.commands);
             }
         }
+    }
+}
+
+pub(in crate::game) fn register_builtin_commands(commands: &mut Commands) {
+    let flags = Flags {
+        level: 0,
+        executable: true,
+        fork: false,
+        modifier: false,
+    };
+    for name in ["plugin", "plugins"] {
+        commands.add_builtin_node(
+            ROOT,
+            Kind::Literal(name.to_owned()),
+            flags,
+            Some(list_plugins_command),
+        );
+    }
+}
+
+fn list_plugins_command(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {
+    let active = game
+        .plugins
+        .as_ref()
+        .map_or_else(Vec::new, PluginHost::active_plugins);
+    let count = i32::try_from(active.len()).unwrap_or(i32::MAX);
+    game.send_success(
+        &context.source,
+        || format_active_plugins_message(&active),
+        false,
+    );
+    Ok(count)
+}
+
+fn format_active_plugins_message(plugins: &[PluginInfo]) -> Tag {
+    if plugins.is_empty() {
+        return Text::literal("Active plugins (0): ")
+            .append(Text::literal("none").color("gray").into_tag())
+            .into_tag();
+    }
+
+    let mut message = Text::literal(&format!("Active plugins ({}): ", plugins.len()));
+    let separator = Text::literal(", ").color("gray").into_tag();
+    for (index, plugin) in plugins.iter().enumerate() {
+        if index > 0 {
+            message = message.append(separator.clone());
+        }
+        let label = format!("{} v{}", plugin.name, plugin.version);
+        let mut details = vec![label.clone()];
+        if !plugin.description.is_empty() {
+            details.push(plugin.description.clone());
+        }
+        if !plugin.authors.is_empty() {
+            details.push(format!("Authors: {}", plugin.authors.join(", ")));
+        }
+        let entry = Text::literal(&label)
+            .color("green")
+            .hover_text(Text::literal(&details.join("\n")).into_tag())
+            .into_tag();
+        message = message.append(entry);
+    }
+    message.into_tag()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_plugin(
+        name: &str,
+        version: &str,
+        authors: &[&str],
+        description: &str,
+    ) -> PluginInfo {
+        PluginInfo {
+            name: name.to_owned(),
+            version: version.to_owned(),
+            authors: authors.iter().copied().map(str::to_owned).collect(),
+            description: description.to_owned(),
+        }
+    }
+
+    #[test]
+    fn formats_empty_and_active_plugin_lists() {
+        let empty = format_active_plugins_message(&[]);
+        assert_eq!(plain_text(&empty), "Active plugins (0): none");
+
+        let alpha = sample_plugin("alpha", "1.2.3", &["Alice"], "Alpha plugin");
+        let beta = sample_plugin("beta", "0.1.0", &[], "");
+
+        let single = format_active_plugins_message(&[alpha.clone()]);
+        assert_eq!(plain_text(&single), "Active plugins (1): alpha v1.2.3");
+
+        let multiple = format_active_plugins_message(&[alpha, beta]);
+        let text = plain_text(&multiple);
+        assert_eq!(text, "Active plugins (2): alpha v1.2.3, beta v0.1.0");
     }
 }

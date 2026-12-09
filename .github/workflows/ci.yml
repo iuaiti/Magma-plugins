@@ -17,7 +17,7 @@ jobs:
   fmt:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
@@ -28,11 +28,11 @@ jobs:
   clippy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: .vanilla
           key: vanilla-${{ runner.os }}-${{ hashFiles('vanilla.toml') }}
@@ -72,9 +72,9 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: .vanilla
           key: vanilla-${{ runner.os }}-${{ hashFiles('vanilla.toml') }}
@@ -106,10 +106,10 @@ jobs:
             features: "--features gui"
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Cache MinGW-w64 (win32)
         if: runner.os == 'Windows'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: C:\mingw-win32
           key: mingw-win32-16.2.0-rt_v14-rev1
@@ -136,7 +136,7 @@ jobs:
         with:
           toolchain: ${{ matrix.toolchain }}
           targets: ${{ matrix.target }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: .vanilla
           key: vanilla-${{ runner.os }}-${{ hashFiles('vanilla.toml') }}
@@ -152,7 +152,7 @@ jobs:
       - name: Build calcite-server
         shell: bash
         run: cargo build --release -p calcite-server --target ${{ matrix.target }} ${{ matrix.features }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
           path: target/${{ matrix.target }}/release/${{ matrix.binary }}
