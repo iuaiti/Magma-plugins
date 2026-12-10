@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
+use calcite_items::ItemStack;
 use calcite_nbt::Tag;
 
 use crate::messages::ConnectionId;
@@ -10,8 +11,8 @@ use crate::plugin::bindings::generated::pumpkin::plugin::command::SuggestionRequ
 use crate::plugin::bindings::generated::pumpkin::plugin::event::EventType;
 use crate::plugin::dynamic_event::PluginEvent;
 use crate::plugin::state::{
-    HostAction, OpSnapshot, PlayerSnapshot, PluginCommandArgValue, ScoreboardTarget,
-    SenderSnapshot, ServerSnapshot, StoredNbtTree,
+    HostAction, InventoryTarget, OpSnapshot, PlayerSnapshot, PluginCommandArgValue,
+    ScoreboardTarget, SenderSnapshot, ServerSnapshot, StoredNbtTree,
 };
 use crate::plugin::{PluginCommandError, PluginHost, PluginInfo, PluginSuggestionResult};
 
@@ -273,6 +274,25 @@ pub struct ResourcePackRequest {
     pub hash: String,
     pub required: bool,
     pub prompt: Option<Tag>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerEquipSlot {
+    MainHand,
+    OffHand,
+    Helmet,
+    Chestplate,
+    Leggings,
+    Boots,
+}
+
+#[derive(Debug, Clone)]
+pub struct GuiSnapshot {
+    pub screen_id: u8,
+    pub title: Tag,
+    pub size: u32,
+    pub allow_grab: bool,
+    pub allow_put: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -797,6 +817,68 @@ pub enum HostQuery {
         entity_id: i32,
         status: u8,
     },
+    InventorySize(InventoryTarget),
+    InventoryIsEmpty(InventoryTarget),
+    InventoryGetItem {
+        target: InventoryTarget,
+        slot: u32,
+    },
+    InventorySetItem {
+        target: InventoryTarget,
+        slot: u32,
+        item: Option<Box<ItemStack>>,
+    },
+    InventoryRemoveItem {
+        target: InventoryTarget,
+        slot: u32,
+    },
+    InventoryClear(InventoryTarget),
+    InventoryGetAll(InventoryTarget),
+    InventorySetAll {
+        target: InventoryTarget,
+        items: Vec<Option<ItemStack>>,
+    },
+    InventoryCountItem {
+        target: InventoryTarget,
+        item_id: String,
+    },
+    InventoryContainsItem {
+        target: InventoryTarget,
+        item_id: String,
+    },
+    PlayerGetEquip {
+        conn_id: ConnectionId,
+        slot: PlayerEquipSlot,
+    },
+    PlayerSetEquip {
+        conn_id: ConnectionId,
+        slot: PlayerEquipSlot,
+        item: Option<Box<ItemStack>>,
+    },
+    PlayerSetSelectedSlot {
+        conn_id: ConnectionId,
+        slot: u8,
+    },
+    PlayerClearArmor(ConnectionId),
+    PlayerClearAllInventory(ConnectionId),
+    PlayerOpenEnderChest(ConnectionId),
+    GuiCreate {
+        screen_id: u8,
+        title: Tag,
+    },
+    GuiGet(u64),
+    GuiSetAllowGrab {
+        gui_id: u64,
+        allow: bool,
+    },
+    GuiSetAllowPut {
+        gui_id: u64,
+        allow: bool,
+    },
+    PlayerOpenGui {
+        conn_id: ConnectionId,
+        gui_id: u64,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -838,6 +920,9 @@ pub enum HostReply {
     PlayerTime(Option<(u64, bool)>),
     Position([f64; 3]),
     OptPosition(Option<[f64; 3]>),
+    Item(Option<Box<ItemStack>>),
+    Items(Vec<Option<ItemStack>>),
+    Gui(Option<Box<GuiSnapshot>>),
 }
 
 #[derive(Clone, Debug, Default)]

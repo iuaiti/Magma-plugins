@@ -5,6 +5,7 @@ use calcite_data::damage_type_ids::{GENERIC, GENERIC_KILL};
 use calcite_data::{
     BlockState, GameRuleKind, damage_type_id, damage_types, entity_type_id, game_rules, registry,
 };
+use calcite_items::ItemStack;
 use calcite_java::date::JavaDate;
 use calcite_lighting::LightLayer;
 use calcite_nbt::Tag;
@@ -17,6 +18,7 @@ use super::component::{self, Decoding, NAMED_COLORS};
 use super::entities::{Behavior, create_entity};
 use super::explosion::{Explosion, Interaction};
 use super::play::{DamageSource, EffectInstance, INFINITE, PlayListener, Relatives, effect_id};
+use super::plugin_gui::{ActivePluginGui, GuiBacking, PluginGuiState};
 use super::scoreboard::{
     CollisionRule, Criteria, Holder, NumberFormat, Objective, RenderType, SLOT_COUNT, Team,
     Visibility,
@@ -30,13 +32,16 @@ use crate::messages::{ConnectionId, Profile};
 use crate::players::BanDetails;
 use crate::plugin::bridge::{
     BanIpRequest, BanPlayerRequest, BannedIpRecord, BannedPlayerRecord, BorderSnapshot,
-    BossBarSnapshot, ExpOp, GameRuleQueryValue, HostQuery, HostReply, LivePlayerState,
-    ParticleRequest, ScoreboardNumberFormatWire, ScoreboardTeamSettingsWire, ServerLinkWire,
-    ServerSummary, SoundRequest, SpawnLocationSnapshot, TitleKind, WhitelistEntryRecord,
-    WorldSnapshot,
+    BossBarSnapshot, ExpOp, GameRuleQueryValue, GuiSnapshot, HostQuery, HostReply,
+    LivePlayerState, ParticleRequest, ScoreboardNumberFormatWire, ScoreboardTeamSettingsWire,
+    ServerLinkWire, ServerSummary, SoundRequest, SpawnLocationSnapshot, TitleKind,
+    WhitelistEntryRecord, WorldSnapshot,
 };
+use crate::plugin::host_item_stack::item_registry_key;
 use crate::plugin::host_media::encode_particle_wire;
-use crate::plugin::state::{OpSnapshot, PlayerSnapshot, ScoreboardTarget, StoredNbtTree};
+use crate::plugin::state::{
+    InventoryTarget, OpSnapshot, PlayerSnapshot, ScoreboardTarget, StoredNbtTree,
+};
 use crate::world::ChunkSave;
 use crate::world::boss_event::{CREATE_WORLD_FOG, DARKEN_SCREEN, PLAY_BOSS_MUSIC};
 use crate::world::explosion::Calculator;
@@ -84,6 +89,9 @@ pub(super) struct PluginRuntimeState {
     pub player_times: HashMap<ConnectionId, (u64, bool)>,
     pub player_weathers: HashMap<ConnectionId, bool>,
     pub compass_targets: HashMap<ConnectionId, [f64; 3]>,
+    pub plugin_guis: HashMap<u64, PluginGuiState>,
+    pub next_gui_id: u64,
+    pub active_plugin_guis: HashMap<ConnectionId, ActivePluginGui>,
 }
 
 impl PluginRuntimeState {
@@ -95,6 +103,7 @@ impl PluginRuntimeState {
         self.player_times.remove(&id);
         self.player_weathers.remove(&id);
         self.compass_targets.remove(&id);
+        self.active_plugin_guis.remove(&id);
         self.hidden_players.remove(&id);
         for hidden in self.hidden_players.values_mut() {
             hidden.remove(&id);
@@ -2963,7 +2972,353 @@ impl Game {
                 self.send_to_peer(conn_id, play::entity_event(entity_id, status));
                 HostReply::Unit
             }
+            HostQuery::InventorySize(target) => {
+                let Some(items) = self.inventory_snapshot(target) else {
+                    return HostReply::Unavailable;
+                };
+                HostReply::U32(items.len() as u32)
+            }
+            HostQuery::InventoryIsEmpty(target) => {
+                let Some(items) = self.inventory_snapshot(target) else {
+                    return HostReply::Unavailable;
+                };
+                let empty = items
+                    .iter()
+                    .all(|opt| opt.as_ref().is_none_or(ItemStack::is_empty));
+                HostReply::Bool(empty)
+            }
+            HostQuery::InventoryGetItem { target, slot } => {
+                let Some(items) = self.inventory_snapshot(target) else {
+                    return HostReply::Unavailable;
+                };
+                let item = items
+                    .get(slot as usize)
+                    .and_then(|opt| opt.as_ref())
+                    .filter(|s| !s.is_empty())
+                    .cloned()
+                    .map(Box::new);
+                HostReply::Item(item)
+            }
+            HostQuery::InventorySetItem { target, slot, item } => {
+                if !self.inventory_write_slot(target, slot as usize, item.map(|b| *b)) {
+                    return HostReply::Unavailable;
+                }
+                HostReply::Unit
+            }
+            HostQuery::InventoryRemoveItem { target, slot } => {
+                let Some(prev) = self.inventory_swap_slot(target, slot as usize, None) else {
+                    return HostReply::Unavailable;
+                };
+                HostReply::Item(prev.map(Box::new))
+            }
+            HostQuery::InventoryClear(target) => {
+                if !self.inventory_clear_target(target) {
+                    return HostReply::Unavailable;
+                }
+                HostReply::Unit
+            }
+            HostQuery::InventoryGetAll(target) => {
+                let Some(items) = self.inventory_snapshot(target) else {
+                    return HostReply::Unavailable;
+                };
+                HostReply::Items(items)
+            }
+            HostQuery::InventorySetAll { target, items } => {
+                if !self.inventory_set_all_target(target, items) {
+                    return HostReply::Unavailable;
+                }
+                HostReply::Unit
+            }
+            HostQuery::InventoryCountItem { target, item_id } => {
+                let Some(items) = self.inventory_snapshot(target) else {
+                    return HostReply::Unavailable;
+                };
+                let total: u32 = items
+                    .into_iter()
+                    .flatten()
+                    .filter(|s| !s.is_empty() && item_registry_key(s.item) == item_id)
+                    .map(|s| u32::try_from(s.count.max(0)).unwrap_or(0))
+                    .sum();
+                HostReply::U32(total)
+            }
+            HostQuery::InventoryContainsItem { target, item_id } => {
+                let Some(items) = self.inventory_snapshot(target) else {
+                    return HostReply::Unavailable;
+                };
+                let found = items
+                    .into_iter()
+                    .flatten()
+                    .any(|s| !s.is_empty() && item_registry_key(s.item) == item_id);
+                HostReply::Bool(found)
+            }
+            HostQuery::PlayerGetEquip { conn_id, slot } => {
+                let Some(player) = self.player(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                HostReply::Item(player.equip_slot(slot).map(Box::new))
+            }
+            HostQuery::PlayerSetEquip {
+                conn_id,
+                slot,
+                item,
+            } => {
+                let Some(peer) = self.peers.get_mut(&conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let Listener::Play(player) = &mut peer.listener else {
+                    return HostReply::Unavailable;
+                };
+                let item = item.map(|b| *b);
+                let packets = player.set_equip_slot_live(&peer.commands, &self.shared, slot, item);
+                self.broadcast_from(conn_id, &packets);
+                self.sync_active_plugin_gui(conn_id);
+                HostReply::Unit
+            }
+            HostQuery::PlayerSetSelectedSlot { conn_id, slot } => {
+                let Some(peer) = self.peers.get_mut(&conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let Listener::Play(player) = &mut peer.listener else {
+                    return HostReply::Unavailable;
+                };
+                let packets = player.set_selected_slot_live(&peer.commands, slot);
+                self.broadcast_from(conn_id, &packets);
+                HostReply::Unit
+            }
+            HostQuery::PlayerClearArmor(conn_id) => {
+                let Some(peer) = self.peers.get_mut(&conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let Listener::Play(player) = &mut peer.listener else {
+                    return HostReply::Unavailable;
+                };
+                let packets = player.clear_armor_live(&peer.commands, &self.shared);
+                self.broadcast_from(conn_id, &packets);
+                HostReply::Unit
+            }
+            HostQuery::PlayerClearAllInventory(conn_id) => {
+                let Some(peer) = self.peers.get_mut(&conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let Listener::Play(player) = &mut peer.listener else {
+                    return HostReply::Unavailable;
+                };
+                let packets = player.clear_all_inventory_live(&peer.commands, &self.shared);
+                self.broadcast_from(conn_id, &packets);
+                self.sync_active_plugin_gui(conn_id);
+                HostReply::Unit
+            }
+            HostQuery::PlayerOpenEnderChest(conn_id) => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                self.open_plugin_gui(conn_id, GuiBacking::EnderChest);
+                HostReply::Unit
+            }
+            HostQuery::GuiCreate { screen_id, title } => {
+                HostReply::U64(self.create_plugin_gui(screen_id, title))
+            }
+            HostQuery::GuiGet(gui_id) => {
+                HostReply::Gui(self.plugin_state.plugin_guis.get(&gui_id).map(|gui| {
+                    Box::new(GuiSnapshot {
+                        screen_id: gui.screen_id,
+                        title: gui.title.clone(),
+                        size: gui.slots.len() as u32,
+                        allow_grab: gui.allow_grab,
+                        allow_put: gui.allow_put,
+                    })
+                }))
+            }
+            HostQuery::GuiSetAllowGrab { gui_id, allow } => {
+                if let Some(gui) = self.plugin_state.plugin_guis.get_mut(&gui_id) {
+                    gui.allow_grab = allow;
+                }
+                HostReply::Unit
+            }
+            HostQuery::GuiSetAllowPut { gui_id, allow } => {
+                if let Some(gui) = self.plugin_state.plugin_guis.get_mut(&gui_id) {
+                    gui.allow_put = allow;
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerOpenGui { conn_id, gui_id } => {
+                if self.player(conn_id).is_none()
+                    || !self.plugin_state.plugin_guis.contains_key(&gui_id)
+                {
+                    return HostReply::Unavailable;
+                }
+                self.open_plugin_gui(conn_id, GuiBacking::Virtual(gui_id));
+                HostReply::Unit
+            }
             _ => HostReply::Unavailable,
+        }
+    }
+
+    fn inventory_snapshot(&self, target: InventoryTarget) -> Option<Vec<Option<ItemStack>>> {
+        match target {
+            InventoryTarget::PlayerMain(conn_id) => {
+                let player = self.player(conn_id)?;
+                Some((0..36).map(|slot| player.inventory_slot(slot)).collect())
+            }
+            InventoryTarget::PlayerEnder(conn_id) => {
+                let player = self.player(conn_id)?;
+                Some(player.ender_items_snapshot())
+            }
+            InventoryTarget::Gui(gui_id) => {
+                let gui = self.plugin_state.plugin_guis.get(&gui_id)?;
+                Some(gui.slots.clone())
+            }
+        }
+    }
+
+    fn inventory_swap_slot(
+        &mut self,
+        target: InventoryTarget,
+        slot: usize,
+        item: Option<ItemStack>,
+    ) -> Option<Option<ItemStack>> {
+        let cleaned = item.filter(|s| !s.is_empty());
+        match target {
+            InventoryTarget::PlayerMain(conn_id) => {
+                if slot >= 36 {
+                    return None;
+                }
+                let peer = self.peers.get_mut(&conn_id)?;
+                let Listener::Play(player) = &mut peer.listener else {
+                    return None;
+                };
+                let prev = player.inventory_slot(slot);
+                let packets = player.set_inventory_slot_live(
+                    &peer.commands,
+                    &self.shared,
+                    slot,
+                    cleaned,
+                );
+                self.broadcast_from(conn_id, &packets);
+                self.sync_active_plugin_gui(conn_id);
+                Some(prev)
+            }
+            InventoryTarget::PlayerEnder(conn_id) => {
+                let peer = self.peers.get_mut(&conn_id)?;
+                let Listener::Play(player) = &mut peer.listener else {
+                    return None;
+                };
+                if slot >= player.ender_items_snapshot().len() {
+                    return None;
+                }
+                let prev = player.ender_item_at(slot);
+                player.set_ender_item_at(slot, cleaned);
+                self.sync_active_plugin_gui(conn_id);
+                Some(prev)
+            }
+            InventoryTarget::Gui(gui_id) => {
+                let gui = self.plugin_state.plugin_guis.get_mut(&gui_id)?;
+                let target_slot = gui.slots.get_mut(slot)?;
+                let prev = target_slot.take().filter(|s| !s.is_empty());
+                *target_slot = cleaned;
+                self.sync_virtual_gui_viewers(gui_id);
+                Some(prev)
+            }
+        }
+    }
+
+    fn inventory_write_slot(
+        &mut self,
+        target: InventoryTarget,
+        slot: usize,
+        item: Option<ItemStack>,
+    ) -> bool {
+        self.inventory_swap_slot(target, slot, item).is_some()
+    }
+
+    fn inventory_clear_target(&mut self, target: InventoryTarget) -> bool {
+        match target {
+            InventoryTarget::PlayerMain(conn_id) => {
+                let Some(peer) = self.peers.get_mut(&conn_id) else {
+                    return false;
+                };
+                let Listener::Play(player) = &mut peer.listener else {
+                    return false;
+                };
+                let packets = player.clear_main_inventory_live(&peer.commands, &self.shared);
+                self.broadcast_from(conn_id, &packets);
+                self.sync_active_plugin_gui(conn_id);
+                true
+            }
+            InventoryTarget::PlayerEnder(conn_id) => {
+                let Some(peer) = self.peers.get_mut(&conn_id) else {
+                    return false;
+                };
+                let Listener::Play(player) = &mut peer.listener else {
+                    return false;
+                };
+                player.clear_ender_items();
+                self.sync_active_plugin_gui(conn_id);
+                true
+            }
+            InventoryTarget::Gui(gui_id) => {
+                let Some(gui) = self.plugin_state.plugin_guis.get_mut(&gui_id) else {
+                    return false;
+                };
+                gui.slots.fill(None);
+                self.sync_virtual_gui_viewers(gui_id);
+                true
+            }
+        }
+    }
+
+    fn inventory_set_all_target(
+        &mut self,
+        target: InventoryTarget,
+        items: Vec<Option<ItemStack>>,
+    ) -> bool {
+        match target {
+            InventoryTarget::PlayerMain(conn_id) => {
+                let Some(peer) = self.peers.get_mut(&conn_id) else {
+                    return false;
+                };
+                let Listener::Play(player) = &mut peer.listener else {
+                    return false;
+                };
+                for slot in 0..36 {
+                    let next = items.get(slot).and_then(Clone::clone);
+                    player.set_inventory_slot_raw(slot, next);
+                }
+                player.send_all_inventory_data(&peer.commands, &self.shared);
+                let packets = player.sync_equipment_live(&peer.commands);
+                self.broadcast_from(conn_id, &packets);
+                self.sync_active_plugin_gui(conn_id);
+                true
+            }
+            InventoryTarget::PlayerEnder(conn_id) => {
+                let Some(peer) = self.peers.get_mut(&conn_id) else {
+                    return false;
+                };
+                let Listener::Play(player) = &mut peer.listener else {
+                    return false;
+                };
+                let len = player.ender_items_snapshot().len();
+                for slot in 0..len {
+                    let next = items.get(slot).and_then(Clone::clone);
+                    player.set_ender_item_at(slot, next);
+                }
+                self.sync_active_plugin_gui(conn_id);
+                true
+            }
+            InventoryTarget::Gui(gui_id) => {
+                let Some(gui) = self.plugin_state.plugin_guis.get_mut(&gui_id) else {
+                    return false;
+                };
+                let len = gui.slots.len();
+                for slot in 0..len {
+                    gui.slots[slot] = items
+                        .get(slot)
+                        .and_then(Clone::clone)
+                        .filter(|s| !s.is_empty());
+                }
+                self.sync_virtual_gui_viewers(gui_id);
+                true
+            }
         }
     }
 }

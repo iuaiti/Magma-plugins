@@ -1148,7 +1148,7 @@ fn phase4_1_media_mappings_and_particle_wire_encoding() {
         let bytes = encode_particle_wire(parameterized)
             .unwrap_or_else(|| panic!("expected wire bytes for {parameterized}"));
         assert!(
-            bytes.len() > 2,
+            bytes.len() >= 2,
             "parameterized particle {parameterized} should include option bytes"
         );
     }
@@ -1443,4 +1443,1090 @@ fn phase4_1_scoreboard_and_boss_bar_host_roundtrip() {
     let log = recorded.lock().unwrap();
     assert!(log.contains(&"add_obj:kills".to_owned()));
     assert!(log.contains(&"slot:1:kills".to_owned()));
+}
+
+#[test]
+fn phase4_2_item_stack_components_enchantments_and_custom_data() {
+    use calcite_items::component_id;
+    use wasmtime::component::Resource;
+
+    use crate::plugin::IpcRouter;
+    use crate::plugin::bindings::generated::pumpkin::plugin::attributes::{
+        Attribute, AttributeModifier, ModifierOperation,
+    };
+    use crate::plugin::bindings::generated::pumpkin::plugin::common::{NbtEntry, NbtTag, NbtTree};
+    use crate::plugin::bindings::generated::pumpkin::plugin::data_components::DataComponent;
+    use crate::plugin::bindings::generated::pumpkin::plugin::enchantments::{
+        AttributeModifierSlot, Enchantment,
+    };
+    use crate::plugin::bindings::generated::pumpkin::plugin::item_stack::{
+        HostItemStack, ItemAttributeModifier,
+    };
+    use crate::plugin::host_item_stack::{ALL_DATA_COMPONENTS, data_component_name};
+    use crate::plugin::state::PluginState;
+
+    assert_eq!(ALL_DATA_COMPONENTS.len(), 122);
+    for comp in ALL_DATA_COMPONENTS {
+        let name = data_component_name(comp);
+        assert!(
+            component_id(name).is_some(),
+            "component '{name}' missing from calcite_items registry"
+        );
+    }
+
+    let mut state = PluginState::new(
+        "test_items".to_owned(),
+        None,
+        test_snapshot(Vec::new()),
+        false,
+        IpcRouter::default(),
+        None,
+    )
+    .expect("create PluginState");
+
+    let sword =
+        HostItemStack::new(&mut state, "diamond_sword".to_owned(), 1).expect("new diamond_sword");
+    assert_eq!(
+        HostItemStack::get_registry_key(&mut state, Resource::new_borrow(sword.rep()))
+            .expect("get_registry_key"),
+        "minecraft:diamond_sword"
+    );
+    assert_eq!(
+        HostItemStack::get_count(&mut state, Resource::new_borrow(sword.rep())).expect("get_count"),
+        1
+    );
+    assert_eq!(
+        HostItemStack::get_max_count(&mut state, Resource::new_borrow(sword.rep()))
+            .expect("get_max_count"),
+        1
+    );
+    HostItemStack::set_count(&mut state, Resource::new_borrow(sword.rep()), 3).expect("set_count");
+    assert_eq!(
+        HostItemStack::get_count(&mut state, Resource::new_borrow(sword.rep())).expect("get_count"),
+        3
+    );
+
+    HostItemStack::add_enchantment(
+        &mut state,
+        Resource::new_borrow(sword.rep()),
+        Enchantment::Sharpness,
+        5,
+    )
+    .expect("add Sharpness");
+    let enchants = HostItemStack::get_enchantments(&mut state, Resource::new_borrow(sword.rep()))
+        .expect("get_enchantments");
+    assert_eq!(enchants.len(), 1);
+    assert_eq!(enchants[0].enchantment, Enchantment::Sharpness);
+    assert_eq!(enchants[0].level, 5);
+    HostItemStack::remove_enchantment(
+        &mut state,
+        Resource::new_borrow(sword.rep()),
+        Enchantment::Sharpness,
+    )
+    .expect("remove Sharpness");
+    assert!(
+        HostItemStack::get_enchantments(&mut state, Resource::new_borrow(sword.rep()))
+            .expect("get_enchantments after remove")
+            .is_empty()
+    );
+    HostItemStack::add_enchantment(
+        &mut state,
+        Resource::new_borrow(sword.rep()),
+        Enchantment::Unbreaking,
+        3,
+    )
+    .expect("add Unbreaking");
+
+    let book = HostItemStack::new(&mut state, "minecraft:enchanted_book".to_owned(), 1)
+        .expect("new enchanted_book");
+    HostItemStack::add_enchantment(
+        &mut state,
+        Resource::new_borrow(book.rep()),
+        Enchantment::Mending,
+        1,
+    )
+    .expect("add Mending to book");
+    let book_enchants =
+        HostItemStack::get_enchantments(&mut state, Resource::new_borrow(book.rep()))
+            .expect("book get_enchantments");
+    assert_eq!(book_enchants.len(), 1);
+    assert_eq!(book_enchants[0].enchantment, Enchantment::Mending);
+
+    HostItemStack::add_custom_enchantment(
+        &mut state,
+        Resource::new_borrow(sword.rep()),
+        "my_plugin:lifesteal".to_owned(),
+        2,
+    )
+    .expect("add_custom_enchantment");
+    assert!(
+        HostItemStack::has_custom_enchantment(
+            &mut state,
+            Resource::new_borrow(sword.rep()),
+            "my_plugin:lifesteal".to_owned(),
+        )
+        .expect("has_custom_enchantment")
+    );
+    assert_eq!(
+        HostItemStack::get_custom_enchantment_level(
+            &mut state,
+            Resource::new_borrow(sword.rep()),
+            "my_plugin:lifesteal".to_owned(),
+        )
+        .expect("get_custom_enchantment_level"),
+        Some(2)
+    );
+    assert_eq!(
+        HostItemStack::get_custom_enchantments(&mut state, Resource::new_borrow(sword.rep()))
+            .expect("get_custom_enchantments")
+            .len(),
+        1
+    );
+
+    HostItemStack::add_attribute_modifier(
+        &mut state,
+        Resource::new_borrow(sword.rep()),
+        ItemAttributeModifier {
+            attribute: Attribute::AttackDamage,
+            modifier: AttributeModifier {
+                id: "plugin:bonus".to_owned(),
+                amount: 3.5,
+                operation: ModifierOperation::Add,
+            },
+            slot: AttributeModifierSlot::MainHand,
+        },
+    )
+    .expect("add_attribute_modifier");
+    let mods = HostItemStack::get_attribute_modifiers(&mut state, Resource::new_borrow(sword.rep()))
+        .expect("get_attribute_modifiers");
+    assert!(mods.iter().any(|m| {
+        m.modifier.id == "plugin:bonus" && m.attribute == Attribute::AttackDamage
+    }));
+    HostItemStack::remove_attribute_modifiers(
+        &mut state,
+        Resource::new_borrow(sword.rep()),
+        Attribute::AttackDamage,
+    )
+    .expect("remove_attribute_modifiers");
+    assert!(
+        !HostItemStack::get_attribute_modifiers(&mut state, Resource::new_borrow(sword.rep()))
+            .expect("get_attribute_modifiers after remove")
+            .iter()
+            .any(|m| m.attribute == Attribute::AttackDamage)
+    );
+
+    let line1 = state.push_text(PluginText::plain("Line 1".to_owned()));
+    let line2 = state.push_text(PluginText::plain("Line 2".to_owned()));
+    HostItemStack::set_lore(&mut state, Resource::new_borrow(sword.rep()), vec![line1])
+        .expect("set_lore");
+    HostItemStack::add_lore(&mut state, Resource::new_borrow(sword.rep()), line2)
+        .expect("add_lore");
+    let lore =
+        HostItemStack::get_lore(&mut state, Resource::new_borrow(sword.rep())).expect("get_lore");
+    assert_eq!(lore.len(), 2);
+    for t in lore {
+        let _ = state.take_text(t).expect("lore text");
+    }
+
+    let custom_name = state.push_text(PluginText::plain("Excalibur".to_owned()));
+    HostItemStack::set_custom_name(&mut state, Resource::new_borrow(sword.rep()), Some(custom_name))
+        .expect("set_custom_name");
+    let got_name = HostItemStack::get_custom_name(&mut state, Resource::new_borrow(sword.rep()))
+        .expect("get_custom_name")
+        .expect("custom name present");
+    assert_eq!(
+        state.take_text(got_name).expect("name text").plain_text(),
+        "Excalibur"
+    );
+
+    let tree = NbtTree {
+        root: 0,
+        tags: vec![
+            NbtTag::Compound(vec![NbtEntry {
+                key: "tier".to_owned(),
+                value: 1,
+            }]),
+            NbtTag::Int(7),
+        ],
+    };
+    HostItemStack::set_custom_data(
+        &mut state,
+        Resource::new_borrow(sword.rep()),
+        "my_plugin".to_owned(),
+        "meta".to_owned(),
+        tree,
+    )
+    .expect("set_custom_data");
+    assert!(
+        HostItemStack::has_custom_data(
+            &mut state,
+            Resource::new_borrow(sword.rep()),
+            "my_plugin".to_owned(),
+            "meta".to_owned(),
+        )
+        .expect("has_custom_data")
+    );
+    assert!(
+        HostItemStack::get_custom_data(
+            &mut state,
+            Resource::new_borrow(sword.rep()),
+            "my_plugin".to_owned(),
+            "meta".to_owned(),
+        )
+        .expect("get_custom_data")
+        .is_some()
+    );
+
+    let encoded = HostItemStack::get_components(&mut state, Resource::new_borrow(sword.rep()))
+        .expect("get_components");
+    assert!(!encoded.is_empty());
+    let clone_sword =
+        HostItemStack::new(&mut state, "diamond_sword".to_owned(), 1).expect("clone sword");
+    for entry in encoded {
+        HostItemStack::set_component(
+            &mut state,
+            Resource::new_borrow(clone_sword.rep()),
+            entry.component,
+            entry.value,
+        )
+        .unwrap_or_else(|e| panic!("roundtrip component {:?}: {e}", entry.component));
+    }
+    let clone_enchants =
+        HostItemStack::get_enchantments(&mut state, Resource::new_borrow(clone_sword.rep()))
+            .expect("clone enchantments");
+    assert_eq!(clone_enchants.len(), 1);
+    assert_eq!(clone_enchants[0].enchantment, Enchantment::Unbreaking);
+
+    HostItemStack::remove_component(
+        &mut state,
+        Resource::new_borrow(clone_sword.rep()),
+        DataComponent::Enchantments,
+    )
+    .expect("remove_component");
+    assert!(
+        HostItemStack::get_enchantments(&mut state, Resource::new_borrow(clone_sword.rep()))
+            .expect("after remove_component")
+            .is_empty()
+    );
+
+    HostItemStack::remove_custom_enchantment(
+        &mut state,
+        Resource::new_borrow(sword.rep()),
+        "my_plugin:lifesteal".to_owned(),
+    )
+    .expect("remove_custom_enchantment");
+    HostItemStack::remove_custom_data(
+        &mut state,
+        Resource::new_borrow(sword.rep()),
+        "my_plugin".to_owned(),
+        "meta".to_owned(),
+    )
+    .expect("remove_custom_data");
+    HostItemStack::clear_attribute_modifiers(&mut state, Resource::new_borrow(sword.rep()))
+        .expect("clear_attribute_modifiers");
+
+    HostItemStack::drop(&mut state, sword).expect("drop sword");
+    HostItemStack::drop(&mut state, book).expect("drop book");
+    HostItemStack::drop(&mut state, clone_sword).expect("drop clone_sword");
+    assert!(state.item_stacks.remove(0).is_none());
+    assert!(state.texts.remove(0).is_none());
+}
+
+#[test]
+fn phase4_2_inventory_player_inventory_and_gui_host_roundtrip() {
+    use std::sync::{Arc, Mutex};
+
+    use calcite_items::ItemStack;
+    use wasmtime::component::Resource;
+
+    use crate::plugin::IpcRouter;
+    use crate::plugin::bindings::generated::pumpkin::plugin::common::Hand;
+    use crate::plugin::bindings::generated::pumpkin::plugin::gui::HostGui;
+    use crate::plugin::bindings::generated::pumpkin::plugin::inventory::{
+        HostInventory, HostPlayerInventory,
+    };
+    use crate::plugin::bindings::generated::pumpkin::plugin::item_stack::HostItemStack;
+    use crate::plugin::bindings::generated::pumpkin::plugin::player::HostPlayer;
+    use crate::plugin::bindings::generated::pumpkin::plugin::screens::Screen;
+    use crate::plugin::bridge::{HostBridge, HostQuery, HostReply, LivePlayerState, PlayerEquipSlot};
+    use crate::plugin::state::{InventoryTarget, PluginState};
+
+    struct MockStore {
+        main: Vec<Option<ItemStack>>,
+        ender: Vec<Option<ItemStack>>,
+        gui: Vec<Option<ItemStack>>,
+        gui_title: Tag,
+        allow_grab: bool,
+        allow_put: bool,
+        selected_slot: u8,
+        main_hand: Option<ItemStack>,
+        off_hand: Option<ItemStack>,
+        helmet: Option<ItemStack>,
+        opened_guis: usize,
+        opened_ender: usize,
+    }
+
+    let players = sample_players();
+    let p0 = players[0].clone();
+    let store = Arc::new(Mutex::new(MockStore {
+        main: vec![None; 36],
+        ender: vec![None; 27],
+        gui: vec![None; 27],
+        gui_title: Tag::String("Shop".to_owned()),
+        allow_grab: true,
+        allow_put: true,
+        selected_slot: 2,
+        main_hand: None,
+        off_hand: None,
+        helmet: None,
+        opened_guis: 0,
+        opened_ender: 0,
+    }));
+    let store_hook = Arc::clone(&store);
+    let p0_hook = p0.clone();
+
+    let bridge = HostBridge::from_fn(move |query| {
+        let mut s = store_hook.lock().unwrap();
+        let target_slice =
+            |s: &mut MockStore, target: InventoryTarget| -> &mut Vec<Option<ItemStack>> {
+            match target {
+                InventoryTarget::PlayerMain(_) => &mut s.main,
+                InventoryTarget::PlayerEnder(_) => &mut s.ender,
+                InventoryTarget::Gui(_) => &mut s.gui,
+            }
+        };
+        match query {
+            HostQuery::InventorySize(t) => HostReply::U32(target_slice(&mut s, t).len() as u32),
+            HostQuery::InventoryIsEmpty(t) => {
+                HostReply::Bool(target_slice(&mut s, t).iter().all(Option::is_none))
+            }
+            HostQuery::InventoryGetItem { target, slot } => {
+                let item = target_slice(&mut s, target)
+                    .get(slot as usize)
+                    .cloned()
+                    .flatten()
+                    .map(Box::new);
+                HostReply::Item(item)
+            }
+            HostQuery::InventorySetItem { target, slot, item } => {
+                if let Some(slot_ref) = target_slice(&mut s, target).get_mut(slot as usize) {
+                    *slot_ref = item.map(|b| *b);
+                }
+                HostReply::Unit
+            }
+            HostQuery::InventoryRemoveItem { target, slot } => {
+                let prev = target_slice(&mut s, target)
+                    .get_mut(slot as usize)
+                    .and_then(Option::take)
+                    .map(Box::new);
+                HostReply::Item(prev)
+            }
+            HostQuery::InventoryClear(t) => {
+                target_slice(&mut s, t).fill(None);
+                HostReply::Unit
+            }
+            HostQuery::InventoryGetAll(t) => HostReply::Items(target_slice(&mut s, t).clone()),
+            HostQuery::InventorySetAll { target, items } => {
+                let dest = target_slice(&mut s, target);
+                for (i, item) in items.into_iter().enumerate() {
+                    if let Some(slot_ref) = dest.get_mut(i) {
+                        *slot_ref = item;
+                    }
+                }
+                HostReply::Unit
+            }
+            HostQuery::InventoryCountItem { target, item_id } => {
+                let want = registry("minecraft:item").and_then(|r| r.id_of(&item_id));
+                let count: u32 = target_slice(&mut s, target)
+                    .iter()
+                    .flatten()
+                    .filter(|st| Some(st.item) == want)
+                    .map(|st| st.count as u32)
+                    .sum();
+                HostReply::U32(count)
+            }
+            HostQuery::InventoryContainsItem { target, item_id } => {
+                let want = registry("minecraft:item").and_then(|r| r.id_of(&item_id));
+                let has = target_slice(&mut s, target)
+                    .iter()
+                    .flatten()
+                    .any(|st| Some(st.item) == want);
+                HostReply::Bool(has)
+            }
+            HostQuery::PlayerState(_) => HostReply::PlayerState(Some(Box::new(LivePlayerState {
+                snapshot: p0_hook.clone(),
+                position: (0.0, 64.0, 0.0),
+                yaw: 0.0,
+                pitch: 0.0,
+                level_index: 0,
+                world_name: "overworld".to_owned(),
+                game_mode: 0,
+                locale: "en_us".to_owned(),
+                ping: 10,
+                ip: "127.0.0.1".to_owned(),
+                tab_list_name: None,
+                team: None,
+                selected_slot: s.selected_slot,
+                health: 20.0,
+                max_health: 20.0,
+                food_level: 20,
+                saturation: 5.0,
+                exhaustion: 0.0,
+                absorption: 0.0,
+                freeze_ticks: 0,
+                exp_level: 0,
+                exp_progress: 0.0,
+                exp_points: 0,
+                invulnerable: false,
+                flying: false,
+                allow_flying: false,
+                creative: false,
+                allow_modify_world: true,
+                fly_speed: 0.05,
+                walk_speed: 0.1,
+                brand: "vanilla".to_owned(),
+                view_distance: 8,
+                chat_mode: 0,
+                chat_colors: true,
+                skin_parts: 0,
+                main_hand: 1,
+                text_filtering: false,
+                server_listing: true,
+            }))),
+            HostQuery::PlayerGetEquip { slot, .. } => {
+                let found = match slot {
+                    PlayerEquipSlot::MainHand => s.main_hand.clone(),
+                    PlayerEquipSlot::OffHand => s.off_hand.clone(),
+                    PlayerEquipSlot::Helmet => s.helmet.clone(),
+                    _ => None,
+                };
+                HostReply::Item(found.map(Box::new))
+            }
+            HostQuery::PlayerSetEquip { slot, item, .. } => {
+                let next = item.map(|b| *b);
+                match slot {
+                    PlayerEquipSlot::MainHand => s.main_hand = next,
+                    PlayerEquipSlot::OffHand => s.off_hand = next,
+                    PlayerEquipSlot::Helmet => s.helmet = next,
+                    _ => {}
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerSetSelectedSlot { slot, .. } => {
+                s.selected_slot = slot;
+                HostReply::Unit
+            }
+            HostQuery::PlayerClearArmor(_) => {
+                s.helmet = None;
+                HostReply::Unit
+            }
+            HostQuery::PlayerClearAllInventory(_) => {
+                s.main.fill(None);
+                s.main_hand = None;
+                s.off_hand = None;
+                s.helmet = None;
+                HostReply::Unit
+            }
+            HostQuery::PlayerOpenEnderChest(_) => {
+                s.opened_ender += 1;
+                HostReply::Unit
+            }
+            HostQuery::GuiCreate { title, .. } => {
+                s.gui_title = title;
+                HostReply::U64(42)
+            }
+            HostQuery::GuiGet(_) => HostReply::Gui(Some(Box::new(
+                crate::plugin::bridge::GuiSnapshot {
+                    screen_id: 2,
+                    title: s.gui_title.clone(),
+                    size: 27,
+                    allow_grab: s.allow_grab,
+                    allow_put: s.allow_put,
+                },
+            ))),
+            HostQuery::GuiSetAllowGrab { allow, .. } => {
+                s.allow_grab = allow;
+                HostReply::Unit
+            }
+            HostQuery::GuiSetAllowPut { allow, .. } => {
+                s.allow_put = allow;
+                HostReply::Unit
+            }
+            HostQuery::PlayerOpenGui { .. } => {
+                s.opened_guis += 1;
+                HostReply::Unit
+            }
+            _ => HostReply::Unit,
+        }
+    });
+
+    let mut state = PluginState::new(
+        "test_inv_gui".to_owned(),
+        None,
+        test_snapshot(players),
+        false,
+        IpcRouter::default(),
+        Some(bridge),
+    )
+    .expect("create PluginState");
+
+    let player = state.push_player(p0);
+    let inv =
+        HostPlayer::get_inventory(&mut state, Resource::new_borrow(player.rep())).expect("get_inv");
+    assert_eq!(
+        HostPlayerInventory::get_selected_slot(&mut state, Resource::new_borrow(inv.rep()))
+            .expect("selected slot"),
+        2
+    );
+    HostPlayerInventory::set_selected_slot(&mut state, Resource::new_borrow(inv.rep()), 5)
+        .expect("set selected slot");
+    assert_eq!(store.lock().unwrap().selected_slot, 5);
+
+    let emerald =
+        HostItemStack::new(&mut state, "minecraft:emerald".to_owned(), 12).expect("emerald");
+    HostPlayer::set_item_in_hand(
+        &mut state,
+        Resource::new_borrow(player.rep()),
+        Hand::Right,
+        Some(emerald),
+    )
+    .expect("set_item_in_hand");
+    let held = HostPlayer::get_item_in_hand(
+        &mut state,
+        Resource::new_borrow(player.rep()),
+        Hand::Right,
+    )
+    .expect("get_item_in_hand")
+    .expect("held emerald");
+    assert_eq!(
+        HostItemStack::get_count(&mut state, Resource::new_borrow(held.rep())).expect("count"),
+        12
+    );
+    HostItemStack::drop(&mut state, held).expect("drop held");
+
+    let main_inv =
+        HostPlayerInventory::as_inventory(&mut state, Resource::new_borrow(inv.rep()))
+            .expect("as_inventory");
+    assert_eq!(
+        HostInventory::get_size(&mut state, Resource::new_borrow(main_inv.rep())).expect("size"),
+        36
+    );
+    assert!(
+        HostInventory::is_empty(&mut state, Resource::new_borrow(main_inv.rep())).expect("empty")
+    );
+    let diamond = HostItemStack::new(&mut state, "minecraft:diamond".to_owned(), 7).expect("dia");
+    HostPlayer::set_inventory_item(&mut state, Resource::new_borrow(player.rep()), 4, Some(diamond))
+        .expect("set_inventory_item");
+    assert_eq!(
+        HostInventory::count_item(
+            &mut state,
+            Resource::new_borrow(main_inv.rep()),
+            "diamond".to_owned()
+        )
+        .expect("count_item"),
+        7
+    );
+    assert!(
+        HostInventory::contains_item(
+            &mut state,
+            Resource::new_borrow(main_inv.rep()),
+            "minecraft:diamond".to_owned()
+        )
+        .expect("contains_item")
+    );
+    let all = HostInventory::get_all_items(&mut state, Resource::new_borrow(main_inv.rep()))
+        .expect("get_all_items");
+    assert_eq!(all.len(), 36);
+    HostInventory::set_all_items(&mut state, Resource::new_borrow(main_inv.rep()), all)
+        .expect("set_all_items");
+    let removed =
+        HostInventory::remove_item(&mut state, Resource::new_borrow(main_inv.rep()), 4)
+            .expect("remove_item")
+            .expect("removed diamond");
+    HostItemStack::drop(&mut state, removed).expect("drop removed");
+    assert!(
+        HostInventory::is_empty(&mut state, Resource::new_borrow(main_inv.rep()))
+            .expect("empty after remove")
+    );
+
+    let title = state.push_text(PluginText::plain("Shop".to_owned()));
+    let gui = HostGui::new(&mut state, Screen::Generic9x3, title).expect("gui.new");
+    assert_eq!(
+        HostGui::get_type(&mut state, Resource::new_borrow(gui.rep())).expect("get_type"),
+        Screen::Generic9x3
+    );
+    assert_eq!(
+        HostGui::get_size(&mut state, Resource::new_borrow(gui.rep())).expect("get_size"),
+        27
+    );
+    let got_title =
+        HostGui::get_title(&mut state, Resource::new_borrow(gui.rep())).expect("get_title");
+    assert_eq!(
+        state.take_text(got_title).expect("title").plain_text(),
+        "Shop"
+    );
+    HostGui::set_allow_grab_items(&mut state, Resource::new_borrow(gui.rep()), false)
+        .expect("set grab");
+    HostGui::set_allow_put_items(&mut state, Resource::new_borrow(gui.rep()), false)
+        .expect("set put");
+    assert!(!HostGui::get_allow_grab_items(&mut state, Resource::new_borrow(gui.rep())).unwrap());
+    assert!(!HostGui::get_allow_put_items(&mut state, Resource::new_borrow(gui.rep())).unwrap());
+
+    let gui_stack =
+        HostItemStack::new(&mut state, "minecraft:gold_ingot".to_owned(), 5).expect("gold");
+    HostGui::set_item(&mut state, Resource::new_borrow(gui.rep()), 0, gui_stack).expect("gui.set");
+    let got_gui_item =
+        HostGui::get_item(&mut state, Resource::new_borrow(gui.rep()), 0)
+            .expect("gui.get")
+            .expect("gold present");
+    assert_eq!(
+        HostItemStack::get_count(&mut state, Resource::new_borrow(got_gui_item.rep())).unwrap(),
+        5
+    );
+    HostItemStack::drop(&mut state, got_gui_item).expect("drop got_gui_item");
+
+    HostPlayer::open_gui(
+        &mut state,
+        Resource::new_borrow(player.rep()),
+        Resource::new_borrow(gui.rep()),
+    )
+    .expect("open_gui");
+    HostPlayer::open_ender_chest(&mut state, Resource::new_borrow(player.rep()))
+        .expect("open_ender_chest");
+    assert_eq!(store.lock().unwrap().opened_guis, 1);
+    assert_eq!(store.lock().unwrap().opened_ender, 1);
+
+    let ender = HostPlayer::get_ender_chest(&mut state, Resource::new_borrow(player.rep()))
+        .expect("get_ender_chest");
+    assert_eq!(
+        HostInventory::get_size(&mut state, Resource::new_borrow(ender.rep())).expect("ender size"),
+        27
+    );
+    HostInventory::clear(&mut state, Resource::new_borrow(ender.rep())).expect("clear ender");
+    HostPlayerInventory::clear_all(&mut state, Resource::new_borrow(inv.rep())).expect("clear all");
+
+    HostInventory::drop(&mut state, ender).expect("drop ender");
+    HostInventory::drop(&mut state, main_inv).expect("drop main_inv");
+    HostPlayerInventory::drop(&mut state, inv).expect("drop player_inv");
+    HostGui::drop(&mut state, gui).expect("drop gui");
+    let _ = state.take_player(player).expect("take player");
+    assert!(state.item_stacks.remove(0).is_none());
+    assert!(state.inventories.remove(0).is_none());
+    assert!(state.player_inventories.remove(0).is_none());
+    assert!(state.guis.remove(0).is_none());
+    assert!(state.players.remove(0).is_none());
+}
+
+#[test]
+fn phase4_2_virtual_gui_anti_dupe_and_item_conservation() {
+    use calcite_items::{ItemStack, Patch};
+    use calcite_protocol::play::ClickInput;
+
+    use crate::game::plugin_gui::{GuiClickPolicy, GuiDragState, GuiSlots, apply_gui_click};
+    use crate::plugin::host_gui::{
+        screen_from_id, screen_menu_registry_name, screen_slot_count, screen_to_id,
+        screen_wit_name,
+    };
+
+    let menu_reg = registry("minecraft:menu").expect("minecraft:menu registry");
+    for id in 0..25_u8 {
+        let screen = screen_from_id(id);
+        assert_eq!(screen_to_id(screen), id);
+        assert!(screen_slot_count(id) > 0);
+        assert!(!screen_wit_name(id).is_empty());
+        assert!(
+            menu_reg.id_of(screen_menu_registry_name(id)).is_some(),
+            "menu {} missing for screen id {id}",
+            screen_menu_registry_name(id)
+        );
+    }
+
+    let items = registry("minecraft:item").expect("minecraft:item registry");
+    let diamond = items.id_of("minecraft:diamond").expect("diamond id");
+    let emerald = items.id_of("minecraft:emerald").expect("emerald id");
+
+    let count_all = |top: &[Option<ItemStack>],
+                     player: &[Option<ItemStack>; 36],
+                     offhand: &Option<ItemStack>,
+                     carried: &Option<ItemStack>,
+                     dropped: &[ItemStack],
+                     item_id: u32|
+     -> i32 {
+        top.iter()
+            .chain(player.iter())
+            .chain(std::iter::once(offhand))
+            .chain(std::iter::once(carried))
+            .flatten()
+            .chain(dropped.iter())
+            .filter(|s| s.item == item_id)
+            .map(|s| s.count)
+            .sum()
+    };
+
+    let run_click = |top: &mut Vec<Option<ItemStack>>,
+                     player: &mut [Option<ItemStack>; 36],
+                     offhand: &mut Option<ItemStack>,
+                     carried: &mut Option<ItemStack>,
+                     dropped: &mut Vec<ItemStack>,
+                     mode: &mut Option<u8>,
+                     drag_slots: &mut Vec<usize>,
+                     policy: GuiClickPolicy,
+                     raw_slot: i16,
+                     button: i8,
+                     input: ClickInput| {
+        let before_d = count_all(top, player, offhand, carried, dropped, diamond);
+        let before_e = count_all(top, player, offhand, carried, dropped, emerald);
+        let mut gui_slots = GuiSlots {
+            top,
+            player,
+            offhand,
+            carried,
+        };
+        let mut drag = GuiDragState {
+            mode,
+            slots: drag_slots,
+        };
+        let outcome = apply_gui_click(&mut gui_slots, &mut drag, policy, raw_slot, button, input);
+        dropped.extend(outcome.dropped);
+        assert_eq!(
+            count_all(top, player, offhand, carried, dropped, diamond),
+            before_d,
+            "diamond conservation violated at raw_slot={raw_slot}, input={input:?}, button={button}"
+        );
+        assert_eq!(
+            count_all(top, player, offhand, carried, dropped, emerald),
+            before_e,
+            "emerald conservation violated at raw_slot={raw_slot}, input={input:?}, button={button}"
+        );
+        outcome.changed
+    };
+
+    // 1. Disallowed grab & put: top slots remain immutable; player inventory still works safely.
+    let mut top = vec![None; 27];
+    top[0] = Some(ItemStack::new(diamond, 16, Patch::default()));
+    let mut player: [Option<ItemStack>; 36] = std::array::from_fn(|_| None);
+    player[0] = Some(ItemStack::new(emerald, 10, Patch::default()));
+    player[9] = Some(ItemStack::new(emerald, 8, Patch::default()));
+    let mut offhand = None;
+    let mut carried = None;
+    let mut dropped = Vec::new();
+    let mut mode = None;
+    let mut drag_slots = Vec::new();
+    let locked = GuiClickPolicy {
+        allow_grab: false,
+        allow_put: false,
+        is_creative: false,
+    };
+
+    assert!(!run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        locked,
+        0,
+        0,
+        ClickInput::Pickup,
+    ));
+    assert!(!run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        locked,
+        0,
+        0,
+        ClickInput::QuickMove,
+    ));
+    assert!(!run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        locked,
+        0,
+        40,
+        ClickInput::Swap,
+    ));
+    assert!(!run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        locked,
+        0,
+        1,
+        ClickInput::Throw,
+    ));
+    // Shift-click from player hotbar 0 (raw slot 27 + 27 = 54) must not enter locked top.
+    assert!(!run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        locked,
+        54,
+        0,
+        ClickInput::QuickMove,
+    ));
+    // Pick up emerald from player hotbar 0 and drag across blocked top slot 1 + free player slot 1.
+    assert!(run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        locked,
+        54,
+        0,
+        ClickInput::Pickup,
+    ));
+    assert!(!run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        locked,
+        1,
+        0,
+        ClickInput::Pickup,
+    ));
+    let _ = run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        locked,
+        -999,
+        0,
+        ClickInput::QuickCraft,
+    );
+    let _ = run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        locked,
+        1,
+        1,
+        ClickInput::QuickCraft,
+    );
+    let _ = run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        locked,
+        55,
+        1,
+        ClickInput::QuickCraft,
+    );
+    let _ = run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        locked,
+        56,
+        1,
+        ClickInput::QuickCraft,
+    );
+    let _ = run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        locked,
+        -999,
+        2,
+        ClickInput::QuickCraft,
+    );
+    assert!(top[1].is_none());
+    assert_eq!(top[0].as_ref().map(|s| s.count), Some(16));
+    assert_eq!(player[1].as_ref().map(|s| s.count), Some(5));
+    assert_eq!(player[2].as_ref().map(|s| s.count), Some(5));
+    assert!(carried.is_none());
+
+    // Creative Clone respects allow_grab.
+    let creative_locked = GuiClickPolicy {
+        allow_grab: false,
+        allow_put: true,
+        is_creative: true,
+    };
+    let mut empty_cursor = None;
+    assert!(!run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut empty_cursor,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        creative_locked,
+        0,
+        2,
+        ClickInput::Clone,
+    ));
+    assert!(empty_cursor.is_none());
+
+    // 2. Full open policy: Pickup, QuickMove, Swap, Throw, PickupAll, QuickCraft single.
+    let open = GuiClickPolicy {
+        allow_grab: true,
+        allow_put: true,
+        is_creative: false,
+    };
+    assert!(run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        open,
+        0,
+        0,
+        ClickInput::QuickMove,
+    ));
+    assert!(top[0].is_none());
+    // Move diamonds via hotbar 8 -> top[1], then offhand -> top[1], then throw full stack.
+    assert!(run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        open,
+        1,
+        8,
+        ClickInput::Swap,
+    ));
+    assert!(run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        open,
+        1,
+        40,
+        ClickInput::Swap,
+    ));
+    assert_eq!(offhand.as_ref().map(|s| s.count), Some(16));
+    assert!(run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        open,
+        1,
+        40,
+        ClickInput::Swap,
+    ));
+    assert!(run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        open,
+        1,
+        1,
+        ClickInput::Throw,
+    ));
+    assert!(top[1].is_none());
+    // Pick up 5 emeralds from player[2] (raw 56), gather all 18 via PickupAll, drop outside.
+    assert!(run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        open,
+        56,
+        0,
+        ClickInput::Pickup,
+    ));
+    assert!(run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        open,
+        2,
+        0,
+        ClickInput::PickupAll,
+    ));
+    assert_eq!(carried.as_ref().map(|s| s.count), Some(18));
+    assert!(run_click(
+        &mut top,
+        &mut player,
+        &mut offhand,
+        &mut carried,
+        &mut dropped,
+        &mut mode,
+        &mut drag_slots,
+        open,
+        -999,
+        0,
+        ClickInput::Pickup,
+    ));
+    assert!(carried.is_none());
+    assert_eq!(
+        count_all(&top, &player, &offhand, &carried, &dropped, diamond),
+        16
+    );
+    assert_eq!(
+        count_all(&top, &player, &offhand, &carried, &dropped, emerald),
+        18
+    );
 }

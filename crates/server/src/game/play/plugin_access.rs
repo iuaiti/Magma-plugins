@@ -1,13 +1,20 @@
 use calcite_data::attribute_ids::{MAX_ABSORPTION, MAX_HEALTH};
-use calcite_data::{BlockState, mob_effects};
+use calcite_data::{BlockState, CookingKind, mob_effects};
+use calcite_items::{EquipmentSlot, ItemStack};
 use calcite_protocol::configuration::ClientInformation;
 use calcite_protocol::play;
 use calcite_world::SnapshotAbilities;
 
-use super::PlayListener;
+use super::chatting::Followup;
+use super::menu::{Acting, Kind, Station, encoded};
+use super::scores::Scores;
+use super::{CREATIVE, PlayListener, SPECTATOR};
+use crate::game::scoreboard::Scoreboard;
 use crate::game::{Shared, send};
 use crate::outbox::Outbox;
-use crate::plugin::bridge::{AbilitiesUpdate, StatusEffectWire};
+use crate::plugin::bindings::generated::pumpkin::plugin::screens::Screen;
+use crate::plugin::bridge::{AbilitiesUpdate, PlayerEquipSlot, StatusEffectWire};
+use crate::plugin::host_gui::screen_to_id;
 use crate::world::blocks::Pos;
 
 #[derive(Debug, Clone, Copy)]
@@ -323,5 +330,273 @@ impl PlayListener {
         if let Ok(packet) = play::server_links(&encoded) {
             send(commands, packet);
         }
+    }
+
+    pub(in crate::game) fn sync_equipment_live(&mut self, commands: &Outbox) -> Vec<Vec<u8>> {
+        let detected = self.equipment.detect_changes(
+            self.entity_id,
+            &self.inventory,
+            &mut self.attributes,
+        );
+        if let Some(attr_packet) = self.attributes.syncable(self.entity_id) {
+            send(commands, attr_packet);
+        }
+        detected.packets
+    }
+
+    pub(in crate::game) fn inventory_slot(&self, slot: usize) -> Option<ItemStack> {
+        (slot < 36)
+            .then(|| self.inventory.get(slot).filter(|s| !s.is_empty()).cloned())
+            .flatten()
+    }
+
+    fn finish_inventory_edit(&mut self, commands: &Outbox, shared: &Shared) -> Vec<Vec<u8>> {
+        self.send_all_inventory_data(commands, shared);
+        self.sync_equipment_live(commands)
+    }
+
+    pub(in crate::game) fn set_inventory_slot_raw(
+        &mut self,
+        slot: usize,
+        stack: Option<ItemStack>,
+    ) {
+        if slot < 36 {
+            self.inventory.set(slot, stack.filter(|s| !s.is_empty()));
+        }
+    }
+
+    pub(in crate::game) fn set_inventory_slot_live(
+        &mut self,
+        commands: &Outbox,
+        shared: &Shared,
+        slot: usize,
+        stack: Option<ItemStack>,
+    ) -> Vec<Vec<u8>> {
+        if slot >= 36 {
+            return Vec::new();
+        }
+        self.set_inventory_slot_raw(slot, stack);
+        self.finish_inventory_edit(commands, shared)
+    }
+
+    fn equip_slot_to_calcite(slot: PlayerEquipSlot) -> EquipmentSlot {
+        match slot {
+            PlayerEquipSlot::MainHand => EquipmentSlot::MainHand,
+            PlayerEquipSlot::OffHand => EquipmentSlot::OffHand,
+            PlayerEquipSlot::Helmet => EquipmentSlot::Head,
+            PlayerEquipSlot::Chestplate => EquipmentSlot::Chest,
+            PlayerEquipSlot::Leggings => EquipmentSlot::Legs,
+            PlayerEquipSlot::Boots => EquipmentSlot::Feet,
+        }
+    }
+
+    pub(in crate::game) fn equip_slot(&self, slot: PlayerEquipSlot) -> Option<ItemStack> {
+        self.inventory
+            .item_by_slot(Self::equip_slot_to_calcite(slot))
+            .filter(|s| !s.is_empty())
+            .cloned()
+    }
+
+    pub(in crate::game) fn set_equip_slot_live(
+        &mut self,
+        commands: &Outbox,
+        shared: &Shared,
+        slot: PlayerEquipSlot,
+        stack: Option<ItemStack>,
+    ) -> Vec<Vec<u8>> {
+        let eq_slot = Self::equip_slot_to_calcite(slot);
+        self.inventory
+            .set_item_by_slot(eq_slot, stack.filter(|s| !s.is_empty()));
+        self.finish_inventory_edit(commands, shared)
+    }
+
+    pub(in crate::game) fn set_selected_slot_live(
+        &mut self,
+        commands: &Outbox,
+        slot: u8,
+    ) -> Vec<Vec<u8>> {
+        if !self.inventory.select(i16::from(slot)) {
+            return Vec::new();
+        }
+        send(commands, play::set_held_slot(i32::from(slot)));
+        self.sync_equipment_live(commands)
+    }
+
+    pub(in crate::game) fn send_held_slot_packet(&self, commands: &Outbox) {
+        send(commands, play::set_held_slot(self.inventory.selected_slot()));
+    }
+
+    pub(in crate::game) fn clear_main_inventory_live(
+        &mut self,
+        commands: &Outbox,
+        shared: &Shared,
+    ) -> Vec<Vec<u8>> {
+        for slot in 0..36 {
+            self.inventory.set(slot, None);
+        }
+        self.finish_inventory_edit(commands, shared)
+    }
+
+    pub(in crate::game) fn clear_armor_live(
+        &mut self,
+        commands: &Outbox,
+        shared: &Shared,
+    ) -> Vec<Vec<u8>> {
+        for slot in [
+            EquipmentSlot::Head,
+            EquipmentSlot::Chest,
+            EquipmentSlot::Legs,
+            EquipmentSlot::Feet,
+        ] {
+            self.inventory.set_item_by_slot(slot, None);
+        }
+        self.finish_inventory_edit(commands, shared)
+    }
+
+    pub(in crate::game) fn clear_all_inventory_live(
+        &mut self,
+        commands: &Outbox,
+        shared: &Shared,
+    ) -> Vec<Vec<u8>> {
+        for slot in 0..self.inventory.size() {
+            self.inventory.set(slot, None);
+        }
+        self.finish_inventory_edit(commands, shared)
+    }
+
+    pub(in crate::game) fn ender_items_snapshot(&self) -> Vec<Option<ItemStack>> {
+        self.carried
+            .ender_items()
+            .iter()
+            .map(|opt| opt.as_ref().filter(|s| !s.is_empty()).cloned())
+            .collect()
+    }
+
+    pub(in crate::game) fn ender_item_at(&self, slot: usize) -> Option<ItemStack> {
+        self.carried
+            .ender_items()
+            .get(slot)
+            .and_then(|opt| opt.as_ref())
+            .filter(|s| !s.is_empty())
+            .cloned()
+    }
+
+    pub(in crate::game) fn set_ender_item_at(&mut self, slot: usize, stack: Option<ItemStack>) {
+        if slot < self.carried.ender_items().len() {
+            self.carried
+                .set_ender_item(slot, stack.filter(|s| !s.is_empty()));
+        }
+    }
+
+    pub(in crate::game) fn clear_ender_items(&mut self) {
+        let len = self.carried.ender_items().len();
+        for slot in 0..len {
+            self.carried.set_ender_item(slot, None);
+        }
+    }
+
+    pub(in crate::game) fn next_plugin_container_id(&mut self) -> i32 {
+        self.menus.next_counter()
+    }
+
+    pub(in crate::game) fn close_vanilla_menu_for_plugin(
+        &mut self,
+        commands: &Outbox,
+        shared: &mut Shared,
+        board: &mut Scoreboard,
+    ) -> (Vec<Followup>, Vec<Vec<u8>>) {
+        let mut followups = Vec::new();
+        let mut others = Vec::new();
+        if self.menus.open_kind().is_some() {
+            let mut scores = Scores {
+                board,
+                to_others: &mut others,
+            };
+            let mut acting = Acting::new(commands, false, shared, &mut scores, self.level);
+            self.close_menu(&mut acting);
+            acting.finish(&mut followups);
+        }
+        (followups, others)
+    }
+
+    pub(in crate::game) fn place_back_for_plugin(
+        &mut self,
+        commands: &Outbox,
+        shared: &Shared,
+        mut stack: ItemStack,
+    ) -> Option<ItemStack> {
+        if stack.is_empty() {
+            return None;
+        }
+        let infinite = self.game_mode == CREATIVE;
+        for slot in self.inventory.place_back(&mut stack, infinite) {
+            let item = encoded(self.inventory.get(slot));
+            send(commands, play::set_player_inventory(slot as i32, &item));
+        }
+        self.send_all_inventory_data(commands, shared);
+        (!stack.is_empty()).then_some(stack)
+    }
+
+    pub(in crate::game) fn is_sneaking(&self) -> bool {
+        self.entity_data.shift_key_down()
+    }
+
+    pub(in crate::game) fn is_sprinting(&self) -> bool {
+        self.entity_data.sprinting()
+    }
+
+    pub(in crate::game) fn is_flying(&self) -> bool {
+        self.abilities.flying()
+    }
+
+    pub(in crate::game) fn is_creative(&self) -> bool {
+        self.game_mode == CREATIVE
+    }
+
+    pub(in crate::game) fn is_spectator(&self) -> bool {
+        self.game_mode == SPECTATOR
+    }
+
+    pub(in crate::game) fn abilities_packet(&self) -> Vec<u8> {
+        self.abilities.packet()
+    }
+
+    pub(in crate::game) fn open_vanilla_screen_id(&self) -> Option<u8> {
+        let kind = self.menus.open_kind()?;
+        let screen = match kind {
+            Kind::Inventory | Kind::HopperCart(_) | Kind::Mount { .. } => return None,
+            Kind::Crafting(_) => Screen::Crafting,
+            Kind::Chest { rows, .. } => match rows {
+                1 => Screen::Generic9x1,
+                2 => Screen::Generic9x2,
+                3 => Screen::Generic9x3,
+                4 => Screen::Generic9x4,
+                5 => Screen::Generic9x5,
+                _ => Screen::Generic9x6,
+            },
+            Kind::ShulkerBox(_) => Screen::ShulkerBox,
+            Kind::Dispenser(_) => Screen::Generic3x3,
+            Kind::Hopper(_) => Screen::Hopper,
+            Kind::Brewing(_) => Screen::BrewingStand,
+            Kind::Furnace { cooking, .. } => match cooking {
+                CookingKind::Blasting => Screen::BlastFurnace,
+                CookingKind::Smoking => Screen::Smoker,
+                CookingKind::Smelting | CookingKind::Campfire => Screen::Furnace,
+            },
+            Kind::Station { station, .. } => match station {
+                Station::Stonecutter => Screen::Stonecutter,
+                Station::Loom => Screen::Loom,
+                Station::Cartography => Screen::CartographyTable,
+                Station::Smithing => Screen::Smithing,
+                Station::Grindstone => Screen::Grindstone,
+                Station::Anvil => Screen::Anvil,
+                Station::Enchanting => Screen::Enchantment,
+                Station::Beacon => Screen::Beacon,
+            },
+            Kind::Lectern(_) => Screen::Lectern,
+            Kind::Crafter(_) => Screen::Crafter3x3,
+            Kind::Merchant(_) => Screen::Merchant,
+        };
+        Some(screen_to_id(screen))
     }
 }

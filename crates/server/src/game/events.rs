@@ -130,6 +130,9 @@ impl Game {
                 }
             }
             Event::Play { id, packet } => {
+                if self.intercept_plugin_play_packet(id, &packet) {
+                    return;
+                }
                 self.sync_vehicle_movement(id);
                 let obstacles = self.disk_obstacles(id);
                 let colliders = match &packet {
@@ -144,6 +147,7 @@ impl Game {
                 };
                 let store_facts = self.store_facts(id, turned, false);
                 let before_move = self.player(id).map(|player| (player.position(), player.rotation()));
+                let before_menu = self.player(id).and_then(PlayListener::open_vanilla_screen_id);
                 let Some(peer) = self.peers.get_mut(&id).filter(|peer| peer.closing.is_none()) else {
                     return;
                 };
@@ -193,6 +197,7 @@ impl Game {
                         break;
                     }
                 }
+                self.check_plugin_vanilla_inventory_open(id, before_menu);
                 let failed = failed || self.player_mut(id).is_some_and(PlayListener::take_packet_failure);
                 if let Handled::Kicked(reason) = handled {
                     self.disconnect(id, reason);

@@ -4,7 +4,8 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
-use calcite_nbt::Tag;
+use calcite_items::ItemStack;
+use calcite_nbt::{Compound, Tag};
 use wasmtime::component::{Resource, ResourceTable};
 use wasmtime_wasi::sockets::SocketAddrUse;
 use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
@@ -18,6 +19,9 @@ use crate::plugin::IpcRouter;
 use crate::plugin::bindings::generated::pumpkin::plugin::{
     boss_bar::BossBar,
     event::{EventPriority, EventType},
+    gui::Gui,
+    inventory::{Inventory, PlayerInventory},
+    item_stack::ItemStack as WitItemStack,
     permission::Permission,
     player::{JavaPlayer, Player},
     scoreboard::{BedrockScoreboard, Scoreboard},
@@ -184,6 +188,13 @@ pub struct BossBarHandle {
     pub id: u128,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InventoryTarget {
+    PlayerMain(ConnectionId),
+    PlayerEnder(ConnectionId),
+    Gui(u64),
+}
+
 #[derive(Debug, Clone)]
 pub enum StoredNbtTag {
     Byte(i8),
@@ -204,6 +215,89 @@ pub enum StoredNbtTag {
 pub struct StoredNbtTree {
     pub root: u32,
     pub tags: Vec<StoredNbtTag>,
+}
+
+const MAX_NBT_DEPTH: usize = 512;
+
+fn decode_stored_tag(
+    tags: &[StoredNbtTag],
+    idx: u32,
+    depth: usize,
+) -> wasmtime::Result<Tag> {
+    if depth >= MAX_NBT_DEPTH {
+        return Err(wasmtime::format_err!("nbt-tree exceeds maximum nesting depth"));
+    }
+    let tag = tags
+        .get(idx as usize)
+        .ok_or_else(|| wasmtime::format_err!("invalid nbt-tree node index {idx}"))?;
+    Ok(match tag {
+        StoredNbtTag::Byte(v) => Tag::Byte(*v),
+        StoredNbtTag::Short(v) => Tag::Short(*v),
+        StoredNbtTag::Int(v) => Tag::Int(*v),
+        StoredNbtTag::Long(v) => Tag::Long(*v),
+        StoredNbtTag::Float(v) => Tag::Float(*v),
+        StoredNbtTag::Double(v) => Tag::Double(*v),
+        StoredNbtTag::ByteArray(v) => Tag::ByteArray(v.clone()),
+        StoredNbtTag::String(v) => Tag::String(v.clone()),
+        StoredNbtTag::List(indices) => {
+            let mut items = Vec::with_capacity(indices.len());
+            for &child in indices {
+                items.push(decode_stored_tag(tags, child, depth + 1)?);
+            }
+            Tag::List(items)
+        }
+        StoredNbtTag::Compound(entries) => {
+            let mut map = Compound::new();
+            for (k, child) in entries {
+                map.insert(k.clone(), decode_stored_tag(tags, *child, depth + 1)?);
+            }
+            Tag::Compound(map)
+        }
+        StoredNbtTag::IntArray(v) => Tag::IntArray(v.clone()),
+        StoredNbtTag::LongArray(v) => Tag::LongArray(v.clone()),
+    })
+}
+
+pub(crate) fn tag_from_stored_nbt(tree: &StoredNbtTree) -> wasmtime::Result<Tag> {
+    decode_stored_tag(&tree.tags, tree.root, 0)
+}
+
+fn push_nbt_node(tags: &mut Vec<StoredNbtTag>, tag: &Tag) -> u32 {
+    let node = match tag {
+        Tag::Byte(v) => StoredNbtTag::Byte(*v),
+        Tag::Short(v) => StoredNbtTag::Short(*v),
+        Tag::Int(v) => StoredNbtTag::Int(*v),
+        Tag::Long(v) => StoredNbtTag::Long(*v),
+        Tag::Float(v) => StoredNbtTag::Float(*v),
+        Tag::Double(v) => StoredNbtTag::Double(*v),
+        Tag::ByteArray(v) => StoredNbtTag::ByteArray(v.clone()),
+        Tag::String(v) => StoredNbtTag::String(v.clone()),
+        Tag::List(items) => {
+            let children = items
+                .iter()
+                .map(|child| push_nbt_node(tags, child))
+                .collect();
+            StoredNbtTag::List(children)
+        }
+        Tag::Compound(compound) => {
+            let entries = compound
+                .iter_java_order()
+                .map(|(k, child)| (k.to_owned(), push_nbt_node(tags, child)))
+                .collect();
+            StoredNbtTag::Compound(entries)
+        }
+        Tag::IntArray(v) => StoredNbtTag::IntArray(v.clone()),
+        Tag::LongArray(v) => StoredNbtTag::LongArray(v.clone()),
+    };
+    let idx = u32::try_from(tags.len()).expect("nbt tree node overflow");
+    tags.push(node);
+    idx
+}
+
+pub(crate) fn stored_nbt_from_tag(tag: &Tag) -> StoredNbtTree {
+    let mut tags = Vec::new();
+    let root = push_nbt_node(&mut tags, tag);
+    StoredNbtTree { root, tags }
 }
 
 #[derive(Debug, Clone)]
@@ -374,6 +468,10 @@ pub struct PluginState {
     pub scoreboards: Slab<ScoreboardTarget>,
     pub bedrock_scoreboards: Slab<()>,
     pub boss_bars: Slab<BossBarHandle>,
+    pub item_stacks: Slab<ItemStack>,
+    pub inventories: Slab<InventoryTarget>,
+    pub player_inventories: Slab<ConnectionId>,
+    pub guis: Slab<u64>,
 }
 
 impl PluginState {
@@ -437,6 +535,10 @@ impl PluginState {
             scoreboards: Slab::default(),
             bedrock_scoreboards: Slab::default(),
             boss_bars: Slab::default(),
+            item_stacks: Slab::default(),
+            inventories: Slab::default(),
+            player_inventories: Slab::default(),
+            guis: Slab::default(),
         })
     }
 
@@ -550,6 +652,76 @@ impl PluginState {
 
     pub fn remove_bedrock_scoreboard(&mut self, board: Resource<BedrockScoreboard>) -> Option<()> {
         self.bedrock_scoreboards.remove(board.rep())
+    }
+
+    pub fn push_item_stack(&mut self, stack: ItemStack) -> Resource<WitItemStack> {
+        Resource::new_own(self.item_stacks.insert(stack))
+    }
+
+    pub fn get_item_stack(&self, stack: &Resource<WitItemStack>) -> wasmtime::Result<&ItemStack> {
+        self.item_stacks
+            .get(stack.rep())
+            .ok_or_else(|| wasmtime::format_err!("stale item-stack handle"))
+    }
+
+    pub fn get_item_stack_mut(
+        &mut self,
+        stack: &Resource<WitItemStack>,
+    ) -> wasmtime::Result<&mut ItemStack> {
+        self.item_stacks
+            .get_mut(stack.rep())
+            .ok_or_else(|| wasmtime::format_err!("stale item-stack handle"))
+    }
+
+    pub fn take_item_stack(
+        &mut self,
+        stack: Resource<WitItemStack>,
+    ) -> wasmtime::Result<ItemStack> {
+        self.item_stacks
+            .remove(stack.rep())
+            .ok_or_else(|| wasmtime::format_err!("stale item-stack handle"))
+    }
+
+    pub fn push_inventory(&mut self, target: InventoryTarget) -> Resource<Inventory> {
+        Resource::new_own(self.inventories.insert(target))
+    }
+
+    pub fn get_inventory_target(
+        &self,
+        inv: &Resource<Inventory>,
+    ) -> wasmtime::Result<InventoryTarget> {
+        self.inventories
+            .get(inv.rep())
+            .copied()
+            .ok_or_else(|| wasmtime::format_err!("stale inventory handle"))
+    }
+
+    pub fn push_player_inventory(
+        &mut self,
+        conn_id: ConnectionId,
+    ) -> Resource<PlayerInventory> {
+        Resource::new_own(self.player_inventories.insert(conn_id))
+    }
+
+    pub fn get_player_inventory_conn(
+        &self,
+        inv: &Resource<PlayerInventory>,
+    ) -> wasmtime::Result<ConnectionId> {
+        self.player_inventories
+            .get(inv.rep())
+            .copied()
+            .ok_or_else(|| wasmtime::format_err!("stale player-inventory handle"))
+    }
+
+    pub fn push_gui(&mut self, gui_id: u64) -> Resource<Gui> {
+        Resource::new_own(self.guis.insert(gui_id))
+    }
+
+    pub fn get_gui_id(&self, gui: &Resource<Gui>) -> wasmtime::Result<u64> {
+        self.guis
+            .get(gui.rep())
+            .copied()
+            .ok_or_else(|| wasmtime::format_err!("stale gui handle"))
     }
 }
 

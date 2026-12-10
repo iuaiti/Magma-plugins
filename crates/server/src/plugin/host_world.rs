@@ -401,7 +401,7 @@ fn validate_and_convert_game_rule(
     Ok(query_value)
 }
 
-fn stored_nbt_from_wit(tree: NbtTree) -> wasmtime::Result<StoredNbtTree> {
+pub(crate) fn stored_nbt_from_wit(tree: NbtTree) -> wasmtime::Result<StoredNbtTree> {
     if usize::try_from(tree.root)
         .ok()
         .is_none_or(|idx| idx >= tree.tags.len())
@@ -441,7 +441,7 @@ fn stored_nbt_from_wit(tree: NbtTree) -> wasmtime::Result<StoredNbtTree> {
     })
 }
 
-fn wit_nbt_from_stored(tree: StoredNbtTree) -> NbtTree {
+pub(crate) fn wit_nbt_from_stored(tree: StoredNbtTree) -> NbtTree {
     let tags = tree
         .tags
         .into_iter()

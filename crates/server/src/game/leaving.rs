@@ -136,6 +136,7 @@ impl Game {
         if let Some(villager) = player.open_merchant_id() {
             self.release_trading_player(player.level_index(), villager);
         }
+        self.close_plugin_gui_for_leaver(id, &mut player);
         for stack in player.leave_menus(&mut self.shared) {
             self.drop_from_leaver(&mut player, stack);
         }

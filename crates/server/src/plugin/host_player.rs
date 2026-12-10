@@ -34,6 +34,10 @@ use crate::plugin::bridge::{
     AbilitiesUpdate, ExpOp, HostQuery, HostReply, LivePlayerState, ParticleRequest,
     ResourcePackRequest, SoundRequest, StatusEffectWire, TitleKind,
 };
+use crate::plugin::host_inventory::{
+    equip_slot_from_hand, query_equip_get, query_equip_set, query_inventory_get_item,
+    query_inventory_set_item,
+};
 use crate::plugin::host_media::{
     client_game_event_id, entity_status_id, particle_name, server_links_from_wit,
     sound_category_id, sound_name, status_effect_from_name, status_effect_name,
@@ -45,7 +49,7 @@ use crate::plugin::host_server::{
 };
 use crate::plugin::host_text::PluginText;
 use crate::plugin::state::{
-    HostAction, PlayerSnapshot, PluginState, ScoreboardTarget, WorldHandle,
+    HostAction, InventoryTarget, PlayerSnapshot, PluginState, ScoreboardTarget, WorldHandle,
 };
 
 pub(crate) fn register_player(linker: &mut Linker<PluginState>) -> wasmtime::Result<()> {
@@ -1042,10 +1046,16 @@ impl HostPlayer for PluginState {
 
     fn open_gui(
         &mut self,
-        _self_: Resource<Player>,
-        _gui_ref: Resource<Gui>,
+        self_: Resource<Player>,
+        gui_ref: Resource<Gui>,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.open-gui"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        let gui_id = self.get_gui_id(&gui_ref)?;
+        require_live_unit(
+            self,
+            "player.open-gui",
+            HostQuery::PlayerOpenGui { conn_id, gui_id },
+        )
     }
 
     fn ban(&mut self, self_: Resource<Player>, options: BanPlayerOptions) -> wasmtime::Result<()> {
@@ -1377,16 +1387,18 @@ impl HostPlayer for PluginState {
 
     fn get_inventory(
         &mut self,
-        _self_: Resource<Player>,
+        self_: Resource<Player>,
     ) -> wasmtime::Result<Resource<PlayerInventory>> {
-        Err(unsupported("player.get-inventory"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        Ok(self.push_player_inventory(conn_id))
     }
 
     fn get_ender_chest(
         &mut self,
-        _self_: Resource<Player>,
+        self_: Resource<Player>,
     ) -> wasmtime::Result<Resource<Inventory>> {
-        Err(unsupported("player.get-ender-chest"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        Ok(self.push_inventory(InventoryTarget::PlayerEnder(conn_id)))
     }
 
     fn get_selected_slot(&mut self, self_: Resource<Player>) -> wasmtime::Result<u8> {
@@ -1397,61 +1409,110 @@ impl HostPlayer for PluginState {
 
     fn get_item_in_hand(
         &mut self,
-        _self_: Resource<Player>,
-        _hand: Hand,
+        self_: Resource<Player>,
+        hand: Hand,
     ) -> wasmtime::Result<Option<Resource<ItemStack>>> {
-        Err(unsupported("player.get-item-in-hand"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        query_equip_get(
+            self,
+            "player.get-item-in-hand",
+            conn_id,
+            equip_slot_from_hand(hand),
+        )
     }
 
     fn get_inventory_item(
         &mut self,
-        _self_: Resource<Player>,
-        _slot: u8,
+        self_: Resource<Player>,
+        slot: u8,
     ) -> wasmtime::Result<Option<Resource<ItemStack>>> {
-        Err(unsupported("player.get-inventory-item"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        query_inventory_get_item(
+            self,
+            "player.get-inventory-item",
+            InventoryTarget::PlayerMain(conn_id),
+            u32::from(slot),
+        )
     }
 
     fn set_item_in_hand(
         &mut self,
-        _self_: Resource<Player>,
-        _hand: Hand,
-        _stack: Option<Resource<ItemStack>>,
+        self_: Resource<Player>,
+        hand: Hand,
+        stack: Option<Resource<ItemStack>>,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-item-in-hand"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        query_equip_set(
+            self,
+            "player.set-item-in-hand",
+            conn_id,
+            equip_slot_from_hand(hand),
+            stack,
+        )
     }
 
     fn set_inventory_item(
         &mut self,
-        _self_: Resource<Player>,
-        _slot: u8,
-        _stack: Option<Resource<ItemStack>>,
+        self_: Resource<Player>,
+        slot: u8,
+        stack: Option<Resource<ItemStack>>,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-inventory-item"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        query_inventory_set_item(
+            self,
+            "player.set-inventory-item",
+            InventoryTarget::PlayerMain(conn_id),
+            u32::from(slot),
+            stack,
+        )
     }
 
     fn get_ender_chest_item(
         &mut self,
-        _self_: Resource<Player>,
-        _slot: u8,
+        self_: Resource<Player>,
+        slot: u8,
     ) -> wasmtime::Result<Option<Resource<ItemStack>>> {
-        Err(unsupported("player.get-ender-chest-item"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        query_inventory_get_item(
+            self,
+            "player.get-ender-chest-item",
+            InventoryTarget::PlayerEnder(conn_id),
+            u32::from(slot),
+        )
     }
 
     fn set_ender_chest_item(
         &mut self,
-        _self_: Resource<Player>,
-        _slot: u8,
-        _stack: Option<Resource<ItemStack>>,
+        self_: Resource<Player>,
+        slot: u8,
+        stack: Option<Resource<ItemStack>>,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-ender-chest-item"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        query_inventory_set_item(
+            self,
+            "player.set-ender-chest-item",
+            InventoryTarget::PlayerEnder(conn_id),
+            u32::from(slot),
+            stack,
+        )
     }
 
-    fn clear_ender_chest(&mut self, _self_: Resource<Player>) -> wasmtime::Result<()> {
-        Err(unsupported("player.clear-ender-chest"))
+    fn clear_ender_chest(&mut self, self_: Resource<Player>) -> wasmtime::Result<()> {
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.clear-ender-chest",
+            HostQuery::InventoryClear(InventoryTarget::PlayerEnder(conn_id)),
+        )
     }
 
-    fn open_ender_chest(&mut self, _self_: Resource<Player>) -> wasmtime::Result<()> {
-        Err(unsupported("player.open-ender-chest"))
+    fn open_ender_chest(&mut self, self_: Resource<Player>) -> wasmtime::Result<()> {
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.open-ender-chest",
+            HostQuery::PlayerOpenEnderChest(conn_id),
+        )
     }
 
     fn get_health(&mut self, self_: Resource<Player>) -> wasmtime::Result<f32> {

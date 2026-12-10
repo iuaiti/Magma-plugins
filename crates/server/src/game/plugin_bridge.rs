@@ -3,8 +3,10 @@ use std::rc::Rc;
 
 use calcite_brigadier::{Flags, Kind, ROOT, Suggestions, SyntaxError};
 use calcite_data::game_rule_ids::SEND_COMMAND_FEEDBACK;
+use calcite_items::ItemStack;
 use calcite_nbt::Tag;
 use calcite_protocol::plain_text;
+use calcite_protocol::play::{self, ItemAction, PlayerAction, Serverbound};
 
 use super::chat::PlayerChatMessage;
 use super::commands::{
@@ -12,14 +14,18 @@ use super::commands::{
     PluginSuggestionBinding,
 };
 use super::play::{PendingPluginPlace, PlayListener, Relatives, Scores};
+use super::plugin_gui::click_type_from_input;
 use super::text::Text;
-use super::{Game, Listener, SystemChat};
+use super::{Game, Listener, SystemChat, send};
 use crate::clock::Moment;
 use crate::log;
 use crate::messages::ConnectionId;
 use crate::plugin::bindings::generated::pumpkin::plugin::event::EventType;
-use crate::plugin::bridge::{CommandExecutionRequest, CommandSuggestionRequest, PluginClient};
-use crate::plugin::dynamic_event::PluginEvent;
+use crate::plugin::bridge::{
+    CommandExecutionRequest, CommandSuggestionRequest, PlayerEquipSlot, PluginClient,
+};
+use crate::plugin::dynamic_event::{InteractActionKind, PluginEvent};
+use crate::plugin::host_item_stack::item_registry_key;
 use crate::plugin::state::{
     HostAction, OpSnapshot, PlayerSnapshot, SenderOrigin, SenderSnapshot, ServerSnapshot,
 };
@@ -80,7 +86,7 @@ impl Game {
             .is_some_and(|client| client.has_event(EventType::BlockPlaceEvent));
     }
 
-    fn dispatch_plugin_event(&mut self, event: &mut PluginEvent) -> bool {
+    pub(super) fn dispatch_plugin_event(&mut self, event: &mut PluginEvent) -> bool {
         let Some(mut client) = self.plugins.take() else {
             return false;
         };
@@ -969,6 +975,498 @@ fn format_active_plugins_message(plugins: &[PluginInfo]) -> Tag {
         message = message.append(entry);
     }
     message.into_tag()
+}
+
+impl Game {
+    pub(super) fn intercept_plugin_play_packet(
+        &mut self,
+        id: ConnectionId,
+        packet: &Serverbound,
+    ) -> bool {
+        let Some(peer) = self.peers.get(&id) else {
+            return false;
+        };
+        if peer.closing.is_some() || !matches!(peer.listener, Listener::Play(_)) {
+            return false;
+        }
+        match packet {
+            Serverbound::ContainerClick(click) => {
+                if self.handle_plugin_gui_click(id, click) {
+                    return true;
+                }
+                if !self.plugin_has_event(EventType::InventoryClickEvent) {
+                    return false;
+                }
+                let (player, window_type, clicked_item) = {
+                    let Some(listener) = self.player(id) else {
+                        return false;
+                    };
+                    let wtype = listener.open_vanilla_screen_id();
+                    let clicked = if click.container == 0 && wtype.is_none() {
+                        vanilla_self_slot_item(listener, click.slot)
+                    } else {
+                        None
+                    };
+                    (self.player_snapshot_for(id, listener), wtype, clicked)
+                };
+                let mut event = PluginEvent::InventoryClick {
+                    player,
+                    window_type,
+                    click_type: click_type_from_input(click.input, click.button),
+                    slot: click.slot,
+                    raw_slot: click.slot,
+                    clicked_item,
+                    cursor: None,
+                    hotbar_button: i32::from(click.button),
+                    cancelled: false,
+                };
+                self.dispatch_plugin_event(&mut event);
+                if event.is_cancelled() {
+                    self.resync_player_inventory(id);
+                    return true;
+                }
+                false
+            }
+            Serverbound::ContainerClose(container_id) => {
+                if self
+                    .plugin_state
+                    .active_plugin_guis
+                    .get(&id)
+                    .is_some_and(|active| active.container_id == *container_id)
+                {
+                    self.close_plugin_gui(id, false);
+                    return true;
+                }
+                if !self.plugin_has_event(EventType::InventoryCloseEvent) {
+                    return false;
+                }
+                if let Some(listener) = self.player(id)
+                    && let Some(screen_id) = listener.open_vanilla_screen_id()
+                {
+                    let mut event = PluginEvent::InventoryClose {
+                        player: self.player_snapshot_for(id, listener),
+                        window_type: Some(screen_id),
+                    };
+                    self.dispatch_plugin_event(&mut event);
+                }
+                false
+            }
+            Serverbound::SetCarriedItem(slot) => {
+                if !self.plugin_has_event(EventType::PlayerItemHeldEvent) {
+                    return false;
+                }
+                let Some((player, prev_slot)) = self.player(id).map(|listener| {
+                    (
+                        self.player_snapshot_for(id, listener),
+                        listener.selected_hotbar_slot(),
+                    )
+                }) else {
+                    return false;
+                };
+                if !(0..9).contains(slot) || *slot as u8 == prev_slot {
+                    return false;
+                }
+                let requested = *slot as u8;
+                let mut event = PluginEvent::PlayerItemHeld {
+                    player,
+                    previous_slot: prev_slot,
+                    new_slot: requested,
+                    cancelled: false,
+                };
+                self.dispatch_plugin_event(&mut event);
+                match event {
+                    PluginEvent::PlayerItemHeld {
+                        cancelled: true, ..
+                    } => {
+                        if let Some(peer) = self.peers.get(&id)
+                            && let Listener::Play(listener) = &peer.listener
+                        {
+                            listener.send_held_slot_packet(&peer.commands);
+                        }
+                        true
+                    }
+                    PluginEvent::PlayerItemHeld {
+                        new_slot,
+                        cancelled: false,
+                        ..
+                    } if new_slot != requested && new_slot < 9 => {
+                        let packets = if let Some(peer) = self.peers.get_mut(&id)
+                            && let Listener::Play(listener) = &mut peer.listener
+                        {
+                            listener.set_selected_slot_live(&peer.commands, new_slot)
+                        } else {
+                            Vec::new()
+                        };
+                        self.broadcast_from(id, &packets);
+                        true
+                    }
+                    _ => false,
+                }
+            }
+            Serverbound::Action(req) => match req.action {
+                ItemAction::DropItem | ItemAction::DropAllItems => {
+                    if !self.plugin_has_event(EventType::PlayerDropItemEvent) {
+                        return false;
+                    }
+                    let Some((player, held)) = self.player(id).and_then(|listener| {
+                        let stack = listener.equip_slot(PlayerEquipSlot::MainHand)?;
+                        (!stack.is_empty()).then(|| (self.player_snapshot_for(id, listener), stack))
+                    }) else {
+                        return false;
+                    };
+                    let drop_count = if req.action == ItemAction::DropAllItems {
+                        held.count
+                    } else {
+                        1
+                    };
+                    let mut event = PluginEvent::PlayerDropItem {
+                        player,
+                        item_name: item_registry_key(held.item),
+                        count: u8::try_from(drop_count.clamp(1, 255)).unwrap_or(1),
+                        cancelled: false,
+                    };
+                    self.dispatch_plugin_event(&mut event);
+                    if event.is_cancelled() {
+                        self.resync_player_inventory(id);
+                        return true;
+                    }
+                    false
+                }
+                ItemAction::SwapItemWithOffhand => {
+                    if !self.plugin_has_event(EventType::PlayerSwapHandsEvent) {
+                        return false;
+                    }
+                    let Some(player) = self
+                        .player(id)
+                        .map(|listener| self.player_snapshot_for(id, listener))
+                    else {
+                        return false;
+                    };
+                    let mut event = PluginEvent::PlayerSwapHands {
+                        player,
+                        cancelled: false,
+                    };
+                    self.dispatch_plugin_event(&mut event);
+                    if event.is_cancelled() {
+                        self.resync_player_inventory(id);
+                        return true;
+                    }
+                    false
+                }
+                ItemAction::StartDestroyBlock => {
+                    if !self.plugin_has_event(EventType::PlayerInteractEvent) {
+                        return false;
+                    }
+                    let pos = play::unpack_block_position(req.position);
+                    let Some((player, level)) = self.player(id).map(|listener| {
+                        (self.player_snapshot_for(id, listener), listener.level_index())
+                    }) else {
+                        return false;
+                    };
+                    let block = self
+                        .shared
+                        .world
+                        .levels
+                        .get(level)
+                        .map(|lvl| lvl.block(pos).block().name().to_owned())
+                        .unwrap_or_else(|| "minecraft:air".to_owned());
+                    let mut event = PluginEvent::PlayerInteract {
+                        player,
+                        action: InteractActionKind::LeftClickBlock,
+                        clicked_pos: Some(pos),
+                        block,
+                        cancelled: false,
+                    };
+                    self.dispatch_plugin_event(&mut event);
+                    if event.is_cancelled() {
+                        self.resend_block_to_player(id, pos);
+                        return true;
+                    }
+                    false
+                }
+                _ => false,
+            },
+            Serverbound::Punch => {
+                if !self.plugin_has_event(EventType::PlayerInteractEvent) {
+                    return false;
+                }
+                let Some(player) = self
+                    .player(id)
+                    .map(|listener| self.player_snapshot_for(id, listener))
+                else {
+                    return false;
+                };
+                let mut event = PluginEvent::PlayerInteract {
+                    player,
+                    action: InteractActionKind::LeftClickAir,
+                    clicked_pos: None,
+                    block: "minecraft:air".to_owned(),
+                    cancelled: false,
+                };
+                self.dispatch_plugin_event(&mut event);
+                event.is_cancelled()
+            }
+            Serverbound::UseItemOn(req) => {
+                if !self.plugin_has_event(EventType::PlayerInteractEvent) {
+                    return false;
+                }
+                let pos = req.hit.pos;
+                let Some((player, level)) = self.player(id).map(|listener| {
+                    (self.player_snapshot_for(id, listener), listener.level_index())
+                }) else {
+                    return false;
+                };
+                let block = self
+                    .shared
+                    .world
+                    .levels
+                    .get(level)
+                    .map(|lvl| lvl.block(pos).block().name().to_owned())
+                    .unwrap_or_else(|| "minecraft:air".to_owned());
+                let mut event = PluginEvent::PlayerInteract {
+                    player,
+                    action: InteractActionKind::RightClickBlock,
+                    clicked_pos: Some(pos),
+                    block,
+                    cancelled: false,
+                };
+                self.dispatch_plugin_event(&mut event);
+                if event.is_cancelled() {
+                    self.resend_block_to_player(id, pos);
+                    self.resync_player_inventory(id);
+                    return true;
+                }
+                false
+            }
+            Serverbound::UseItem(_) => {
+                if !self.plugin_has_event(EventType::PlayerInteractEvent) {
+                    return false;
+                }
+                let Some(player) = self
+                    .player(id)
+                    .map(|listener| self.player_snapshot_for(id, listener))
+                else {
+                    return false;
+                };
+                let mut event = PluginEvent::PlayerInteract {
+                    player,
+                    action: InteractActionKind::RightClickAir,
+                    clicked_pos: None,
+                    block: "minecraft:air".to_owned(),
+                    cancelled: false,
+                };
+                self.dispatch_plugin_event(&mut event);
+                event.is_cancelled()
+            }
+            Serverbound::PlayerInput { shift, .. } => {
+                if !self.plugin_has_event(EventType::PlayerToggleSneakEvent) {
+                    return false;
+                }
+                let Some((player, current)) = self.player(id).map(|listener| {
+                    (
+                        self.player_snapshot_for(id, listener),
+                        listener.is_sneaking(),
+                    )
+                }) else {
+                    return false;
+                };
+                if *shift == current {
+                    return false;
+                }
+                let mut event = PluginEvent::PlayerToggleSneak {
+                    player,
+                    is_sneaking: *shift,
+                    cancelled: false,
+                };
+                self.dispatch_plugin_event(&mut event);
+                event.is_cancelled()
+            }
+            Serverbound::PlayerCommand(action, _) => {
+                let next_sprint = match action {
+                    PlayerAction::StartSprinting => true,
+                    PlayerAction::StopSprinting => false,
+                    _ => return false,
+                };
+                if !self.plugin_has_event(EventType::PlayerToggleSprintEvent) {
+                    return false;
+                }
+                let Some((player, current)) = self.player(id).map(|listener| {
+                    (
+                        self.player_snapshot_for(id, listener),
+                        listener.is_sprinting(),
+                    )
+                }) else {
+                    return false;
+                };
+                if next_sprint == current {
+                    return false;
+                }
+                let mut event = PluginEvent::PlayerToggleSprint {
+                    player,
+                    is_sprinting: next_sprint,
+                    cancelled: false,
+                };
+                self.dispatch_plugin_event(&mut event);
+                event.is_cancelled()
+            }
+            Serverbound::PlayerAbilities { flying } => {
+                if !self.plugin_has_event(EventType::PlayerToggleFlightEvent) {
+                    return false;
+                }
+                let Some((player, current)) = self
+                    .player(id)
+                    .map(|listener| (self.player_snapshot_for(id, listener), listener.is_flying()))
+                else {
+                    return false;
+                };
+                if *flying == current {
+                    return false;
+                }
+                let mut event = PluginEvent::PlayerToggleFlight {
+                    player,
+                    is_flying: *flying,
+                    cancelled: false,
+                };
+                self.dispatch_plugin_event(&mut event);
+                if event.is_cancelled() {
+                    if let Some(peer) = self.peers.get(&id)
+                        && let Listener::Play(listener) = &peer.listener
+                    {
+                        send(&peer.commands, listener.abilities_packet());
+                    }
+                    return true;
+                }
+                false
+            }
+            Serverbound::ResourcePack {
+                id: pack_id,
+                action,
+            } => {
+                if !self.plugin_has_event(EventType::PlayerResourcePackStatusEvent) {
+                    return false;
+                }
+                let Some(player) = self
+                    .player(id)
+                    .map(|listener| self.player_snapshot_for(id, listener))
+                else {
+                    return false;
+                };
+                let mut event = PluginEvent::PlayerResourcePackStatus {
+                    player,
+                    pack_id: format_uuid_dashed(*pack_id),
+                    status: resource_pack_status_name(*action).to_owned(),
+                    cancelled: false,
+                };
+                self.dispatch_plugin_event(&mut event);
+                event.is_cancelled()
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn check_plugin_vanilla_inventory_open(
+        &mut self,
+        id: ConnectionId,
+        before_menu: Option<u8>,
+    ) {
+        if before_menu.is_some() || !self.plugin_has_event(EventType::InventoryOpenEvent) {
+            return;
+        }
+        let Some(player_snapshot) = self.player(id).and_then(|listener| {
+            listener.open_vanilla_screen_id()?;
+            Some(self.player_snapshot_for(id, listener))
+        }) else {
+            return;
+        };
+        let mut event = PluginEvent::InventoryOpen {
+            player: player_snapshot,
+            cancelled: false,
+        };
+        self.dispatch_plugin_event(&mut event);
+        if event.is_cancelled() {
+            let (close_followups, close_others) = {
+                let Some(peer) = self.peers.get_mut(&id) else {
+                    return;
+                };
+                let Listener::Play(player) = &mut peer.listener else {
+                    return;
+                };
+                player.close_vanilla_menu_for_plugin(
+                    &peer.commands,
+                    &mut self.shared,
+                    &mut self.scoreboard,
+                )
+            };
+            self.broadcast_from(id, &close_others);
+            for followup in close_followups {
+                if followup.is_server_task() {
+                    self.submit_task(id, followup);
+                } else {
+                    let _ = self.follow_up(id, followup);
+                }
+            }
+        }
+    }
+
+    fn plugin_has_event(&self, event_type: EventType) -> bool {
+        self.plugins
+            .as_ref()
+            .is_some_and(|client| client.has_event(event_type))
+    }
+
+    fn resync_player_inventory(&mut self, id: ConnectionId) {
+        if let Some(peer) = self.peers.get_mut(&id)
+            && let Listener::Play(listener) = &mut peer.listener
+        {
+            listener.send_all_inventory_data(&peer.commands, &self.shared);
+        }
+    }
+
+    fn resend_block_to_player(&mut self, id: ConnectionId, pos: Pos) {
+        if let Some(peer) = self.peers.get_mut(&id)
+            && let Listener::Play(listener) = &mut peer.listener
+        {
+            listener.resend_block_at(&peer.commands, &self.shared, pos);
+        }
+    }
+}
+
+fn vanilla_self_slot_item(listener: &PlayListener, raw: i16) -> Option<ItemStack> {
+    match raw {
+        5 => listener.equip_slot(PlayerEquipSlot::Helmet),
+        6 => listener.equip_slot(PlayerEquipSlot::Chestplate),
+        7 => listener.equip_slot(PlayerEquipSlot::Leggings),
+        8 => listener.equip_slot(PlayerEquipSlot::Boots),
+        9..=35 => listener.inventory_slot(raw as usize),
+        36..=44 => listener.inventory_slot((raw - 36) as usize),
+        45 => listener.equip_slot(PlayerEquipSlot::OffHand),
+        _ => None,
+    }
+}
+
+fn format_uuid_dashed(id: u128) -> String {
+    format!(
+        "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+        (id >> 96) as u32,
+        ((id >> 80) & 0xffff) as u16,
+        ((id >> 64) & 0xffff) as u16,
+        ((id >> 48) & 0xffff) as u16,
+        id & 0xffff_ffff_ffff
+    )
+}
+
+fn resource_pack_status_name(action: i32) -> &'static str {
+    match action {
+        0 => "successfully_loaded",
+        1 => "declined",
+        2 => "failed_download",
+        3 => "accepted",
+        4 => "downloaded",
+        5 => "invalid_url",
+        6 => "failed_reload",
+        7 => "discarded",
+        _ => "unknown",
+    }
 }
 
 #[cfg(test)]

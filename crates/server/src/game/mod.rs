@@ -143,6 +143,8 @@ mod shared;
 #[deny(clippy::all)]
 mod plugin_bridge;
 #[deny(clippy::all)]
+mod plugin_gui;
+#[deny(clippy::all)]
 mod plugin_query;
 mod sleepers;
 mod sounds;
