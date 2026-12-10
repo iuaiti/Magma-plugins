@@ -1,13 +1,20 @@
 use std::collections::HashMap;
 use std::fs;
+use std::future::Future;
 use std::path::Path;
+use std::pin::Pin;
 
 use calcite_nbt::Tag;
 use wasmtime::component::ResourceTable;
+use wasmtime_wasi::sockets::SocketAddrUse;
 use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
+use wasmtime_wasi_http::{
+    RequestOptions, WasiBody, WasiHttpCtx, WasiHttpCtxView, WasiHttpHooks, WasiHttpView,
+};
 
 use crate::game::commands::arguments::Parser;
 use crate::messages::ConnectionId;
+use crate::plugin::IpcRouter;
 use crate::plugin::bindings::generated::pumpkin::plugin::{
     command::ArgumentType,
     event::{EventPriority, EventType},
@@ -207,15 +214,110 @@ pub enum HostAction {
 
 pub const GUEST_DATA_FOLDER: &str = "data";
 
+#[derive(Default)]
+pub struct PluginHttpHooks {
+    pub allow_outbound: bool,
+}
+
+impl WasiHttpHooks for PluginHttpHooks {
+    fn send_request(
+        &mut self,
+        request: http::Request<WasiBody>,
+        options: Option<RequestOptions>,
+        fut: Box<dyn Future<Output = Result<(), wasmtime_wasi_http::Error>> + Send>,
+    ) -> Box<
+        dyn Future<
+                Output = Result<
+                    (
+                        http::Response<WasiBody>,
+                        Box<dyn Future<Output = Result<(), wasmtime_wasi_http::Error>> + Send>,
+                    ),
+                    wasmtime_wasi_http::Error,
+                >,
+            > + Send,
+    > {
+        if !self.allow_outbound {
+            return Box::new(async { Err(wasmtime_wasi_http::Error::HttpRequestDenied) });
+        }
+        wasmtime_wasi_http::default_hooks().send_request(request, options, fut)
+    }
+}
+
+fn build_wasi_ctx(
+    host_data_dir: Option<&Path>,
+    permissions: &[String],
+) -> wasmtime::Result<WasiCtx> {
+    let mut wasi = WasiCtxBuilder::new();
+    wasi.inherit_stdout();
+    wasi.inherit_stderr();
+    if let Some(dir) = host_data_dir {
+        fs::create_dir_all(dir)?;
+        wasi.preopened_dir(dir, GUEST_DATA_FOLDER, FsPerms::ReadWrite)?;
+    }
+
+    let has = |p: &str| permissions.iter().any(|perm| perm == p);
+    let outbound = has("network.outbound");
+    let loopback_only = has("network.loopback") && !outbound;
+    let allow_dns = has("network.dns") || outbound;
+    wasi.allow_ip_name_lookup(allow_dns);
+
+    let tcp_all = outbound || has("network.tcp");
+    let tcp_connect = tcp_all || has("network.tcp.connect");
+    let tcp_bind = tcp_all || has("network.tcp.bind");
+    let allow_tcp = tcp_connect || tcp_bind;
+
+    let udp_all = outbound || has("network.udp");
+    let udp_recv = udp_all || has("network.udp.connect");
+    let udp_send = udp_recv || has("network.udp.outgoingdatagram");
+    let udp_bind = udp_all || has("network.udp.bind");
+    let allow_udp = udp_send || udp_recv || udp_bind;
+
+    wasi.allow_tcp(allow_tcp);
+    wasi.allow_udp(allow_udp);
+
+    if allow_tcp || allow_udp {
+        wasi.socket_addr_check(
+            move |addr, reason| -> Pin<Box<dyn Future<Output = bool> + Send + Sync>> {
+                let loopback_ok = !loopback_only || addr.ip().is_loopback();
+                let op_ok = match reason {
+                    SocketAddrUse::TcpConnect => tcp_connect,
+                    SocketAddrUse::TcpBind
+                    | SocketAddrUse::TcpListen
+                    | SocketAddrUse::TcpAccept => tcp_bind,
+                    SocketAddrUse::UdpBind => udp_bind,
+                    SocketAddrUse::UdpSend => udp_send,
+                    SocketAddrUse::UdpReceive => udp_recv,
+                };
+                Box::pin(async move { loopback_ok && op_ok })
+            },
+        );
+    }
+
+    if has("sys.env") {
+        wasi.inherit_env();
+    } else {
+        for (k, v) in std::env::vars() {
+            if has(&format!("sys.env.{k}")) {
+                wasi.env(k, v);
+            }
+        }
+    }
+
+    Ok(wasi.build())
+}
+
 pub struct PluginState {
     pub plugin_name: String,
     pub wasi_ctx: WasiCtx,
+    pub wasi_http_ctx: WasiHttpCtx,
+    pub wasi_http_hooks: PluginHttpHooks,
     pub resource_table: ResourceTable,
     pub snapshot: ServerSnapshot,
     pub actions: Vec<HostAction>,
     pub captured_logs: Option<Vec<(String, String)>>,
     pub next_task_id: u32,
     pub permissions: HashMap<String, Permission>,
+    pub ipc_router: IpcRouter,
     pub contexts: Slab<()>,
     pub servers: Slab<()>,
     pub op_managers: Slab<()>,
@@ -233,23 +335,20 @@ impl PluginState {
         host_data_dir: Option<&Path>,
         snapshot: ServerSnapshot,
         capture_logs: bool,
+        ipc_router: IpcRouter,
     ) -> wasmtime::Result<Self> {
-        let mut wasi = WasiCtxBuilder::new();
-        wasi.inherit_stdout();
-        wasi.inherit_stderr();
-        if let Some(dir) = host_data_dir {
-            fs::create_dir_all(dir)?;
-            wasi.preopened_dir(dir, GUEST_DATA_FOLDER, FsPerms::ReadWrite)?;
-        }
         Ok(Self {
             plugin_name,
-            wasi_ctx: wasi.build(),
+            wasi_ctx: build_wasi_ctx(host_data_dir, &[])?,
+            wasi_http_ctx: WasiHttpCtx::new(),
+            wasi_http_hooks: PluginHttpHooks::default(),
             resource_table: ResourceTable::new(),
             snapshot,
             actions: Vec::new(),
             captured_logs: capture_logs.then(Vec::new),
             next_task_id: 1,
             permissions: HashMap::new(),
+            ipc_router,
             contexts: Slab::default(),
             servers: Slab::default(),
             op_managers: Slab::default(),
@@ -260,6 +359,17 @@ impl PluginState {
             consumed_args: Slab::default(),
             players: Slab::default(),
         })
+    }
+
+    pub fn apply_wasi_permissions(
+        &mut self,
+        host_data_dir: Option<&Path>,
+        permissions: &[String],
+    ) -> wasmtime::Result<()> {
+        self.wasi_ctx = build_wasi_ctx(host_data_dir, permissions)?;
+        let has = |p: &str| permissions.iter().any(|perm| perm == p);
+        self.wasi_http_hooks.allow_outbound = has("http.outbound") || has("network.outbound");
+        Ok(())
     }
 
     pub fn alloc_task_id(&mut self) -> u32 {
@@ -280,6 +390,16 @@ impl WasiView for PluginState {
         WasiCtxView {
             ctx: &mut self.wasi_ctx,
             table: &mut self.resource_table,
+        }
+    }
+}
+
+impl WasiHttpView for PluginState {
+    fn http(&mut self) -> WasiHttpCtxView<'_> {
+        WasiHttpCtxView {
+            ctx: &mut self.wasi_http_ctx,
+            table: &mut self.resource_table,
+            hooks: &mut self.wasi_http_hooks,
         }
     }
 }
