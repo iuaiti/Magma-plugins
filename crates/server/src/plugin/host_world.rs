@@ -938,10 +938,7 @@ impl HostWorld for PluginState {
         )
     }
 
-    fn get_scoreboard(
-        &mut self,
-        self_: Resource<World>,
-    ) -> wasmtime::Result<Resource<Scoreboard>> {
+    fn get_scoreboard(&mut self, self_: Resource<World>) -> wasmtime::Result<Resource<Scoreboard>> {
         let level = self.world_ref(&self_)?.level_index;
         Ok(self.push_scoreboard(ScoreboardTarget::World(level)))
     }

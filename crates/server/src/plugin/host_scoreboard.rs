@@ -439,7 +439,10 @@ impl HostScoreboard for PluginState {
 
     fn get_teams(&mut self, self_: Resource<Scoreboard>) -> wasmtime::Result<Vec<String>> {
         let target = self.get_scoreboard(&self_)?;
-        match self.require_live("scoreboard.get-teams", HostQuery::ScoreboardGetTeams(target))? {
+        match self.require_live(
+            "scoreboard.get-teams",
+            HostQuery::ScoreboardGetTeams(target),
+        )? {
             HostReply::Strings(teams) => Ok(teams),
             other => Err(unexpected_reply("scoreboard.get-teams", other)),
         }

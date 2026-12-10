@@ -32,7 +32,7 @@ use crate::plugin::bridge::{
     BanIpRequest, BanPlayerRequest, BannedIpRecord, BannedPlayerRecord, BorderSnapshot,
     BossBarSnapshot, ExpOp, GameRuleQueryValue, HostQuery, HostReply, LivePlayerState,
     ParticleRequest, ScoreboardNumberFormatWire, ScoreboardTeamSettingsWire, ServerLinkWire,
-    ServerSummary, SoundRequest, SpawnLocationSnapshot, StatusEffectWire, TitleKind,
+    ServerSummary, SoundRequest, SpawnLocationSnapshot, TitleKind,
     WhitelistEntryRecord, WorldSnapshot,
 };
 use crate::plugin::host_media::encode_particle_wire;
@@ -1512,8 +1512,7 @@ impl Game {
                 number_format,
             } => {
                 let proto_fmt = number_format.as_ref().map(protocol_format_from_wire);
-                let packet =
-                    play::set_score(&entity, &objective, value, None, proto_fmt.as_ref());
+                let packet = play::set_score(&entity, &objective, value, None, proto_fmt.as_ref());
                 let Some(board) = self.ensure_player_scoreboard(conn_id) else {
                     return HostReply::Unavailable;
                 };
@@ -1532,7 +1531,9 @@ impl Game {
                 let holder = Holder::named(&entity);
                 let mut out = Vec::new();
                 let mut access = self.scoreboard.access(&holder, &objective, true);
-                let new_val = access.add(&mut self.scoreboard, delta, &mut out).unwrap_or(0);
+                let new_val = access
+                    .add(&mut self.scoreboard, delta, &mut out)
+                    .unwrap_or(0);
                 self.send_world_scoreboard_packets(out);
                 HostReply::I32(new_val)
             }
@@ -1902,22 +1903,19 @@ impl Game {
                 );
                 HostReply::Unit
             }
-            HostQuery::BossBarGet(id) => HostReply::BossBar(
-                self.plugin_state
-                    .plugin_boss_bars
-                    .get(&id)
-                    .map(|bar| {
-                        Box::new(BossBarSnapshot {
-                            title: bar.title.clone(),
-                            health: bar.health,
-                            color: bar.color,
-                            division: bar.division,
-                            darken_sky: bar.darken_sky,
-                            dragon_bar: bar.dragon_bar,
-                            create_fog: bar.create_fog,
-                        })
-                    }),
-            ),
+            HostQuery::BossBarGet(id) => {
+                HostReply::BossBar(self.plugin_state.plugin_boss_bars.get(&id).map(|bar| {
+                    Box::new(BossBarSnapshot {
+                        title: bar.title.clone(),
+                        health: bar.health,
+                        color: bar.color,
+                        division: bar.division,
+                        darken_sky: bar.darken_sky,
+                        dragon_bar: bar.dragon_bar,
+                        create_fog: bar.create_fog,
+                    })
+                }))
+            }
             HostQuery::BossBarSetTitle { id, title } => {
                 let Some(bar) = self.plugin_state.plugin_boss_bars.get_mut(&id) else {
                     return HostReply::Unit;

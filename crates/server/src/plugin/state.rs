@@ -510,14 +510,6 @@ impl PluginState {
             .ok_or_else(|| wasmtime::format_err!("stale player handle"))
     }
 
-    pub fn take_player(
-        &mut self,
-        player: Resource<Player>,
-    ) -> wasmtime::Result<PlayerSnapshot> {
-        self.players
-            .remove(player.rep())
-            .ok_or_else(|| wasmtime::format_err!("stale player handle"))
-    }
 
     pub fn push_java_player(&mut self, player: PlayerSnapshot) -> Resource<JavaPlayer> {
         Resource::new_own(self.java_players.insert(player))
@@ -557,10 +549,7 @@ impl PluginState {
             .ok_or_else(|| wasmtime::format_err!("stale boss-bar handle"))
     }
 
-    pub fn remove_bedrock_scoreboard(
-        &mut self,
-        board: Resource<BedrockScoreboard>,
-    ) -> Option<()> {
+    pub fn remove_bedrock_scoreboard(&mut self, board: Resource<BedrockScoreboard>) -> Option<()> {
         self.bedrock_scoreboards.remove(board.rep())
     }
 }

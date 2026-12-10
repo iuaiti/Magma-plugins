@@ -1269,14 +1269,19 @@ fn phase4_1_scoreboard_and_boss_bar_host_roundtrip() {
 
     let bridge = HostBridge::from_fn(move |query| match &query {
         HostQuery::ScoreboardAddObjective { name, .. } => {
-            recorded_hook.lock().unwrap().push(format!("add_obj:{name}"));
-            HostReply::Unit
-        }
-        HostQuery::ScoreboardSetDisplaySlot { slot, objective, .. } => {
             recorded_hook
                 .lock()
                 .unwrap()
-                .push(format!("slot:{slot}:{}", objective.as_deref().unwrap_or("")));
+                .push(format!("add_obj:{name}"));
+            HostReply::Unit
+        }
+        HostQuery::ScoreboardSetDisplaySlot {
+            slot, objective, ..
+        } => {
+            recorded_hook.lock().unwrap().push(format!(
+                "slot:{slot}:{}",
+                objective.as_deref().unwrap_or("")
+            ));
             HostReply::Unit
         }
         HostQuery::ScoreboardAddScore { delta, .. } => HostReply::I32(10 + delta),
@@ -1373,13 +1378,10 @@ fn phase4_1_scoreboard_and_boss_bar_host_roundtrip() {
         },
     )
     .expect("create_team");
-    let got_team = HostScoreboard::get_team(
-        &mut state,
-        Resource::new_borrow(sb.rep()),
-        "red".to_owned(),
-    )
-    .expect("get_team")
-    .expect("some team");
+    let got_team =
+        HostScoreboard::get_team(&mut state, Resource::new_borrow(sb.rep()), "red".to_owned())
+            .expect("get_team")
+            .expect("some team");
     assert_eq!(got_team.color, NamedColor::Red);
 
     let bedrock = Resource::new_own(state.bedrock_scoreboards.insert(()));
@@ -1402,8 +1404,7 @@ fn phase4_1_scoreboard_and_boss_bar_host_roundtrip() {
         BossBarDivision::Notches6,
     )
     .expect("create boss bar");
-    HostBossBar::set_health(&mut state, Resource::new_borrow(bar.rep()), 0.5)
-        .expect("set_health");
+    HostBossBar::set_health(&mut state, Resource::new_borrow(bar.rep()), 0.5).expect("set_health");
     assert_eq!(
         HostBossBar::get_health(&mut state, Resource::new_borrow(bar.rep())).expect("get_health"),
         0.5
@@ -1434,8 +1435,8 @@ fn phase4_1_scoreboard_and_boss_bar_host_roundtrip() {
     let player_res = Resource::new_own(state.players.insert(players[0].clone()));
     HostBossBar::add_player(&mut state, Resource::new_borrow(bar.rep()), player_res)
         .expect("add_player");
-    let bar_players = HostBossBar::get_players(&mut state, Resource::new_borrow(bar.rep()))
-        .expect("get_players");
+    let bar_players =
+        HostBossBar::get_players(&mut state, Resource::new_borrow(bar.rep())).expect("get_players");
     assert_eq!(bar_players.len(), 1);
     HostBossBar::remove_all(&mut state, Resource::new_borrow(bar.rep())).expect("remove_all");
 

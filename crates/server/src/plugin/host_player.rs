@@ -1882,10 +1882,7 @@ impl HostPlayer for PluginState {
         )
     }
 
-    fn get_compass_target(
-        &mut self,
-        self_: Resource<Player>,
-    ) -> wasmtime::Result<(f64, f64, f64)> {
+    fn get_compass_target(&mut self, self_: Resource<Player>) -> wasmtime::Result<(f64, f64, f64)> {
         let conn_id = self.get_player(&self_)?.conn_id;
         match self.require_live(
             "player.get-compass-target",

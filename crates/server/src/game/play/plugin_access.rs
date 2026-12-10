@@ -269,8 +269,7 @@ impl PlayListener {
     }
 
     pub(in crate::game) fn respawn_location_snapshot(&self) -> Option<[f64; 3]> {
-        self.respawn_config()
-            .map(|cfg| cfg.position.map(f64::from))
+        self.respawn_config().map(|cfg| cfg.position.map(f64::from))
     }
 
     pub(in crate::game) fn set_velocity_live(&mut self, commands: &Outbox, velocity: [f64; 3]) {

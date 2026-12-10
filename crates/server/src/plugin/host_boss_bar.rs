@@ -76,9 +76,9 @@ impl PluginState {
         let id = self.get_boss_bar_id(bar)?;
         match self.require_live(method, HostQuery::BossBarGet(id))? {
             HostReply::BossBar(Some(snapshot)) => Ok(*snapshot),
-            HostReply::BossBar(None) => {
-                Err(wasmtime::format_err!("boss bar no longer exists for {method}"))
-            }
+            HostReply::BossBar(None) => Err(wasmtime::format_err!(
+                "boss bar no longer exists for {method}"
+            )),
             other => Err(unexpected_reply(method, other)),
         }
     }
