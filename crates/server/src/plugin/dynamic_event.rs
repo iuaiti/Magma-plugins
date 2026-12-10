@@ -6,8 +6,8 @@ use wasmtime::component::{Func, Resource, ResourceAny, Type, TypedFunc, Val};
 use crate::plugin::bindings::generated::pumpkin::plugin::{
     common::{BlockPos, ClickType, GameMode},
     event::{
-        BlockBreakEventData, BlockPlaceEventData, Event, EventPriority, EventType,
-        InteractAction, InventoryClickEventData, InventoryCloseEventData, InventoryOpenEventData,
+        BlockBreakEventData, BlockPlaceEventData, Event, EventPriority, EventType, InteractAction,
+        InventoryClickEventData, InventoryCloseEventData, InventoryOpenEventData,
         PlayerChatEventData, PlayerCommandSendEventData, PlayerDropItemEventData,
         PlayerGamemodeChangeEventData, PlayerInteractEventData, PlayerItemHeldEventData,
         PlayerJoinEventData, PlayerLeaveEventData, PlayerMoveEventData,
@@ -1131,8 +1131,7 @@ fn build_dynamic_event_val(
             (
                 "window-type".to_owned(),
                 Val::Option(
-                    window_type
-                        .map(|id| Box::new(Val::Enum(screen_wit_name(id).to_owned()))),
+                    window_type.map(|id| Box::new(Val::Enum(screen_wit_name(id).to_owned()))),
                 ),
             ),
             (
@@ -1145,7 +1144,10 @@ fn build_dynamic_event_val(
                 "clicked-item".to_owned(),
                 push_item_opt_val(store, clicked_item.as_ref())?,
             ),
-            ("cursor".to_owned(), push_item_opt_val(store, cursor.as_ref())?),
+            (
+                "cursor".to_owned(),
+                push_item_opt_val(store, cursor.as_ref())?,
+            ),
             ("hotbar-button".to_owned(), Val::S32(*hotbar_button)),
             ("cancelled".to_owned(), Val::Bool(*cancelled)),
         ]),
@@ -1161,8 +1163,7 @@ fn build_dynamic_event_val(
             (
                 "window-type".to_owned(),
                 Val::Option(
-                    window_type
-                        .map(|id| Box::new(Val::Enum(screen_wit_name(id).to_owned()))),
+                    window_type.map(|id| Box::new(Val::Enum(screen_wit_name(id).to_owned()))),
                 ),
             ),
         ]),
@@ -1798,6 +1799,7 @@ mod tests {
 
         let diamond_id = registry("minecraft:item")
             .and_then(|r| r.id_of("minecraft:diamond"))
+            .and_then(|id| u32::try_from(id).ok())
             .expect("diamond item id");
         let clicked = ItemStack::new(diamond_id, 5, Patch::default());
         let cursor = ItemStack::new(diamond_id, 2, Patch::default());

@@ -219,13 +219,11 @@ pub struct StoredNbtTree {
 
 const MAX_NBT_DEPTH: usize = 512;
 
-fn decode_stored_tag(
-    tags: &[StoredNbtTag],
-    idx: u32,
-    depth: usize,
-) -> wasmtime::Result<Tag> {
+fn decode_stored_tag(tags: &[StoredNbtTag], idx: u32, depth: usize) -> wasmtime::Result<Tag> {
     if depth >= MAX_NBT_DEPTH {
-        return Err(wasmtime::format_err!("nbt-tree exceeds maximum nesting depth"));
+        return Err(wasmtime::format_err!(
+            "nbt-tree exceeds maximum nesting depth"
+        ));
     }
     let tag = tags
         .get(idx as usize)
@@ -696,10 +694,7 @@ impl PluginState {
             .ok_or_else(|| wasmtime::format_err!("stale inventory handle"))
     }
 
-    pub fn push_player_inventory(
-        &mut self,
-        conn_id: ConnectionId,
-    ) -> Resource<PlayerInventory> {
+    pub fn push_player_inventory(&mut self, conn_id: ConnectionId) -> Resource<PlayerInventory> {
         Resource::new_own(self.player_inventories.insert(conn_id))
     }
 

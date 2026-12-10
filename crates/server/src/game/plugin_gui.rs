@@ -324,8 +324,8 @@ pub(crate) fn apply_gui_click(
                     if cursor.count <= 0 {
                         break;
                     }
-                    let existing_count = slot_ref(region, top, player_inv, offhand)
-                        .map_or(0, |s| s.count);
+                    let existing_count =
+                        slot_ref(region, top, player_inv, offhand).map_or(0, |s| s.count);
                     let max = cursor.max_stack_size();
                     let add = per_slot.min(max - existing_count).min(cursor.count);
                     if add <= 0 {
@@ -621,7 +621,13 @@ fn encode_container_content_packet(
     }
     let mut carried_bytes = Vec::new();
     ItemStack::write_optional(carried.filter(|s| !s.is_empty()), &mut carried_bytes);
-    play::container_set_content(container_id, state_id, slot_count, &encoded_slots, &carried_bytes)
+    play::container_set_content(
+        container_id,
+        state_id,
+        slot_count,
+        &encoded_slots,
+        &carried_bytes,
+    )
 }
 
 fn ender_chest_title() -> Tag {
@@ -726,7 +732,10 @@ impl Game {
             quick_craft_mode: None,
             quick_craft_slots: Vec::new(),
         };
-        send(&peer.commands, play::open_screen(container_id, menu_type, &title));
+        send(
+            &peer.commands,
+            play::open_screen(container_id, menu_type, &title),
+        );
         let content_pkt = encode_container_content_packet(
             container_id,
             active.state_id,
@@ -794,7 +803,6 @@ impl Game {
         let container_id = active.container_id;
         let screen_id = active.screen_id;
         let mut leftover_drop = None;
-        let mut snapshot_for_event = None;
         if let Some(peer) = self.peers.get_mut(&conn_id)
             && let Listener::Play(player) = &mut peer.listener
         {
@@ -810,8 +818,10 @@ impl Game {
                 buf
             };
             send(&peer.commands, play::set_cursor_item(&empty_cursor));
-            snapshot_for_event = Some(self.player_snapshot_for(conn_id, player));
         }
+        let snapshot_for_event = self
+            .player(conn_id)
+            .map(|player| self.player_snapshot_for(conn_id, player));
 
         if let Some(stack) = leftover_drop {
             let delta = self

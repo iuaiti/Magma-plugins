@@ -8,7 +8,7 @@ use calcite_world::SnapshotAbilities;
 use super::chatting::Followup;
 use super::menu::{Acting, Kind, Station, encoded};
 use super::scores::Scores;
-use super::{CREATIVE, PlayListener, SPECTATOR};
+use super::{CREATIVE, PlayListener};
 use crate::game::scoreboard::Scoreboard;
 use crate::game::{Shared, send};
 use crate::outbox::Outbox;
@@ -333,11 +333,9 @@ impl PlayListener {
     }
 
     pub(in crate::game) fn sync_equipment_live(&mut self, commands: &Outbox) -> Vec<Vec<u8>> {
-        let detected = self.equipment.detect_changes(
-            self.entity_id,
-            &self.inventory,
-            &mut self.attributes,
-        );
+        let detected =
+            self.equipment
+                .detect_changes(self.entity_id, &self.inventory, &mut self.attributes);
         if let Some(attr_packet) = self.attributes.syncable(self.entity_id) {
             send(commands, attr_packet);
         }
@@ -423,7 +421,10 @@ impl PlayListener {
     }
 
     pub(in crate::game) fn send_held_slot_packet(&self, commands: &Outbox) {
-        send(commands, play::set_held_slot(self.inventory.selected_slot()));
+        send(
+            commands,
+            play::set_held_slot(self.inventory.selected_slot()),
+        );
     }
 
     pub(in crate::game) fn clear_main_inventory_live(
@@ -549,12 +550,8 @@ impl PlayListener {
         self.abilities.flying()
     }
 
-    pub(in crate::game) fn is_creative(&self) -> bool {
-        self.game_mode == CREATIVE
-    }
-
-    pub(in crate::game) fn is_spectator(&self) -> bool {
-        self.game_mode == SPECTATOR
+    pub(in crate::game) fn sync_all_inventory(&mut self, commands: &Outbox, shared: &Shared) {
+        self.send_all_inventory_data(commands, shared);
     }
 
     pub(in crate::game) fn abilities_packet(&self) -> Vec<u8> {

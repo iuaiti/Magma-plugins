@@ -1159,7 +1159,10 @@ impl Game {
                     }
                     let pos = play::unpack_block_position(req.position);
                     let Some((player, level)) = self.player(id).map(|listener| {
-                        (self.player_snapshot_for(id, listener), listener.level_index())
+                        (
+                            self.player_snapshot_for(id, listener),
+                            listener.level_index(),
+                        )
                     }) else {
                         return false;
                     };
@@ -1212,7 +1215,10 @@ impl Game {
                 }
                 let pos = req.hit.pos;
                 let Some((player, level)) = self.player(id).map(|listener| {
-                    (self.player_snapshot_for(id, listener), listener.level_index())
+                    (
+                        self.player_snapshot_for(id, listener),
+                        listener.level_index(),
+                    )
                 }) else {
                     return false;
                 };
@@ -1418,7 +1424,7 @@ impl Game {
         if let Some(peer) = self.peers.get_mut(&id)
             && let Listener::Play(listener) = &mut peer.listener
         {
-            listener.send_all_inventory_data(&peer.commands, &self.shared);
+            listener.sync_all_inventory(&peer.commands, &self.shared);
         }
     }
 

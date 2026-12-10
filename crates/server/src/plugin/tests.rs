@@ -1597,11 +1597,13 @@ fn phase4_2_item_stack_components_enchantments_and_custom_data() {
         },
     )
     .expect("add_attribute_modifier");
-    let mods = HostItemStack::get_attribute_modifiers(&mut state, Resource::new_borrow(sword.rep()))
-        .expect("get_attribute_modifiers");
-    assert!(mods.iter().any(|m| {
-        m.modifier.id == "plugin:bonus" && m.attribute == Attribute::AttackDamage
-    }));
+    let mods =
+        HostItemStack::get_attribute_modifiers(&mut state, Resource::new_borrow(sword.rep()))
+            .expect("get_attribute_modifiers");
+    assert!(
+        mods.iter()
+            .any(|m| { m.modifier.id == "plugin:bonus" && m.attribute == Attribute::AttackDamage })
+    );
     HostItemStack::remove_attribute_modifiers(
         &mut state,
         Resource::new_borrow(sword.rep()),
@@ -1629,8 +1631,12 @@ fn phase4_2_item_stack_components_enchantments_and_custom_data() {
     }
 
     let custom_name = state.push_text(PluginText::plain("Excalibur".to_owned()));
-    HostItemStack::set_custom_name(&mut state, Resource::new_borrow(sword.rep()), Some(custom_name))
-        .expect("set_custom_name");
+    HostItemStack::set_custom_name(
+        &mut state,
+        Resource::new_borrow(sword.rep()),
+        Some(custom_name),
+    )
+    .expect("set_custom_name");
     let got_name = HostItemStack::get_custom_name(&mut state, Resource::new_borrow(sword.rep()))
         .expect("get_custom_name")
         .expect("custom name present");
@@ -1748,7 +1754,9 @@ fn phase4_2_inventory_player_inventory_and_gui_host_roundtrip() {
     use crate::plugin::bindings::generated::pumpkin::plugin::item_stack::HostItemStack;
     use crate::plugin::bindings::generated::pumpkin::plugin::player::HostPlayer;
     use crate::plugin::bindings::generated::pumpkin::plugin::screens::Screen;
-    use crate::plugin::bridge::{HostBridge, HostQuery, HostReply, LivePlayerState, PlayerEquipSlot};
+    use crate::plugin::bridge::{
+        HostBridge, HostQuery, HostReply, LivePlayerState, PlayerEquipSlot,
+    };
     use crate::plugin::state::{InventoryTarget, PluginState};
 
     struct MockStore {
@@ -1789,12 +1797,12 @@ fn phase4_2_inventory_player_inventory_and_gui_host_roundtrip() {
         let mut s = store_hook.lock().unwrap();
         let target_slice =
             |s: &mut MockStore, target: InventoryTarget| -> &mut Vec<Option<ItemStack>> {
-            match target {
-                InventoryTarget::PlayerMain(_) => &mut s.main,
-                InventoryTarget::PlayerEnder(_) => &mut s.ender,
-                InventoryTarget::Gui(_) => &mut s.gui,
-            }
-        };
+                match target {
+                    InventoryTarget::PlayerMain(_) => &mut s.main,
+                    InventoryTarget::PlayerEnder(_) => &mut s.ender,
+                    InventoryTarget::Gui(_) => &mut s.gui,
+                }
+            };
         match query {
             HostQuery::InventorySize(t) => HostReply::U32(target_slice(&mut s, t).len() as u32),
             HostQuery::InventoryIsEmpty(t) => {
@@ -1836,7 +1844,9 @@ fn phase4_2_inventory_player_inventory_and_gui_host_roundtrip() {
                 HostReply::Unit
             }
             HostQuery::InventoryCountItem { target, item_id } => {
-                let want = registry("minecraft:item").and_then(|r| r.id_of(&item_id));
+                let want = registry("minecraft:item")
+                    .and_then(|r| r.id_of(&item_id))
+                    .and_then(|id| u32::try_from(id).ok());
                 let count: u32 = target_slice(&mut s, target)
                     .iter()
                     .flatten()
@@ -1846,14 +1856,16 @@ fn phase4_2_inventory_player_inventory_and_gui_host_roundtrip() {
                 HostReply::U32(count)
             }
             HostQuery::InventoryContainsItem { target, item_id } => {
-                let want = registry("minecraft:item").and_then(|r| r.id_of(&item_id));
+                let want = registry("minecraft:item")
+                    .and_then(|r| r.id_of(&item_id))
+                    .and_then(|id| u32::try_from(id).ok());
                 let has = target_slice(&mut s, target)
                     .iter()
                     .flatten()
                     .any(|st| Some(st.item) == want);
                 HostReply::Bool(has)
             }
-            HostQuery::PlayerState(_) => HostReply::PlayerState(Some(Box::new(LivePlayerState {
+            HostQuery::PlayerGetState(_) => HostReply::PlayerState(Some(Box::new(LivePlayerState {
                 snapshot: p0_hook.clone(),
                 position: (0.0, 64.0, 0.0),
                 yaw: 0.0,
@@ -1935,15 +1947,15 @@ fn phase4_2_inventory_player_inventory_and_gui_host_roundtrip() {
                 s.gui_title = title;
                 HostReply::U64(42)
             }
-            HostQuery::GuiGet(_) => HostReply::Gui(Some(Box::new(
-                crate::plugin::bridge::GuiSnapshot {
+            HostQuery::GuiGet(_) => {
+                HostReply::Gui(Some(Box::new(crate::plugin::bridge::GuiSnapshot {
                     screen_id: 2,
                     title: s.gui_title.clone(),
                     size: 27,
                     allow_grab: s.allow_grab,
                     allow_put: s.allow_put,
-                },
-            ))),
+                })))
+            }
             HostQuery::GuiSetAllowGrab { allow, .. } => {
                 s.allow_grab = allow;
                 HostReply::Unit
@@ -1991,22 +2003,18 @@ fn phase4_2_inventory_player_inventory_and_gui_host_roundtrip() {
         Some(emerald),
     )
     .expect("set_item_in_hand");
-    let held = HostPlayer::get_item_in_hand(
-        &mut state,
-        Resource::new_borrow(player.rep()),
-        Hand::Right,
-    )
-    .expect("get_item_in_hand")
-    .expect("held emerald");
+    let held =
+        HostPlayer::get_item_in_hand(&mut state, Resource::new_borrow(player.rep()), Hand::Right)
+            .expect("get_item_in_hand")
+            .expect("held emerald");
     assert_eq!(
         HostItemStack::get_count(&mut state, Resource::new_borrow(held.rep())).expect("count"),
         12
     );
     HostItemStack::drop(&mut state, held).expect("drop held");
 
-    let main_inv =
-        HostPlayerInventory::as_inventory(&mut state, Resource::new_borrow(inv.rep()))
-            .expect("as_inventory");
+    let main_inv = HostPlayerInventory::as_inventory(&mut state, Resource::new_borrow(inv.rep()))
+        .expect("as_inventory");
     assert_eq!(
         HostInventory::get_size(&mut state, Resource::new_borrow(main_inv.rep())).expect("size"),
         36
@@ -2015,8 +2023,13 @@ fn phase4_2_inventory_player_inventory_and_gui_host_roundtrip() {
         HostInventory::is_empty(&mut state, Resource::new_borrow(main_inv.rep())).expect("empty")
     );
     let diamond = HostItemStack::new(&mut state, "minecraft:diamond".to_owned(), 7).expect("dia");
-    HostPlayer::set_inventory_item(&mut state, Resource::new_borrow(player.rep()), 4, Some(diamond))
-        .expect("set_inventory_item");
+    HostPlayer::set_inventory_item(
+        &mut state,
+        Resource::new_borrow(player.rep()),
+        4,
+        Some(diamond),
+    )
+    .expect("set_inventory_item");
     assert_eq!(
         HostInventory::count_item(
             &mut state,
@@ -2039,10 +2052,9 @@ fn phase4_2_inventory_player_inventory_and_gui_host_roundtrip() {
     assert_eq!(all.len(), 36);
     HostInventory::set_all_items(&mut state, Resource::new_borrow(main_inv.rep()), all)
         .expect("set_all_items");
-    let removed =
-        HostInventory::remove_item(&mut state, Resource::new_borrow(main_inv.rep()), 4)
-            .expect("remove_item")
-            .expect("removed diamond");
+    let removed = HostInventory::remove_item(&mut state, Resource::new_borrow(main_inv.rep()), 4)
+        .expect("remove_item")
+        .expect("removed diamond");
     HostItemStack::drop(&mut state, removed).expect("drop removed");
     assert!(
         HostInventory::is_empty(&mut state, Resource::new_borrow(main_inv.rep()))
@@ -2075,10 +2087,9 @@ fn phase4_2_inventory_player_inventory_and_gui_host_roundtrip() {
     let gui_stack =
         HostItemStack::new(&mut state, "minecraft:gold_ingot".to_owned(), 5).expect("gold");
     HostGui::set_item(&mut state, Resource::new_borrow(gui.rep()), 0, gui_stack).expect("gui.set");
-    let got_gui_item =
-        HostGui::get_item(&mut state, Resource::new_borrow(gui.rep()), 0)
-            .expect("gui.get")
-            .expect("gold present");
+    let got_gui_item = HostGui::get_item(&mut state, Resource::new_borrow(gui.rep()), 0)
+        .expect("gui.get")
+        .expect("gold present");
     assert_eq!(
         HostItemStack::get_count(&mut state, Resource::new_borrow(got_gui_item.rep())).unwrap(),
         5
@@ -2124,8 +2135,7 @@ fn phase4_2_virtual_gui_anti_dupe_and_item_conservation() {
 
     use crate::game::plugin_gui::{GuiClickPolicy, GuiDragState, GuiSlots, apply_gui_click};
     use crate::plugin::host_gui::{
-        screen_from_id, screen_menu_registry_name, screen_slot_count, screen_to_id,
-        screen_wit_name,
+        screen_from_id, screen_menu_registry_name, screen_slot_count, screen_to_id, screen_wit_name,
     };
 
     let menu_reg = registry("minecraft:menu").expect("minecraft:menu registry");
@@ -2142,8 +2152,14 @@ fn phase4_2_virtual_gui_anti_dupe_and_item_conservation() {
     }
 
     let items = registry("minecraft:item").expect("minecraft:item registry");
-    let diamond = items.id_of("minecraft:diamond").expect("diamond id");
-    let emerald = items.id_of("minecraft:emerald").expect("emerald id");
+    let diamond = items
+        .id_of("minecraft:diamond")
+        .and_then(|id| u32::try_from(id).ok())
+        .expect("diamond id");
+    let emerald = items
+        .id_of("minecraft:emerald")
+        .and_then(|id| u32::try_from(id).ok())
+        .expect("emerald id");
 
     let count_all = |top: &[Option<ItemStack>],
                      player: &[Option<ItemStack>; 36],

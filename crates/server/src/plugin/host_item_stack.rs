@@ -35,10 +35,10 @@ const ATTRIBUTE_MODIFIERS_COMP: &str = "minecraft:attribute_modifiers";
 const CUSTOM_ENCHANTS_KEY: &str = "pumpkin_custom_enchantments";
 
 pub(crate) fn register_item_stack(linker: &mut Linker<PluginState>) -> wasmtime::Result<()> {
-    crate::plugin::bindings::generated::pumpkin::plugin::item_stack::add_to_linker::<
-        _,
-        HasSelf<_>,
-    >(linker, |state| state)
+    crate::plugin::bindings::generated::pumpkin::plugin::item_stack::add_to_linker::<_, HasSelf<_>>(
+        linker,
+        |state| state,
+    )
 }
 
 fn normalize_key(key: &str) -> String {
@@ -57,7 +57,8 @@ pub(crate) fn item_registry_key(item_id: u32) -> String {
 }
 
 fn enchantments_component_name(stack: &ItemStack) -> &'static str {
-    if registry(ITEMS_REGISTRY).and_then(|reg| reg.id_of(ENCHANTED_BOOK)) == Some(stack.item) {
+    let enchanted_book = registry(ITEMS_REGISTRY).and_then(|reg| reg.id_of(ENCHANTED_BOOK));
+    if enchanted_book == Some(stack.item as usize) {
         STORED_ENCHANTMENTS_COMP
     } else {
         ENCHANTMENTS_COMP
@@ -574,14 +575,11 @@ pub(crate) const ALL_DATA_COMPONENTS: [DataComponent; 122] = [
 impl Host for PluginState {}
 
 impl HostItemStack for PluginState {
-    fn new(
-        &mut self,
-        registry_key: String,
-        count: u8,
-    ) -> wasmtime::Result<Resource<WitItemStack>> {
+    fn new(&mut self, registry_key: String, count: u8) -> wasmtime::Result<Resource<WitItemStack>> {
         let normalized = normalize_key(&registry_key);
         let item_id = registry(ITEMS_REGISTRY)
             .and_then(|reg| reg.id_of(&normalized))
+            .and_then(|id| u32::try_from(id).ok())
             .ok_or_else(|| wasmtime::format_err!("unknown item registry key '{normalized}'"))?;
         let stack = ItemStack::new(item_id, i32::from(count), Patch::default());
         Ok(self.push_item_stack(stack))
@@ -639,6 +637,7 @@ impl HostItemStack for PluginState {
         let ench_name = enchantment_name(enchantment);
         let ench_id = registry(ENCHANTMENT_REGISTRY)
             .and_then(|reg| reg.id_of(ench_name))
+            .and_then(|id| u32::try_from(id).ok())
             .ok_or_else(|| wasmtime::format_err!("unknown enchantment '{ench_name}'"))?;
         let stack = self.get_item_stack_mut(&self_)?;
         let comp = enchantments_component_name(stack);
@@ -670,7 +669,9 @@ impl HostItemStack for PluginState {
         enchantment: Enchantment,
     ) -> wasmtime::Result<()> {
         let ench_name = enchantment_name(enchantment);
-        let Some(ench_id) = registry(ENCHANTMENT_REGISTRY).and_then(|reg| reg.id_of(ench_name))
+        let Some(ench_id) = registry(ENCHANTMENT_REGISTRY)
+            .and_then(|reg| reg.id_of(ench_name))
+            .and_then(|id| u32::try_from(id).ok())
         else {
             return Ok(());
         };
@@ -768,14 +769,15 @@ impl HostItemStack for PluginState {
         enchantment_id: String,
     ) -> wasmtime::Result<Option<u32>> {
         let stack = self.get_item_stack(&self_)?;
-        Ok(custom_data_compound(stack)
-            .and_then(|comp| match comp.get(CUSTOM_ENCHANTS_KEY) {
+        Ok(
+            custom_data_compound(stack).and_then(|comp| match comp.get(CUSTOM_ENCHANTS_KEY) {
                 Some(Tag::Compound(map)) => match map.get(&enchantment_id) {
                     Some(Tag::Int(level)) if *level > 0 => u32::try_from(*level).ok(),
                     _ => None,
                 },
                 _ => None,
-            }))
+            }),
+        )
     }
 
     fn has_custom_enchantment(
@@ -837,6 +839,7 @@ impl HostItemStack for PluginState {
         let attr_name = attribute_name(modifier.attribute);
         let attr_id = registry(ATTRIBUTE_REGISTRY)
             .and_then(|reg| reg.id_of(attr_name))
+            .and_then(|id| u32::try_from(id).ok())
             .ok_or_else(|| wasmtime::format_err!("unknown attribute '{attr_name}'"))?;
         let entry = Value::Record(vec![
             Value::Reference(attr_id),
@@ -862,13 +865,14 @@ impl HostItemStack for PluginState {
         attribute: Attribute,
     ) -> wasmtime::Result<()> {
         let attr_name = attribute_name(attribute);
-        let Some(attr_id) = registry(ATTRIBUTE_REGISTRY).and_then(|reg| reg.id_of(attr_name))
+        let Some(attr_id) = registry(ATTRIBUTE_REGISTRY)
+            .and_then(|reg| reg.id_of(attr_name))
+            .and_then(|id| u32::try_from(id).ok())
         else {
             return Ok(());
         };
         let stack = self.get_item_stack_mut(&self_)?;
-        let Some(Value::List(existing)) = stack.component(ATTRIBUTE_MODIFIERS_COMP).cloned()
-        else {
+        let Some(Value::List(existing)) = stack.component(ATTRIBUTE_MODIFIERS_COMP).cloned() else {
             return Ok(());
         };
         let filtered: Vec<Value> = existing

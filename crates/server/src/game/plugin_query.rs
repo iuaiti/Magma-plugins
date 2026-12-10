@@ -32,10 +32,10 @@ use crate::messages::{ConnectionId, Profile};
 use crate::players::BanDetails;
 use crate::plugin::bridge::{
     BanIpRequest, BanPlayerRequest, BannedIpRecord, BannedPlayerRecord, BorderSnapshot,
-    BossBarSnapshot, ExpOp, GameRuleQueryValue, GuiSnapshot, HostQuery, HostReply,
-    LivePlayerState, ParticleRequest, ScoreboardNumberFormatWire, ScoreboardTeamSettingsWire,
-    ServerLinkWire, ServerSummary, SoundRequest, SpawnLocationSnapshot, TitleKind,
-    WhitelistEntryRecord, WorldSnapshot,
+    BossBarSnapshot, ExpOp, GameRuleQueryValue, GuiSnapshot, HostQuery, HostReply, LivePlayerState,
+    ParticleRequest, ScoreboardNumberFormatWire, ScoreboardTeamSettingsWire, ServerLinkWire,
+    ServerSummary, SoundRequest, SpawnLocationSnapshot, TitleKind, WhitelistEntryRecord,
+    WorldSnapshot,
 };
 use crate::plugin::host_item_stack::item_registry_key;
 use crate::plugin::host_media::encode_particle_wire;
@@ -3188,12 +3188,8 @@ impl Game {
                     return None;
                 };
                 let prev = player.inventory_slot(slot);
-                let packets = player.set_inventory_slot_live(
-                    &peer.commands,
-                    &self.shared,
-                    slot,
-                    cleaned,
-                );
+                let packets =
+                    player.set_inventory_slot_live(&peer.commands, &self.shared, slot, cleaned);
                 self.broadcast_from(conn_id, &packets);
                 self.sync_active_plugin_gui(conn_id);
                 Some(prev)
@@ -3284,7 +3280,7 @@ impl Game {
                     let next = items.get(slot).and_then(Clone::clone);
                     player.set_inventory_slot_raw(slot, next);
                 }
-                player.send_all_inventory_data(&peer.commands, &self.shared);
+                player.sync_all_inventory(&peer.commands, &self.shared);
                 let packets = player.sync_equipment_live(&peer.commands);
                 self.broadcast_from(conn_id, &packets);
                 self.sync_active_plugin_gui(conn_id);

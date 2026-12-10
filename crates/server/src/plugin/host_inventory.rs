@@ -12,10 +12,10 @@ use crate::plugin::host_server::{require_live_unit, unexpected_reply};
 use crate::plugin::state::{InventoryTarget, PluginState};
 
 pub(crate) fn register_inventory(linker: &mut Linker<PluginState>) -> wasmtime::Result<()> {
-    crate::plugin::bindings::generated::pumpkin::plugin::inventory::add_to_linker::<
-        _,
-        HasSelf<_>,
-    >(linker, |state| state)
+    crate::plugin::bindings::generated::pumpkin::plugin::inventory::add_to_linker::<_, HasSelf<_>>(
+        linker,
+        |state| state,
+    )
 }
 
 fn normalize_item_id(item_id: &str) -> String {
@@ -175,7 +175,10 @@ impl HostInventory for PluginState {
         self_: Resource<Inventory>,
     ) -> wasmtime::Result<Vec<Option<Resource<WitItemStack>>>> {
         let target = self.get_inventory_target(&self_)?;
-        match self.require_live("inventory.get-all-items", HostQuery::InventoryGetAll(target))? {
+        match self.require_live(
+            "inventory.get-all-items",
+            HostQuery::InventoryGetAll(target),
+        )? {
             HostReply::Items(items) => Ok(items
                 .into_iter()
                 .map(|opt| opt.map(|stack| self.push_item_stack(stack)))
@@ -291,13 +294,16 @@ impl HostPlayerInventory for PluginState {
         let conn_id = self.get_player_inventory_conn(&self_)?;
         match self.require_live(
             "player-inventory.get-selected-slot",
-            HostQuery::PlayerState(conn_id),
+            HostQuery::PlayerGetState(conn_id),
         )? {
             HostReply::PlayerState(Some(state)) => Ok(state.selected_slot),
             HostReply::PlayerState(None) => Err(wasmtime::format_err!(
                 "player-inventory.get-selected-slot: player offline"
             )),
-            other => Err(unexpected_reply("player-inventory.get-selected-slot", other)),
+            other => Err(unexpected_reply(
+                "player-inventory.get-selected-slot",
+                other,
+            )),
         }
     }
 
