@@ -7,6 +7,7 @@ use calcite_protocol::{Reader, write_utf, write_varint};
 use wasmtime::component::Resource;
 
 use crate::game::commands::arguments::{Parser, Profiles, Value};
+use crate::game::commands::coordinates::CoordinateType;
 use crate::game::commands::{Commands, Ctx, PluginCommandBinding, PluginSuggestionBinding};
 use crate::plugin::bindings::generated::pumpkin::plugin::{
     command::{
@@ -549,7 +550,24 @@ pub fn wit_argument_to_parser(arg_type: &ArgumentType) -> Parser {
     }
 }
 
+fn coordinate_arg_type(commands: &Commands, context: &Ctx, name: &str) -> Option<CoordinateType> {
+    for parsed_node in &*context.nodes {
+        let node = commands.tree.node(parsed_node.node);
+        if node.name() != name {
+            continue;
+        }
+        let Kind::Argument { parser, .. } = &node.kind else {
+            continue;
+        };
+        if let Parser::Coordinates(kind) = parser {
+            return Some(*kind);
+        }
+    }
+    None
+}
+
 pub fn extract_consumed_args(
+    commands: &Commands,
     context: &Ctx,
     snapshot_players: &[PlayerSnapshot],
 ) -> HashMap<String, PluginCommandArgValue> {
@@ -565,10 +583,20 @@ pub fn extract_consumed_args(
             Value::Message(msg) => PluginCommandArgValue::Message(msg.text.clone()),
             Value::Identifier(id) => PluginCommandArgValue::Identifier(id.clone()),
             Value::GameMode(gm) => PluginCommandArgValue::GameMode(*gm),
-            Value::Coordinates(coords) => {
-                let [x, y, z] = coords.position(&context.source);
-                PluginCommandArgValue::Pos3d(x, y, z)
-            }
+            Value::Coordinates(coords) => match coordinate_arg_type(commands, context, name) {
+                Some(CoordinateType::BlockPos) => {
+                    let [x, y, z] = coords.block_pos(&context.source);
+                    PluginCommandArgValue::BlockPos { x, y, z }
+                }
+                Some(CoordinateType::Vec2 | CoordinateType::ColumnPos) => {
+                    let [x, _, z] = coords.position(&context.source);
+                    PluginCommandArgValue::Pos2d(x, z)
+                }
+                _ => {
+                    let [x, y, z] = coords.position(&context.source);
+                    PluginCommandArgValue::Pos3d(x, y, z)
+                }
+            },
             Value::Profiles(Profiles::Name(player_name)) => {
                 let matched = snapshot_players
                     .iter()

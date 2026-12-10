@@ -636,7 +636,7 @@ impl Game {
 
         let snapshot = self.plugin_snapshot();
         let sender = self.sender_snapshot(&context.source);
-        let args = extract_consumed_args(context, &snapshot.players);
+        let args = extract_consumed_args(&self.shared.commands, context, &snapshot.players);
         let req = CommandExecutionRequest {
             plugin_id: binding.plugin_id,
             command_id: binding.command_id,

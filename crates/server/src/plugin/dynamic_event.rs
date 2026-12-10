@@ -116,6 +116,7 @@ impl PluginEvent {
         }
     }
 
+    #[cfg(test)]
     pub fn is_cancelled(&self) -> bool {
         match self {
             Self::ServerTickStart { .. } | Self::ServerTickEnd { .. } => false,

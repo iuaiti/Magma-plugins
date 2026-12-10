@@ -221,7 +221,7 @@ fn phase2_commands_registration_execution_suggestions_and_packet() {
         .clone()
         .expect("hello <name> has plugin executor");
     let ctx = chain.executable.copy_for(source);
-    let extracted = extract_consumed_args(&ctx, &snapshot.players);
+    let extracted = extract_consumed_args(&commands, &ctx, &snapshot.players);
     assert!(matches!(
         extracted.get("name"),
         Some(PluginCommandArgValue::String(val)) if val == "Alice"
