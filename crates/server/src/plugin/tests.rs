@@ -1793,16 +1793,16 @@ fn phase4_2_inventory_player_inventory_and_gui_host_roundtrip() {
     let store_hook = Arc::clone(&store);
     let p0_hook = p0.clone();
 
+    fn target_slice(s: &mut MockStore, target: InventoryTarget) -> &mut Vec<Option<ItemStack>> {
+        match target {
+            InventoryTarget::PlayerMain(_) => &mut s.main,
+            InventoryTarget::PlayerEnder(_) => &mut s.ender,
+            InventoryTarget::Gui(_) => &mut s.gui,
+        }
+    }
+
     let bridge = HostBridge::from_fn(move |query| {
         let mut s = store_hook.lock().unwrap();
-        let target_slice =
-            |s: &mut MockStore, target: InventoryTarget| -> &mut Vec<Option<ItemStack>> {
-                match target {
-                    InventoryTarget::PlayerMain(_) => &mut s.main,
-                    InventoryTarget::PlayerEnder(_) => &mut s.ender,
-                    InventoryTarget::Gui(_) => &mut s.gui,
-                }
-            };
         match query {
             HostQuery::InventorySize(t) => HostReply::U32(target_slice(&mut s, t).len() as u32),
             HostQuery::InventoryIsEmpty(t) => {
@@ -1865,46 +1865,48 @@ fn phase4_2_inventory_player_inventory_and_gui_host_roundtrip() {
                     .any(|st| Some(st.item) == want);
                 HostReply::Bool(has)
             }
-            HostQuery::PlayerGetState(_) => HostReply::PlayerState(Some(Box::new(LivePlayerState {
-                snapshot: p0_hook.clone(),
-                position: (0.0, 64.0, 0.0),
-                yaw: 0.0,
-                pitch: 0.0,
-                level_index: 0,
-                world_name: "overworld".to_owned(),
-                game_mode: 0,
-                locale: "en_us".to_owned(),
-                ping: 10,
-                ip: "127.0.0.1".to_owned(),
-                tab_list_name: None,
-                team: None,
-                selected_slot: s.selected_slot,
-                health: 20.0,
-                max_health: 20.0,
-                food_level: 20,
-                saturation: 5.0,
-                exhaustion: 0.0,
-                absorption: 0.0,
-                freeze_ticks: 0,
-                exp_level: 0,
-                exp_progress: 0.0,
-                exp_points: 0,
-                invulnerable: false,
-                flying: false,
-                allow_flying: false,
-                creative: false,
-                allow_modify_world: true,
-                fly_speed: 0.05,
-                walk_speed: 0.1,
-                brand: "vanilla".to_owned(),
-                view_distance: 8,
-                chat_mode: 0,
-                chat_colors: true,
-                skin_parts: 0,
-                main_hand: 1,
-                text_filtering: false,
-                server_listing: true,
-            }))),
+            HostQuery::PlayerGetState(_) => {
+                HostReply::PlayerState(Some(Box::new(LivePlayerState {
+                    snapshot: p0_hook.clone(),
+                    position: (0.0, 64.0, 0.0),
+                    yaw: 0.0,
+                    pitch: 0.0,
+                    level_index: 0,
+                    world_name: "overworld".to_owned(),
+                    game_mode: 0,
+                    locale: "en_us".to_owned(),
+                    ping: 10,
+                    ip: "127.0.0.1".to_owned(),
+                    tab_list_name: None,
+                    team: None,
+                    selected_slot: s.selected_slot,
+                    health: 20.0,
+                    max_health: 20.0,
+                    food_level: 20,
+                    saturation: 5.0,
+                    exhaustion: 0.0,
+                    absorption: 0.0,
+                    freeze_ticks: 0,
+                    exp_level: 0,
+                    exp_progress: 0.0,
+                    exp_points: 0,
+                    invulnerable: false,
+                    flying: false,
+                    allow_flying: false,
+                    creative: false,
+                    allow_modify_world: true,
+                    fly_speed: 0.05,
+                    walk_speed: 0.1,
+                    brand: "vanilla".to_owned(),
+                    view_distance: 8,
+                    chat_mode: 0,
+                    chat_colors: true,
+                    skin_parts: 0,
+                    main_hand: 1,
+                    text_filtering: false,
+                    server_listing: true,
+                })))
+            }
             HostQuery::PlayerGetEquip { slot, .. } => {
                 let found = match slot {
                     PlayerEquipSlot::MainHand => s.main_hand.clone(),

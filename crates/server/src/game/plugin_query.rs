@@ -3305,9 +3305,8 @@ impl Game {
                 let Some(gui) = self.plugin_state.plugin_guis.get_mut(&gui_id) else {
                     return false;
                 };
-                let len = gui.slots.len();
-                for slot in 0..len {
-                    gui.slots[slot] = items
+                for (slot, dst) in gui.slots.iter_mut().enumerate() {
+                    *dst = items
                         .get(slot)
                         .and_then(Clone::clone)
                         .filter(|s| !s.is_empty());

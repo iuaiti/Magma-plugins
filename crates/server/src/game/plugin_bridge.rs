@@ -1408,7 +1408,7 @@ impl Game {
                 if followup.is_server_task() {
                     self.submit_task(id, followup);
                 } else {
-                    let _ = self.follow_up(id, followup);
+                    self.follow_up(id, followup);
                 }
             }
         }

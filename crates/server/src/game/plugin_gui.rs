@@ -706,7 +706,7 @@ impl Game {
             if followup.is_server_task() {
                 self.submit_task(conn_id, followup);
             } else {
-                let _ = self.follow_up(conn_id, followup);
+                self.follow_up(conn_id, followup);
             }
         }
 
