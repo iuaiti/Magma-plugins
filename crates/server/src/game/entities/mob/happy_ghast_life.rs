@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_ai::{LookStyle, MoveStyle, PlayerGlimpse};
 use calcite_data::entity_data_ids::{HAPPY_GHAST_IS_LEASH_HOLDER, HAPPY_GHAST_STAYS_STILL};
 use calcite_data::env_ids::{CLOUD_COLOR, CLOUD_HEIGHT};
@@ -41,7 +42,8 @@ const SOUND_PITCH: f32 = 1.0;
 
 fn position_sync(entity: &Entity) -> Effect {
     let [y_rot, x_rot] = entity.body.rotation;
-    Effect::ToTrackers(play::entity_position_sync(entity.id, &Path::Linear(entity.body.position), [y_rot, x_rot], entity.body.on_ground))
+    let rotation = [y_rot, x_rot, entity.y_head_rot()];
+    Effect::ToTrackers(play::entity_position_sync(entity.id, &Path::Linear(entity.body.position), rotation, entity.body.on_ground))
 }
 
 pub fn still_timeout(entity: &Entity) -> Option<i32> {
@@ -170,7 +172,7 @@ fn goggles(entity: &Entity, sound: &str) -> Option<Effect> {
 }
 
 fn goggles_step(entity: &Entity, sound: &str) -> Option<Footstep> {
-    let step = Footstep { sound: sound_id(sound), volume: SOUND_VOLUME, pitch: SOUND_PITCH, position: entity.body.position };
+    let step = Footstep { sound: sound_id(sound).into(), volume: SOUND_VOLUME, pitch: SOUND_PITCH, position: entity.body.position };
     (!entity.data.boolean(SILENT)).then_some(step)
 }
 
@@ -224,7 +226,7 @@ pub fn tick_ridden(entity: &mut Entity, [controller_y_rot, controller_x_rot]: [f
         body.rotation[0] = y_rot % FULL_TURN;
     }
     if x_rot.is_finite() {
-        body.rotation[1] = (x_rot % FULL_TURN % FULL_TURN).clamp(-MAX_PITCH, MAX_PITCH);
+        body.rotation[1] = (x_rot % FULL_TURN % FULL_TURN).java_clamp(-MAX_PITCH, MAX_PITCH);
     }
     body.head = y_rot;
     let living = &mut mob_mut(&mut entity.behavior).living;
@@ -238,7 +240,7 @@ pub fn travel(entity: &mut Entity, place: &Place, physique: &Physique, input: [f
         return false;
     }
     let speed = flight_speed(mob_mut(&mut entity.behavior).living.attributes.value(FLYING_SPEED));
-    travel_flying_at(entity, place, physique, input, [speed; 3]);
+    travel_flying_at(entity, place, physique, input, [speed; 2]);
     true
 }
 

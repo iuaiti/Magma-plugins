@@ -1,6 +1,6 @@
 use jiff::Timestamp;
 use calcite_codec::DataResult;
-use calcite_codec::json::{Members, boolean, field, get, int, int_range, lenient_field, list, map, object_text, optional_field, string};
+use calcite_codec::json::{Members, boolean, field, get, int, lenient_field, list, map, object_text, optional_field, string};
 use calcite_data::{GameRuleKind, game_rules, identifier};
 use calcite_world::RuleValue;
 use calcite_codec::Fields;
@@ -172,7 +172,7 @@ pub fn system_message(input: &JsonElement) -> DataResult<'_, SystemMessage> {
 pub fn choice<'a>(input: &'a JsonElement, names: &'a [&'a str]) -> DataResult<'a, usize> {
     string(input).flat_map(move |name| match names.iter().position(|known| *known == name) {
         Some(index) => DataResult::Success(index),
-        None => DataResult::error(move || format!("Unknown element name:{name}")),
+        None => DataResult::error(move || format!("Unknown element name: {name}")),
     })
 }
 
@@ -196,6 +196,6 @@ fn rule_key(input: &JsonElement) -> DataResult<'_, usize> {
 fn rule_value(id: usize, input: &JsonElement) -> DataResult<'_, RuleValue> {
     match game_rules()[id].kind {
         GameRuleKind::Bool { .. } => boolean(input).map(RuleValue::Bool),
-        GameRuleKind::Int { min, max, .. } => int_range(input, min, max).map(RuleValue::Int),
+        GameRuleKind::Int(rule) => int(input).flat_map(move |value| DataResult::from_result(rule.check(value))).map(RuleValue::Int),
     }
 }

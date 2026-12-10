@@ -45,7 +45,7 @@ fn try_to_tame(entity: &mut Entity, player: &Interactor) -> Vec<Effect> {
     if !entity.data.boolean(SILENT) {
         let pitch = parrot::pitch(&mut entity.random);
         let sound = parrot::voice(super::super::voice::Voice::Eat).expect("parrots have an eating sound");
-        effects.push(Effect::Sound(Footstep { sound, volume: EAT_VOLUME, pitch, position: entity.body.position }, NEUTRAL));
+        effects.push(Effect::Sound(Footstep { sound: sound.into(), volume: EAT_VOLUME, pitch, position: entity.body.position }, NEUTRAL));
     }
     let tamed = entity.random.next_int_bounded(TAMING_ODDS) == 0;
     if tamed {

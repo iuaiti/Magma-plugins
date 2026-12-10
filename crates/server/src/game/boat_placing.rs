@@ -1,4 +1,4 @@
-use calcite_data::{ItemUseRule, entity_type_id, item_interaction};
+use calcite_data::{ItemUseRule, item_interaction};
 use calcite_items::ItemStack;
 use calcite_java::mth::wrap_degrees;
 use calcite_protocol::play::UseItemRequest;
@@ -6,12 +6,12 @@ use calcite_protocol::play::UseItemRequest;
 use super::Game;
 use super::entities::hanging::horizontal_index;
 use super::entities::pushing::pushable;
-use super::entities::{Entity, collidable, create_entity, pickable};
+use super::entities::{Behavior, Entity, collidable, create_entity, pickable};
+use super::spawn_eggs::egg_type;
 use super::play::EntityRoom;
 use super::play::body::view_vector;
-use super::play::breaking::item_name;
 use crate::messages::ConnectionId;
-use crate::world::dispensing::Source;
+use crate::world::dispensing::{Outcome, Source};
 
 const PICK_RANGE: f64 = 5.0;
 const PLACE_RANGE: f64 = 8.0;
@@ -54,12 +54,9 @@ impl Game {
 }
 
 impl Game {
-    pub(in crate::game) fn dispense_boat(&mut self, level: usize, source: Source, stack: &ItemStack) -> bool {
-        if item_interaction(stack.item).use_rule != ItemUseRule::Boat {
-            return false;
-        }
-        let Some(kind) = entity_type_id(item_name(stack.item)) else {
-            return false;
+    pub(in crate::game) fn dispense_boat(&mut self, level: usize, source: Source, stack: &mut ItemStack) -> Outcome {
+        let Some(kind) = egg_type(stack) else {
+            return Outcome::Failure;
         };
         let world = &self.shared.world.levels[level];
         let front = source.target();
@@ -69,11 +66,10 @@ impl Game {
         } else if world.block(front).is_air() && world.fluid(below).kind().is_water() {
             0.0
         } else {
-            self.shared.world.levels[level].dispense_boat_fallback(source, stack.clone());
-            return true;
+            return Outcome::Failure;
         };
-        let Some(mut boat) = create_entity(kind, self.shared.next_entity_id()) else {
-            return false;
+        let Some(mut boat) = create_entity(kind, self.shared.next_entity_id()).filter(|boat| matches!(boat.behavior, Behavior::Boat(_))) else {
+            return Outcome::Failure;
         };
         let step = source.facing.offset().map(f64::from);
         let outside = DISPENSER_LIP + f64::from(boat.definition().width) / 2.0;
@@ -82,9 +78,7 @@ impl Game {
         boat.apply_stack_config(stack);
         boat.body.rotation[0] = (horizontal_index(source.facing) & 3) as f32 * QUARTER_TURN;
         self.add_with_uuid(level, boat);
-        let mut kept = stack.clone();
-        kept.count -= 1;
-        self.shared.world.levels[level].finish_dispense(source, kept, true);
-        true
+        stack.count -= 1;
+        Outcome::Success
     }
 }

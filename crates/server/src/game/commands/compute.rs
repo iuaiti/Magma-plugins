@@ -71,8 +71,8 @@ fn checked<T>(argument: &LootArgument, result: Result<Result<T, String>, Escaped
 
 fn invalid(argument: &LootArgument, message: &str) -> CommandError {
     match named(argument) {
-        Some(id) => failure("command.compute.result.named.invalid", vec![id, Tag::String(message.to_owned())]),
-        None => failure("command.compute.result.unnamed.invalid", vec![Tag::String(message.to_owned())]),
+        Some(id) => failure("commands.compute.result.named.invalid", vec![id, Tag::String(message.to_owned())]),
+        None => failure("commands.compute.result.unnamed.invalid", vec![Tag::String(message.to_owned())]),
     }
 }
 
@@ -84,9 +84,9 @@ fn report(game: &Game, context: &Ctx, argument: &LootArgument, result: i32, orig
     let key = match named(argument) {
         Some(id) => {
             arguments.insert(0, id);
-            format!("command.compute.result.named.{kind}")
+            format!("commands.compute.result.named.{kind}")
         }
-        None => format!("command.compute.result.unnamed.{kind}"),
+        None => format!("commands.compute.result.unnamed.{kind}"),
     };
     game.send_success(&context.source, || Text::translatable(&key, arguments).into_tag(), false);
 }

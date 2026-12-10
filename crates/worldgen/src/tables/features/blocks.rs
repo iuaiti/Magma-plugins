@@ -1,9 +1,10 @@
-use calcite_data::{Block, Direction};
+use calcite_data::{Block, Direction, FluidStateTest, ValueMatch};
 use calcite_registries::codecs::block_states::state;
 use calcite_registries::value::Value;
 
 use crate::feature::defs::{BlockId, BlockSet, PredicateDef, RuleTestDef, StateId, TagId};
 use crate::feature::traits::FluidKind;
+use crate::tables::features::placements::heightmap;
 use crate::tables::leak;
 use crate::tables::materials::{anchor, biome_set};
 use crate::tags::IdSet;
@@ -57,9 +58,7 @@ pub fn offset(value: &Value) -> [i32; 3] {
 fn fluid(name: &str) -> FluidKind {
     match name {
         "minecraft:water" => FluidKind::Water,
-        "minecraft:flowing_water" => FluidKind::FlowingWater,
         "minecraft:lava" => FluidKind::Lava,
-        "minecraft:flowing_lava" => FluidKind::FlowingLava,
         _ => FluidKind::Empty,
     }
 }
@@ -81,7 +80,7 @@ pub fn predicate(value: &Value) -> PredicateDef {
     match kind {
         0 => PredicateDef::MatchingBlocks { offset: at(), blocks: block_set(body.at(1)) },
         1 => PredicateDef::MatchingBlockTag { offset: at(), tag: tag(body.at(1).text()) },
-        2 => PredicateDef::MatchingFluids { offset: at(), fluids: fluids(body.at(1)) },
+        2 => PredicateDef::MatchingFluids { offset: at(), fluids: fluids(body.at(1)), state: fluid_state_test(body.at(2)) },
         3 => PredicateDef::MatchingBiomes(biome_set(body.at(0))),
         4 => PredicateDef::HasSturdyFace { offset: at(), direction: direction(body.at(1)) },
         5 => PredicateDef::Solid { offset: at() },
@@ -94,8 +93,30 @@ pub fn predicate(value: &Value) -> PredicateDef {
         12 => PredicateDef::True,
         13 => PredicateDef::Unobstructed { offset: at() },
         14 => PredicateDef::HeightRange { min: anchor(body.at(0)), max: anchor(body.at(1)) },
+        16 => PredicateDef::BelowHeightmap(heightmap(body.at(0))),
         _ => PredicateDef::VolumeMatch { min: offset(body.at(0)), max: offset(body.at(1)), predicate: leak::value(predicate(body.at(2))) },
     }
+}
+
+fn fluid_state_test(value: &Value) -> FluidStateTest {
+    let Value::Map(properties) = value else {
+        panic!("{value:?} is not a state properties map");
+    };
+    let text = |value: &Value| leak::text(value.text());
+    let bound = |value: Option<&Value>| value.map(|bound| leak::text(bound.text()));
+    FluidStateTest(leak::slice(
+        properties
+            .iter()
+            .map(|(name, matcher)| {
+                let test = match matcher {
+                    Value::First(exact) => ValueMatch::Exact(text(exact)),
+                    Value::Second(range) => ValueMatch::Range(bound(range.field(0)), bound(range.field(1))),
+                    other => panic!("{other:?} is not a state value matcher"),
+                };
+                (text(name), test)
+            })
+            .collect(),
+    ))
 }
 
 fn predicates(value: &Value) -> &'static [PredicateDef] {

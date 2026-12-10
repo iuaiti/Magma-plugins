@@ -87,6 +87,11 @@ fn check(version: &str) {
 }
 
 #[test]
+fn from_26_3() {
+    check("26.3");
+}
+
+#[test]
 fn from_1_21_4() {
     check("1.21.4");
 }

@@ -71,6 +71,27 @@ pub enum Tiling {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum UpscaleMode {
+    NearestNeighbor,
+    InterpolateLinear,
+    InterpolateCosine,
+    InterpolateCubic,
+    BSplineCubic,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct UpscaleAxis {
+    pub mode: UpscaleMode,
+    pub cell_size: i32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum GradientCoordinate {
+    Absolute(i32),
+    Anchor(Anchor),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Binary {
     Add,
     Sub,
@@ -101,8 +122,8 @@ pub enum Def {
     Gradient {
         axis: Axis,
         tiling: Tiling,
-        from: i32,
-        to: i32,
+        from: GradientCoordinate,
+        to: GradientCoordinate,
         from_value: f32,
         to_value: f32,
     },
@@ -144,10 +165,13 @@ pub enum Def {
     },
     Cache(DefId),
     BlendDensity(DefId),
-    Interpolated {
+    Upscale {
         input: DefId,
-        cell_xz: i32,
-        cell_y: i32,
+        axes: [UpscaleAxis; 3],
+    },
+    DomainWarp {
+        input: DefId,
+        offsets: [DefId; 3],
     },
     Slice {
         axis: Axis,
@@ -215,7 +239,6 @@ pub struct SettingsDef {
     pub min_y: i32,
     pub height: i32,
     pub sea_level: i32,
-    pub default_block: BlockState,
     pub default_fluid: BlockState,
     pub legacy_random_source: bool,
     pub disable_mob_generation: bool,

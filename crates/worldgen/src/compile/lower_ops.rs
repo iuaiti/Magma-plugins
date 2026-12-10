@@ -1,6 +1,6 @@
 use crate::compile::Compiler;
 use crate::compile::ir::IrId;
-use crate::definition::{Rounding, Unary};
+use crate::definition::{Axis, Rounding, Unary};
 use crate::sampler::{MapOp, Node, NodeId, ZipOp};
 
 pub fn unary_node(unary: Unary, input: NodeId) -> Node {
@@ -46,5 +46,20 @@ impl Compiler<'_> {
             _ => return self.program.push(Node::Map(base_node, MapOp::PowExponent(f64::from(value)))),
         };
         if value >= 0.0 { special } else { self.program.push(Node::Map(special, MapOp::Reciprocal)) }
+    }
+
+    pub(super) fn lower_domain_warp(&mut self, input: IrId, offsets: [IrId; 3]) -> NodeId {
+        let flat = self.arena.axes(input) & Axis::Y.bit() == 0;
+        let input_node = self.lower(input);
+        if let [Some(x), Some(y), Some(z)] = offsets.map(|offset| self.constant(offset)) {
+            return self.program.push(Node::WarpConst { input: input_node, offset: [x as i32, y as i32, z as i32] });
+        }
+        let offset_x = self.lower(offsets[0]);
+        let offset_z = self.lower(offsets[2]);
+        if flat {
+            return self.program.push(Node::WarpXz { input: input_node, offset_x, offset_z });
+        }
+        let offset_y = self.lower(offsets[1]);
+        self.program.push(Node::Warp { input: input_node, offsets: [offset_x, offset_y, offset_z] })
     }
 }

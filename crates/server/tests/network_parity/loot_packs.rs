@@ -15,8 +15,10 @@ const GIFT: &str = "loot give @s loot custom:gift";
 const INNER: &str = "loot give @s loot custom:inner";
 const PICKED: &str = "loot give @s mine 5 -62 5 diamond_pickaxe";
 const LOOPED_COMMANDS: &[&str] = &["reload", GIFT];
-const BROKEN_FILES: [&str; 7] = [
+const BROKEN_FILES: [&str; 9] = [
     "broken/data/broken/loot_table/untagged.json",
+    "broken/data/broken/loot_table/stateless.json",
+    "broken/data/broken/loot_table/levelled.json",
     "broken/data/broken/loot_table/syntax.json",
     "broken/data/broken/loot_table/codec.json",
     "broken/data/broken/loot_table/unknown.json",

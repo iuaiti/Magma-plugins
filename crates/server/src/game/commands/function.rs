@@ -58,7 +58,8 @@ impl Game {
         let (tag, id, cache) = function_argument(context, name);
         let library = &self.functions.library;
         if tag {
-            return Ok((id, library.tag(id).iter().cloned().collect()));
+            let functions = library.find_tag(id).ok_or_else(|| failure("arguments.function.tag.unknown", vec![Tag::String(id.to_owned())]))?;
+            return Ok((id, functions.iter().cloned().collect()));
         }
         match library.function_cached(id, cache) {
             Some(function) => Ok((id, smallvec::smallvec![function])),
@@ -204,10 +205,7 @@ fn queue_call(control: &mut Control, function: Rc<Instantiated>, source: &Source
 }
 
 fn instantiate(commands: &Commands, function: &CommandFunction, arguments: Option<&Compound>, key: &'static str) -> Result<Rc<Instantiated>, Failure> {
-    function.instantiate(commands, arguments).map_err(|error| match error {
-        Instantiation::Failed(reason) => failure(key, vec![Tag::String(function.id.to_string()), reason]).into(),
-        Instantiation::Thrown(thrown) => Escape::from(&thrown).into(),
-    })
+    function.instantiate(commands, arguments).map_err(|Instantiation(reason)| failure(key, vec![Tag::String(function.id.to_string()), reason]).into())
 }
 
 fn return_value(game: &mut Game, control: &mut Control, sender: &Source, chain: &Rc<Chain>, _: ChainModifiers) -> Result<(), Failure> {

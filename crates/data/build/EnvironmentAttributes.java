@@ -30,7 +30,7 @@ public class EnvironmentAttributes {
             }
             String name = BuiltInRegistries.ENVIRONMENT_ATTRIBUTE.getKey(attribute).toString();
             String type = BuiltInRegistries.ATTRIBUTE_TYPE.getKey(attribute.type()).toString();
-            out.append("[\"").append(name).append("\",\"").append(type).append("\",").append(attribute.isSyncable()).append(',').append(attribute.isPositional()).append(',').append(attribute.isFullResolutionBiomes());
+            out.append("[\"").append(name).append("\",\"").append(type).append("\",").append(attribute.isSyncable()).append(',').append(attribute.isPositional());
             out.append(',').append(new JsonPrimitive(defaultJson(attribute)).toString());
             if (attribute.type() == AttributeTypes.FLOAT || attribute.type() == AttributeTypes.ANGLE_DEGREES) {
                 @SuppressWarnings("unchecked")

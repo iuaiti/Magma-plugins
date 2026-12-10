@@ -1,7 +1,7 @@
 use calcite_nbt::{Compound, Tag};
 
 use crate::fix::{Cx, FixFn};
-use crate::fixes::shared::{remove_feature_flags, rename_advancements, rename_blocks, rename_items, renamer};
+use crate::fixes::shared::{fix_component, remove_feature_flags, rename_advancements, rename_blocks, rename_items, renamer};
 use crate::layout::Ty;
 use crate::raw::restore;
 use crate::read::reread;
@@ -63,10 +63,9 @@ pub fn register(out: &mut Vec<(u32, FixFn)>) {
         });
     }));
     out.push((46490, |cx| {
-        cx.each(Ty::DataComponents, |components| {
-            if let Some(consumable) = get_mut(components, "minecraft:consumable") {
-                update(consumable, "animation", |animation| if text(Some(&animation)) == Some("spear") { string("trident") } else { animation });
-            }
+        fix_component(cx, "minecraft:consumable", "minecraft:consumable", |mut consumable| {
+            update(&mut consumable, "animation", |animation| if text(Some(&animation)) == Some("spear") { string("trident") } else { animation });
+            Some(consumable)
         });
     }));
     out.push((46570, |cx| {

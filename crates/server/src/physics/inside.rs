@@ -1,10 +1,12 @@
-use calcite_data::{BlockState, InsideShape};
+use calcite_data::{BlockState, FluidType, InsideShape};
 use calcite_physics::{
-    Aabb, CollisionContext, FluidState, axis_step_order, blocks_intersected_between, collided_along_vector, collision_shape, outline_shape,
+    Aabb, CollisionContext, FluidState, VoxelShape, axis_step_order, blocks_intersected_between, box_shape, collided_along_vector,
+    collision_shape, or, outline_shape,
 };
 
 use super::Dimensions;
 use super::level::LevelView;
+use crate::world::portal_kind::resets_player_fall;
 use crate::world::{BlockIntersection, ChunkState, World};
 
 const MAX_ITERATIONS: i32 = 16;
@@ -29,7 +31,14 @@ pub struct Intersection {
     pub block: bool,
     pub fluid: bool,
     pub precise: bool,
+    pub centered: bool,
     pub cursor: [i32; 3],
+}
+
+#[derive(Default)]
+pub struct Crossing {
+    pub resets_fall: bool,
+    pub fluids: Vec<FluidType>,
 }
 
 pub struct Walker<'a> {
@@ -164,7 +173,8 @@ impl Walker<'_> {
             if (block || fluid) && !visited.contains(&pos) {
                 visited.push(pos);
                 let precise = far || at_target.intersects(&Aabb::of_block(pos));
-                inside.push(Intersection { pos, state, step, block, fluid, precise, cursor: pos });
+                let centered = block && state.resets_fall_damage() && self.inside_shape(&view, state, pos).clip(from, to, pos).is_some();
+                inside.push(Intersection { pos, state, step, block, fluid, precise, centered, cursor: pos });
                 loops.push(cursor);
                 if debug {
                     level.note_block_intersection(pos, if fluid { BlockIntersection::InFluid } else { BlockIntersection::InBlock });
@@ -176,5 +186,35 @@ impl Walker<'_> {
             intersection.cursor = cursors[cursor];
         }
         iterations + 1
+    }
+
+    pub fn crossing(&self, (from, to): ([f64; 3], [f64; 3]), instant_nether_portals: bool) -> Crossing {
+        let view = LevelView { world: self.world, level: self.level };
+        let start = self.size.area(from);
+        let travel = [0, 1, 2].map(|axis| to[axis] - from[axis]);
+        let mut crossing = Crossing::default();
+        let mut cursors = Vec::with_capacity(CURSOR_CAPACITY);
+        blocks_intersected_between(from, to, &self.size.area(to), &mut |pos, _, _| {
+            let state = view.world.block_state(view.level, pos);
+            if resets_player_fall(state, instant_nether_portals) || state.resets_fall_damage() && self.inside_shape(&view, state, pos).clip(from, to, pos).is_some() {
+                crossing.resets_fall = true;
+            }
+            if FluidState::of(state).area(&view, pos).is_some_and(|area| collided_along_vector(&start, travel, [area])) {
+                crossing.fluids.push(state.fluid_state().kind());
+            }
+            true
+        }, &mut cursors);
+        crossing
+    }
+
+    fn inside_shape(&self, view: &LevelView, state: BlockState, pos: [i32; 3]) -> VoxelShape {
+        match state.block().inside_shape() {
+            InsideShape::Block => VoxelShape::block(),
+            InsideShape::Outline => outline_shape(state, view, pos, &CollisionContext::empty()),
+            InsideShape::PowderSnow => collision_shape(state, view, pos, self.context),
+            InsideShape::Boxes => state.inside_boxes().iter().fold(VoxelShape::empty(), |shape, part| {
+                or(&shape, &box_shape([part[0], part[1], part[2]], [part[3], part[4], part[5]]))
+            }),
+        }
     }
 }

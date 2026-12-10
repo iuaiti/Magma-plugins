@@ -161,6 +161,7 @@ pub fn can_use_golden_dandelion(stack: &ItemStack, baby: bool, cooldown: i32, ki
 pub fn lock_age_with_dandelion(entity: &mut super::super::entity::Entity, held: &ItemStack) -> Option<super::interact::Interacted> {
     let kind = entity.kind;
     let position = entity.body.position;
+    let silent = entity.silent();
     let super::super::entity::Entity { data, behavior, .. } = entity;
     let mob = super::mob_mut(behavior);
     let baby = mob.baby();
@@ -175,14 +176,17 @@ pub fn lock_age_with_dandelion(entity: &mut super::super::entity::Entity, held: 
     if locked {
         mob.persistence_required = true;
     }
-    let effects = vec![age_lock_sound(locked, position)];
+    let effects = age_lock_sound(locked, position, silent).into_iter().collect();
     Some(super::interact::Interacted { swing: Some(super::interact::Swing::Predicted), held: super::interact::Held::Consumed, effects })
 }
 
-pub fn age_lock_sound(locked: bool, [x, y, z]: [f64; 3]) -> Effect {
+pub fn age_lock_sound(locked: bool, [x, y, z]: [f64; 3], silent: bool) -> Option<Effect> {
+    if silent {
+        return None;
+    }
     let sound = sound_id(if locked { GOLDEN_DANDELION_USE } else { GOLDEN_DANDELION_UNUSE });
     let position = [x.floor() + 0.5, y.floor() + 0.5, z.floor() + 0.5];
-    Effect::Sound(Footstep { sound, volume: AGE_LOCK_VOLUME, pitch: AGE_LOCK_PITCH, position }, PLAYERS)
+    Some(Effect::Sound(Footstep { sound: sound.into(), volume: AGE_LOCK_VOLUME, pitch: AGE_LOCK_PITCH, position }, PLAYERS))
 }
 
 #[derive(Default)]

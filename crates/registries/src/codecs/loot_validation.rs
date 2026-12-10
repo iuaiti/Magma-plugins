@@ -75,8 +75,14 @@ impl Checker {
             return None;
         }
         let hashes: Vec<i32> = self.problems.iter().map(|(path, _)| string_hash(path)).collect();
-        let lines: Vec<String> =
-            hash_map_order(&hashes).into_iter().map(|index| format!(" at {}: {}", self.problems[index].0, self.problems[index].1.join("; "))).collect();
+        let lines: Vec<String> = hash_map_order(&hashes)
+            .into_iter()
+            .map(|index| {
+                let (path, descriptions) = &self.problems[index];
+                let levelled: Vec<String> = descriptions.iter().map(|description| format!("[Error] {description}")).collect();
+                format!(" at {path}: {}", levelled.join("; "))
+            })
+            .collect();
         Some(lines.join("\n"))
     }
 
@@ -101,16 +107,21 @@ impl Checker {
         }
     }
 
-    fn set(&mut self, path: &str, set: &Value, min: usize, validate: fn(&mut Checker, &str, &Value)) {
+    fn set(&mut self, path: &str, set: &Value, validate: fn(&mut Checker, &str, &Value)) {
         let Value::List(items) = set else {
             return;
         };
         for (index, item) in items.iter().enumerate() {
             self.held(&format!("{path}[{index}]"), item, validate);
         }
-        if items.len() < min {
-            self.problem(path, format!("List must contain at least {min} element(s)"));
-        }
+    }
+
+    fn can_pass(&mut self, path: &str, holder: &Value) -> Option<bool> {
+        self.held(path, holder, Checker::condition);
+        let Value::Inline(direct) = holder else {
+            return None;
+        };
+        Constant { allowed: self.allowed, visiting: vec![&**direct] }.value(direct)
     }
 
     fn range(&mut self, path: &str, range: &Value, number: fn(&mut Checker, &str, &Value)) {
@@ -129,33 +140,17 @@ impl Checker {
 
     fn condition(&mut self, path: &str, value: &Value) {
         let (index, body) = value.case();
-        let kind = CONDITION.case_name(index);
         let child = |name: &str| format!("{path}.{name}");
-        match kind {
+        match CONDITION.case_name(index) {
             "minecraft:inverted" => self.held(&child("term"), body.at(0), Checker::condition),
-            "minecraft:any_of" | "minecraft:all_of" => self.set(&child("terms"), body.at(0), 0, Checker::condition),
-            "minecraft:random_chance_with_enchanted_bonus" => self.uses(path, &["attacking_entity"]),
-            "minecraft:entity_properties" => self.uses(path, &["origin", target_param(body.at(1).text())]),
-            "minecraft:killed_by_player" => self.uses(path, &["last_damage_player"]),
+            "minecraft:any_of" | "minecraft:all_of" => self.set(&child("terms"), body.at(0), Checker::condition),
             "minecraft:entity_scores" => {
-                self.uses(path, &[target_param(body.at(1).text())]);
                 if let Value::Map(scores) = body.at(0) {
                     for (name, range) in scores {
                         self.range(&format!("{path}.scores[{}]", name.text()), range, Checker::int);
                     }
                 }
             }
-            "minecraft:match_block" => {
-                let matchers = body.at(3);
-                match body.field(2).is_some() || filled(matchers.at(0)) || filled(matchers.at(1)) {
-                    true => self.uses(path, &["block_state", "block_entity"]),
-                    false => self.uses(path, &["block_state"]),
-                }
-            }
-            "minecraft:match_tool" | "minecraft:table_bonus" => self.uses(path, &["tool"]),
-            "minecraft:survives_explosion" => self.uses(path, &["explosion_radius"]),
-            "minecraft:damage_source_properties" => self.uses(path, &["origin", "damage_source"]),
-            "minecraft:location_check" => self.uses(path, &["origin"]),
             "minecraft:time_check" => self.range(&child("value"), body.at(2), Checker::int),
             "minecraft:int_value_check" => {
                 self.held(&child("value"), body.at(0), Checker::int);
@@ -165,8 +160,6 @@ impl Checker {
                 self.held(&child("value"), body.at(0), Checker::float);
                 self.range(&child("range"), body.at(1), Checker::float);
             }
-            "minecraft:enchantment_active_check" => self.uses(path, &["enchantment_active"]),
-            "minecraft:environment_attribute_check" if positional(body.at(0)) => self.uses(path, &["origin"]),
             _ => {}
         }
     }
@@ -188,7 +181,7 @@ impl Checker {
             "minecraft:from_int" | "minecraft:from_float" => self.held(&child("input"), body.at(0), other),
             "minecraft:abs" | "minecraft:ceil" | "minecraft:cos" | "minecraft:floor" | "minecraft:negate" | "minecraft:round" | "minecraft:sin" | "minecraft:sqrt"
             | "minecraft:truncate" => self.held(&child("input"), body.at(0), same),
-            "minecraft:avg" | "minecraft:length" | "minecraft:max" | "minecraft:min" | "minecraft:mul" | "minecraft:add" => self.set(&child("inputs"), body.at(0), 1, same),
+            "minecraft:avg" | "minecraft:length" | "minecraft:max" | "minecraft:min" | "minecraft:mul" | "minecraft:add" => self.set(&child("inputs"), body.at(0), same),
             "minecraft:sub" | "minecraft:mod" | "minecraft:div" | "minecraft:floor_mod" | "minecraft:floor_div" => {
                 self.held(&child("left"), body.at(0), same);
                 self.held(&child("right"), body.at(1), same);
@@ -206,14 +199,19 @@ impl Checker {
                 self.held(&child("p"), body.at(1), other);
             }
             "minecraft:conditional" => {
-                self.held(&child("condition"), body.at(0), Checker::condition);
-                self.held(&child("on_true"), body.at(1), same);
-                self.held(&child("on_false"), body.at(2), same);
+                let constant = self.can_pass(&child("condition"), body.at(0));
+                if constant != Some(false) {
+                    self.held(&child("on_true"), body.at(1), same);
+                }
+                if constant != Some(true) {
+                    self.held(&child("on_false"), body.at(2), same);
+                }
             }
             "minecraft:number_dispatcher" => {
                 for (case, entry) in body.at(0).items().iter().enumerate() {
-                    self.held(&format!("{path}.cases[{case}].condition"), entry.at(0), Checker::condition);
-                    self.held(&format!("{path}.cases[{case}].value"), entry.at(1), same);
+                    if self.can_pass(&format!("{path}.cases[{case}].condition"), entry.at(0)) != Some(false) {
+                        self.held(&format!("{path}.cases[{case}].value"), entry.at(1), same);
+                    }
                 }
                 self.held(&child("default"), body.at(1), same);
             }
@@ -232,6 +230,79 @@ impl Checker {
             "minecraft:enchantment_level" => self.uses(path, &["enchantment_level"]),
             "minecraft:environment_attribute" if positional(body.at(0)) => self.uses(path, &["origin"]),
             _ => {}
+        }
+    }
+}
+
+struct Constant {
+    allowed: &'static [&'static str],
+    visiting: Vec<*const Value>,
+}
+
+impl Constant {
+    fn requires(&self, params: &[&str]) -> Option<bool> {
+        match params.iter().all(|param| self.allowed.contains(param)) {
+            true => None,
+            false => Some(false),
+        }
+    }
+
+    fn nested(&mut self, holder: &Value) -> Result<Option<bool>, ()> {
+        let Value::Inline(direct) = holder else {
+            return Ok(None);
+        };
+        let pointer: *const Value = &**direct;
+        if self.visiting.contains(&pointer) {
+            return Err(());
+        }
+        self.visiting.push(pointer);
+        let value = self.value(direct);
+        self.visiting.pop();
+        Ok(value)
+    }
+
+    fn value(&mut self, condition: &Value) -> Option<bool> {
+        let (index, body) = condition.case();
+        match CONDITION.case_name(index) {
+            "minecraft:all_of" => {
+                let mut result = Some(true);
+                for term in body.at(0).items() {
+                    result = match (result, self.nested(term).ok()?) {
+                        (Some(left), Some(right)) => Some(left && right),
+                        (Some(false), _) | (_, Some(false)) => Some(false),
+                        _ => None,
+                    };
+                }
+                result
+            }
+            "minecraft:any_of" => {
+                let mut result = Some(false);
+                for term in body.at(0).items() {
+                    result = match (result, self.nested(term).ok()?) {
+                        (Some(left), Some(right)) => Some(left || right),
+                        (Some(true), _) | (_, Some(true)) => Some(true),
+                        _ => None,
+                    };
+                }
+                result
+            }
+            "minecraft:inverted" => self.nested(body.at(0)).ok()?.map(|value| !value),
+            "minecraft:survives_explosion" => (!self.allowed.contains(&"explosion_radius")).then_some(true),
+            "minecraft:entity_properties" | "minecraft:entity_scores" => self.requires(&[target_param(body.at(1).text())]),
+            "minecraft:killed_by_player" => self.requires(&["last_damage_player"]),
+            "minecraft:match_block" => {
+                let matchers = body.at(3);
+                match body.field(2).is_some() || filled(matchers.at(0)) || filled(matchers.at(1)) {
+                    true => self.requires(&["block_state", "block_entity"]),
+                    false => self.requires(&["block_state"]),
+                }
+            }
+            "minecraft:match_tool" => self.requires(&["tool"]),
+            "minecraft:damage_source_properties" => self.requires(&["origin", "damage_source"]),
+            "minecraft:location_check" => self.requires(&["origin"]),
+            "minecraft:enchantment_active_check" => self.requires(&["enchantment_active"]),
+            "minecraft:environment_attribute_check" if positional(body.at(0)) => self.requires(&["origin"]),
+            _ => None,
         }
     }
 }

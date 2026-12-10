@@ -1,4 +1,5 @@
 use super::common::SOUND_EVENT;
+use super::enchantment::PLACED_LOCATIONS;
 use super::float_providers::NON_NEGATIVE_FLOAT_PROVIDER;
 use crate::schema::{DOUBLE, FLOAT, NON_NEGATIVE_INT, POSITIVE_INT, Preset, Schema, by_name, defaulted, fixed_reference, inline, list, optional, required};
 
@@ -16,8 +17,8 @@ const CONTACT_DAMAGE: Schema = Schema::Record(&[
 ]);
 const KNOCKBACK: Schema = Schema::Record(&[required("horizontal_power", &FLOAT), required("vertical_power", &FLOAT)]);
 const SOUNDS: Schema = Schema::Record(&[
-    required("hit_sound", &SOUND_EVENT),
-    required("push_sound", &SOUND_EVENT),
+    optional("hit_sound", &SOUND_EVENT),
+    optional("push_sound", &SOUND_EVENT),
     required("push_sound_impulse_threshold", &FLOAT),
     required("push_sound_cooldown", &FLOAT),
 ]);
@@ -30,4 +31,5 @@ pub const SULFUR_CUBE_ARCHETYPE: Schema = Schema::Record(&[
     optional("contact_damage", &CONTACT_DAMAGE),
     required("knockback_modifiers", &KNOCKBACK),
     required("sound_settings", &SOUNDS),
+    defaulted("location_based_effects", &PLACED_LOCATIONS, Preset::EmptyList),
 ]);

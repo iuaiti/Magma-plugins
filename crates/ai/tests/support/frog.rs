@@ -144,6 +144,10 @@ impl ShoreView for World {
         self.thinking.pond.water(block) && WATER_TAGS.contains(&tag)
     }
 
+    fn fluid_source_in_tag(&self, block: [i32; 3], tag: &str) -> bool {
+        self.fluid_in_tag(block, tag)
+    }
+
     fn block_in_tag(&self, _block: [i32; 3], _tag: &str) -> bool {
         false
     }

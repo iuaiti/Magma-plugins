@@ -1,6 +1,4 @@
-use std::sync::Arc;
-
-use calcite_data::{BlockState, TagSet};
+use calcite_data::BlockState;
 
 use crate::blocks::{
     collision_always_empty, collision_shape, interaction_shape, outline_always_empty, outline_shape, visual_always_empty, visual_shape,
@@ -14,7 +12,6 @@ use crate::shape::VoxelShape;
 use crate::tuning::tuning;
 use crate::vec::{approximate_nearest, distance_squared, length_squared, subtract};
 
-const BLOCK_REGISTRY: &str = "minecraft:block";
 const NUDGE: f64 = -1.0e-7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +19,6 @@ pub enum ClipBlock {
     Collider,
     Outline,
     Visual,
-    FallDamageResetting,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +46,6 @@ pub struct ClipContext<'a> {
     pub block: ClipBlock,
     pub fluid: ClipFluid,
     pub collision: &'a CollisionContext,
-    pub instant_nether_portals: bool,
 }
 
 impl ClipContext<'_> {
@@ -59,40 +54,26 @@ impl ClipContext<'_> {
             ClipBlock::Collider => collision_always_empty(state),
             ClipBlock::Outline => outline_always_empty(state),
             ClipBlock::Visual => visual_always_empty(state),
-            ClipBlock::FallDamageResetting => false,
         }
     }
 
-    fn block_shape(&self, state: BlockState, getter: &impl BlockGetter, pos: [i32; 3], tags: &mut Option<Arc<TagSet>>) -> VoxelShape {
+    fn block_shape(&self, state: BlockState, getter: &impl BlockGetter, pos: [i32; 3]) -> VoxelShape {
         match self.block {
             ClipBlock::Collider => collision_shape(state, getter, pos, self.collision),
             ClipBlock::Outline => outline_shape(state, getter, pos, self.collision),
             ClipBlock::Visual => visual_shape(state, getter, pos, self.collision),
-            ClipBlock::FallDamageResetting => self.fall_damage_resetting(state, tags.get_or_insert_with(calcite_data::tags)),
         }
-    }
-
-    fn fall_damage_resetting(&self, state: BlockState, tags: &TagSet) -> VoxelShape {
-        let tuning = tuning();
-        let block = state.block();
-        let tagged = tags
-            .get(BLOCK_REGISTRY, &tuning.fall_damage_resetting)
-            .is_some_and(|blocks| blocks.contains(&u32::from(block.id())));
-        let player = self.collision.entity().is_some_and(|entity| entity.player);
-        let portal = tuning.end_portals.contains(&block) || self.instant_nether_portals && block == tuning.nether_portal;
-        if tagged || player && portal { VoxelShape::block() } else { VoxelShape::empty() }
     }
 }
 
 pub fn clip(getter: &impl BlockGetter, context: &ClipContext) -> BlockHitResult {
-    let mut tags = None;
     traverse_blocks(context.from, context.to, |pos| {
         let state = getter.block_state(pos);
         let fluid = FluidState::of(state);
         let block_hit = if context.always_empty(state) {
             None
         } else {
-            let block_shape = context.block_shape(state, getter, pos, &mut tags);
+            let block_shape = context.block_shape(state, getter, pos);
             clip_with_interaction_override(context.from, context.to, pos, &block_shape, state)
         };
         let fluid_hit = if context.fluid.can_pick(fluid) { fluid_shape(fluid, getter, pos).clip(context.from, context.to, pos) } else { None };

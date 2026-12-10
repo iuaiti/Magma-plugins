@@ -4,9 +4,8 @@ use crate::messages::Profile;
 use crate::physics::Dimensions;
 use crate::world::World;
 use crate::world::chunk_map::{KINDS, Readiness};
-use crate::world::spawn::{Search, SpawnSearch};
+use crate::world::spawn::{Search, SpawnRule, SpawnSearch};
 
-const ADVENTURE: u8 = 2;
 
 pub struct Spawn {
     pub level: usize,
@@ -60,8 +59,7 @@ impl PrepareSpawn {
             Some(_) => Stage::Loading,
             None => {
                 let origin = (respawn.x, respawn.y, respawn.z);
-                let adventure = settings.default_game_mode == ADVENTURE;
-                match SpawnSearch::start(world, level, origin, adventure, settings.size) {
+                match SpawnSearch::start(world, level, origin, SpawnRule::of(settings.default_game_mode), settings.size) {
                     Search::Found(position) => {
                         spawn.position = position;
                         Stage::Loading

@@ -1,4 +1,4 @@
-use calcite_data::{Block, BlockState, GameEvent, ShapeRule, TAGS};
+use calcite_data::{Block, BlockState, GameEvent, ShapeRule, tagged};
 use calcite_items::{ItemStack, Patch};
 use calcite_nbt::{Compound, Tag};
 use calcite_protocol::play::{self, EntityValue};
@@ -14,7 +14,7 @@ use super::tick::Effect;
 use super::vibrations::vibration_source;
 use super::falling_land::{Crack, Hurting, land};
 use crate::world::game_events::Context;
-use crate::game::play::body::Place;
+use crate::game::play::body::{Landing, Place};
 use crate::game::play::pack_block_position;
 use crate::physics::length_squared;
 use crate::world::clip::ClipFluid;
@@ -24,6 +24,7 @@ use calcite_physics::ClipBlock;
 use crate::world::falling::{Fall, is_free};
 use crate::world::portal_kind::END;
 use crate::world::blocks::UPDATE_ALL;
+use crate::world::destroy_event::destroyed_by;
 
 const GRAVITY: f64 = 0.04;
 const AIR_DRAG: f32 = 0.98;
@@ -40,12 +41,10 @@ const SAND: &str = "minecraft:sand";
 const BLOCK_REGISTRY: &str = "minecraft:block";
 const START_POS: u8 = 8;
 const CENTER: f64 = 0.5;
-const DESTROY_EVENT: i32 = 2001;
 const BLOCK_DESTROY: &str = "minecraft:block_destroy";
 const WATERLOGGED: &str = "waterlogged";
 const ANVIL_LANDS: i32 = 1031;
 const ANVIL_BREAKS: i32 = 1029;
-const SPELEOTHEM_LANDINGS: [(&str, i32); 2] = [("minecraft:pointed_dripstone", 1045), ("minecraft:sulfur_spike", 1052)];
 
 pub struct FallingState {
     pub state: BlockState,
@@ -130,11 +129,7 @@ pub fn is_anvil(block: Block) -> bool {
 }
 
 fn in_block_tag(name: &str, block: Block) -> bool {
-    TAGS.iter()
-        .filter(|tags| tags.registry == BLOCK_REGISTRY)
-        .flat_map(|tags| tags.tags.iter())
-        .find(|tag| tag.name == name)
-        .is_some_and(|tag| tag.entries.contains(&u32::from(block.id())))
+    tagged(BLOCK_REGISTRY, name, u32::from(block.id()))
 }
 
 fn state(entity: &mut Entity) -> &mut FallingState {
@@ -158,7 +153,6 @@ pub fn tick(entity: &mut Entity, world: &mut World, level: usize, entity_drops: 
     let physique = physique(entity);
     let delta = entity.body.delta;
     entity.body.move_by(&Place { world, level, size }, &physique, delta);
-    land_falling(entity, world, level, &mut effects);
     entity.apply_block_effects(world, level, old_position, &mut effects);
     let crossed = entity.handle_portal(world, level, &mut effects);
     let duplicated = crossed.is_some_and(|to| [level, to].iter().any(|&end| world.levels[end].name == END));
@@ -181,11 +175,11 @@ fn stuck_in_water(entity: &Entity, place: &Level, old_position: [f64; 3]) -> Opt
     if !hit.miss && place.block(hit.pos).fluid().is_water() { Some(hit.pos) } else { stuck }
 }
 
-pub(super) fn land_falling(entity: &mut Entity, world: &World, level: usize, effects: &mut Vec<Effect>) {
+pub(super) fn land_falling(entity: &mut Entity, (world, level): (&World, usize), landing: &Landing, effects: &mut Vec<Effect>) {
     let falling = state(entity);
     let hurting = falling.hurt_entities.then_some(Hurting { per_distance: falling.fall_damage_per_distance, max: falling.fall_damage_max });
     let current = falling.state;
-    match land(entity, (world, level), current, hurting, effects) {
+    match land(entity, (world, level), (current, landing), hurting, effects) {
         Crack::Kept => {}
         Crack::Into(next) => state(entity).state = next,
         Crack::Broken => state(entity).cancel_drop = true,
@@ -273,7 +267,7 @@ fn broken_after_fall(entity: &mut Entity, block: Block, pos: [i32; 3]) -> Vec<Ef
     if is_anvil(block) {
         return if silent { Vec::new() } else { vec![Effect::LevelEvent(ANVIL_BREAKS, pos, 0)] };
     }
-    if let Some(&(_, event)) = SPELEOTHEM_LANDINGS.iter().find(|(name, _)| block.name() == *name) {
+    if let Some(event) = block.speleothem_landing_event() {
         return if silent { Vec::new() } else { vec![Effect::LevelEvent(event, pos, 0)] };
     }
     if block.shape_rule() != ShapeRule::Brushable {
@@ -283,7 +277,7 @@ fn broken_after_fall(entity: &mut Entity, block: Block, pos: [i32; 3]) -> Vec<Ef
     let center = [0, 1, 2].map(|axis| (area.min[axis] + area.max[axis]) * CENTER);
     let context = Context::of(Some(vibration_source(entity)), None);
     vec![
-        Effect::LevelEvent(DESTROY_EVENT, center.map(|axis| axis.floor() as i32), i32::from(falling.id())),
+        Effect::LevelEvent(destroyed_by(silent), center.map(|axis| axis.floor() as i32), i32::from(falling.id())),
         Effect::GameEvent(GameEvent::named(BLOCK_DESTROY), center, context),
     ]
 }

@@ -31,24 +31,25 @@ impl Section {
 }
 
 impl Chunk {
-    pub fn fill_biomes(&mut self, [quart_x, quart_z]: [i32; 2], mut resolve: impl FnMut([i32; 3], u32) -> u32) {
+    pub fn fill_biomes(&mut self, mut resolve: impl FnMut([i32; 3], u32) -> u32) {
         let global_bits = ceil_log2(biome_registry().len());
+        let [min_x, min_z] = [self.x << 4, self.z << 4];
         let min_section = self.min_y >> 4;
         for (offset, section) in self.sections.iter_mut().enumerate() {
-            let quart_y = (min_section + offset as i32) << 2;
+            let min_y = (min_section + offset as i32) << 4;
             let first = match &section.biomes.palette {
                 Palette::Single(value) => *value,
                 Palette::Indirect(entries) => entries[0],
                 Palette::Global => 0,
             };
             let mut fresh = Container::single(first);
-            for x in 0..4 {
-                for y in 0..4 {
-                    for z in 0..4 {
-                        let index = (((y << 2) | z) << 2) | x;
+            for y in 0..16 {
+                for z in 0..16 {
+                    for x in 0..16 {
+                        let index = (((y << 4) | z) << 4) | x;
                         let current = section.biomes.get(index);
-                        let quart = [quart_x + x as i32, quart_y + y as i32, quart_z + z as i32];
-                        fresh.get_and_set(Kind::Biomes, global_bits, index, resolve(quart, current));
+                        let block = [min_x + x as i32, min_y + y as i32, min_z + z as i32];
+                        fresh.get_and_set(Kind::Biomes, global_bits, index, resolve(block, current));
                     }
                 }
             }

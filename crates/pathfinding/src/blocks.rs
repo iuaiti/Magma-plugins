@@ -21,8 +21,6 @@ const FACT_SOLID: u16 = 8;
 const FACT_DOOR: u16 = 16;
 const FACT_HAND_DOOR: u16 = 32;
 const FACT_OPEN: u16 = 64;
-const FACT_RAIL: u16 = 128;
-const FACT_LEAVES: u16 = 256;
 const FACT_FENCE_GATE: u16 = 512;
 const FACT_LIT: u16 = 1024;
 const FACT_FLUID_SHIFT: u16 = 11;
@@ -61,12 +59,7 @@ impl BlockPathTypes {
         let names = &tuning().blocks;
         let fluids = &tuning().fluids;
         let groups = Groups {
-            trapdoor: group(tags, &names.trapdoor_tags, &names.trapdoor_blocks),
-            powder_snow: group(tags, &[], &names.powder_snow),
-            damaging: group(tags, &[], &names.damaging),
-            sticky_honey: group(tags, &[], &names.sticky_honey),
-            cocoa: group(tags, &[], &names.cocoa),
-            damage_cautious: group(tags, &names.damage_cautious_tags, &names.damage_cautious_blocks),
+            tagged: tuning().tagged.iter().map(|(path_type, tag)| (*path_type, group(tags, std::slice::from_ref(tag), &[]))).collect(),
             burning: group(tags, &names.burning_tags, &names.burning_blocks),
             campfire: group(tags, &names.campfire_tags, &[]),
             fence: group(tags, &names.fence_tags, &[]),
@@ -182,12 +175,7 @@ impl BlockPathTypes {
 }
 
 struct Groups {
-    trapdoor: HashSet<u16>,
-    powder_snow: HashSet<u16>,
-    damaging: HashSet<u16>,
-    sticky_honey: HashSet<u16>,
-    cocoa: HashSet<u16>,
-    damage_cautious: HashSet<u16>,
+    tagged: Vec<(PathType, HashSet<u16>)>,
     burning: HashSet<u16>,
     campfire: HashSet<u16>,
     fence: HashSet<u16>,
@@ -229,26 +217,8 @@ impl Groups {
 
     fn path_type(&self, state: BlockState, fact: u16, flags: u16) -> PathType {
         let block = state.block().id();
-        if flags & AIR != 0 {
-            return PathType::Open;
-        }
-        if self.trapdoor.contains(&block) {
-            return PathType::Trapdoor;
-        }
-        if self.powder_snow.contains(&block) {
-            return PathType::PowderSnow;
-        }
-        if self.damaging.contains(&block) {
-            return PathType::Damaging;
-        }
-        if self.sticky_honey.contains(&block) {
-            return PathType::StickyHoney;
-        }
-        if self.cocoa.contains(&block) {
-            return PathType::Cocoa;
-        }
-        if self.damage_cautious.contains(&block) {
-            return PathType::DamageCautious;
+        if let Some((path_type, _)) = self.tagged.iter().find(|(_, blocks)| blocks.contains(&block)) {
+            return *path_type;
         }
         if flags & LAVA != 0 {
             return PathType::Lava;
@@ -265,12 +235,6 @@ impl Groups {
             } else {
                 PathType::DoorIronClosed
             };
-        }
-        if fact & FACT_RAIL != 0 {
-            return PathType::Rail;
-        }
-        if fact & FACT_LEAVES != 0 {
-            return PathType::Leaves;
         }
         let closed_gate = fact & FACT_FENCE_GATE != 0 && fact & FACT_OPEN == 0;
         if self.fence.contains(&block) || closed_gate {

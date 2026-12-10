@@ -55,7 +55,7 @@ impl Game {
         let poison = EffectInstance::new(POISON, POISON_TICKS_PER_STATE * sting.state, 0, false, true);
         self.affect_mob(level, target, |entity, _, effects| mob::add_effect(entity, poison, effects));
         if !sting.silent {
-            let step = Footstep { sound: sound_id(STING_SOUND), volume: 1.0, pitch: 1.0, position: sting.position };
+            let step = Footstep { sound: sound_id(STING_SOUND).into(), volume: 1.0, pitch: 1.0, position: sting.position };
             self.play_footstep(level, &step, sting.sound_source, None);
         }
     }

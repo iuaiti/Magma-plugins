@@ -26,8 +26,6 @@ min-autosave-ticks = 100
 [login]
 # A client still logging in after this many ticks is disconnected (MAX_TICKS_BEFORE_LOGIN).
 max-ticks = 600
-# Size of the RSA key pair made at startup for online-mode logins (Crypt.generateKeyPair).
-key-bits = 1024
 
 [services]
 # Where Mojang's services are listed, for MINECRAFT_API_ENV=prod (the default) and =staging
@@ -500,6 +498,7 @@ comments = [
 #   removed    An old key that vanilla reads once and deletes from the file.
 [properties]
 accepts-transfers = { kind = "bool", default = false }
+allowed-connection-ids = { kind = "text", default = "" }
 allow-flight = { kind = "bool", default = false }
 announce-player-achievements = { kind = "removed" }
 broadcast-console-to-ops = { kind = "bool", default = true }
@@ -510,6 +509,7 @@ command-spam-threshold-seconds = { kind = "int", default = 10 }
 difficulty = { kind = "enum", names = ["peaceful", "easy", "normal", "hard"], out-of-range = "wrap", default = "easy" }
 enable-code-of-conduct = { kind = "bool", default = false }
 enable-jmx-monitoring = { kind = "bool", default = false }
+enable-legacy-status = { kind = "bool", default = true }
 enable-query = { kind = "bool", default = false }
 enable-rcon = { kind = "bool", default = false }
 enable-status = { kind = "bool", default = true }
@@ -525,6 +525,7 @@ hardcore = { kind = "bool", default = false }
 hide-online-players = { kind = "bool", default = false }
 initial-disabled-packs = { kind = "text", default = "" }
 initial-enabled-packs = { kind = "text", default = "vanilla" }
+key-rotation-period-seconds = { kind = "int", default = 60 }
 level-name = { kind = "text", default = "world" }
 level-seed = { kind = "text", default = "" }
 level-type = { kind = "lowercase", default = "minecraft:normal" }
@@ -563,6 +564,7 @@ server-ip = { kind = "text", default = "" }
 server-port = { kind = "int", default = 25565 }
 simulation-distance = { kind = "int", default = 10 }
 spawn-protection = { kind = "int", default = 16 }
+status-contact-details = { kind = "text", default = "" }
 status-heartbeat-interval = { kind = "int", default = 0 }
 sync-chunk-writes = { kind = "bool", default = true }
 text-filtering-config = { kind = "text", default = "" }

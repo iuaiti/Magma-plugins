@@ -1,23 +1,3 @@
-pub fn java_min(first: f64, second: f64) -> f64 {
-    if first.is_nan() {
-        return first;
-    }
-    if first == 0.0 && second == 0.0 && second.is_sign_negative() {
-        return second;
-    }
-    if first <= second { first } else { second }
-}
-
-pub fn java_max(first: f64, second: f64) -> f64 {
-    if first.is_nan() {
-        return first;
-    }
-    if first == 0.0 && second == 0.0 && first.is_sign_negative() {
-        return second;
-    }
-    if first >= second { first } else { second }
-}
-
 pub fn floor(value: f64) -> i32 {
     let truncated = value as i32;
     if value < f64::from(truncated) { truncated - 1 } else { truncated }
@@ -40,10 +20,6 @@ pub fn sign(value: f64) -> i32 {
     } else {
         -1
     }
-}
-
-pub fn clamp(value: f64, min: f64, max: f64) -> f64 {
-    if value < min { min } else { java_min(value, max) }
 }
 
 pub fn lerp(alpha: f64, start: f64, end: f64) -> f64 {

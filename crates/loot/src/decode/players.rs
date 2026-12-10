@@ -34,7 +34,7 @@ fn game_mode(input: &JsonElement) -> DataResult<'_, u8> {
         Some(index) => DataResult::Success(index as u8),
         None => {
             let name = name.to_owned();
-            DataResult::error(move || format!("Unknown element name:{name}"))
+            DataResult::error(move || format!("Unknown element name: {name}"))
         }
     })
 }

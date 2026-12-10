@@ -60,11 +60,7 @@ impl Variants {
     }
 
     pub fn step_sound(&self, data: &SynchedData, baby: bool) -> StepSound {
-        StepSound::Fixed {
-            sound: self.voice(data, baby, Voice::Step).expect("every sound variant has a step sound"),
-            volume: STEP_VOLUME,
-            pitch: STEP_PITCH,
-        }
+        fixed_step(self.voice(data, baby, Voice::Step))
     }
 
     pub fn finalize_spawn(&self, data: &mut SynchedData, context: &SpawnContext, random: &mut impl RandomSource) {
@@ -113,4 +109,8 @@ impl Variants {
             set_key_in(data, self.sound, self.sound_registry, sound);
         }
     }
+}
+
+pub fn fixed_step(sound: Option<u32>) -> StepSound {
+    sound.map_or(StepSound::Silent, |sound| StepSound::Fixed { sound, volume: STEP_VOLUME, pitch: STEP_PITCH })
 }

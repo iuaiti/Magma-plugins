@@ -94,7 +94,7 @@ impl TemplateLevel for Region<'_> {
 }
 
 fn waterlog(region: &mut Region, pos: [i32; 3], state: BlockState, fluid: Fluid, unlit: bool) -> bool {
-    if value(state, "waterlogged") == Some("true") || fluid.kind != FluidKind::Water {
+    if value(state, "waterlogged") == Some("true") || !fluid.is_source_of(FluidKind::Water) {
         return false;
     }
     let mut placed = with(state, "waterlogged", "true");

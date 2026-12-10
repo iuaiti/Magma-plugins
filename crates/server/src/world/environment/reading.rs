@@ -1,5 +1,4 @@
-use calcite_data::{BedBehavior, BedRule, EnvValue, TriState, biome_attributes, env_ids, environment_attributes};
-use calcite_worldgen::biome_manager::remembered_zoomed_quart;
+use calcite_data::{BedBehavior, BedRule, EnvValue, TriState, biome_attributes, env_ids};
 
 use super::super::Level;
 use super::super::blocks::Pos;
@@ -7,8 +6,7 @@ pub use super::super::interaction::block_center;
 use super::Weather;
 
 pub trait AttributeBiomes {
-    fn attribute_noise_biome(&self, quart: [i32; 3]) -> Option<u32>;
-    fn biome_seed(&self) -> i64;
+    fn attribute_biome(&self, block: [i32; 3]) -> Option<u32>;
 }
 
 fn floored(pos: [f64; 3]) -> [i32; 3] {
@@ -16,9 +14,7 @@ fn floored(pos: [f64; 3]) -> [i32; 3] {
 }
 
 pub fn biome_layer(attribute: usize, base: EnvValue, pos: [f64; 3], biomes: &dyn AttributeBiomes) -> EnvValue {
-    let block = floored(pos);
-    let quart = if environment_attributes()[attribute].full_resolution { remembered_zoomed_quart(block, biomes.biome_seed()) } else { block.map(|value| value >> 2) };
-    let Some(biome) = biomes.attribute_noise_biome(quart) else {
+    let Some(biome) = biomes.attribute_biome(floored(pos)) else {
         return base;
     };
     match biome_attributes(biome).iter().find(|entry| entry.attribute == attribute) {
@@ -28,16 +24,8 @@ pub fn biome_layer(attribute: usize, base: EnvValue, pos: [f64; 3], biomes: &dyn
 }
 
 impl AttributeBiomes for Level {
-    fn attribute_noise_biome(&self, quart: [i32; 3]) -> Option<u32> {
-        let chunk = (quart[0] >> 2, quart[2] >> 2);
-        self.stored_noise_biome(chunk, quart).or_else(|| {
-            let worldgen = self.generator.worldgen()?;
-            Some(worldgen.noise_biome(self.link.as_ref().map_or(0, |link| link.level()), quart))
-        })
-    }
-
-    fn biome_seed(&self) -> i64 {
-        self.biome_seed
+    fn attribute_biome(&self, block: [i32; 3]) -> Option<u32> {
+        self.level_biome(block)
     }
 }
 

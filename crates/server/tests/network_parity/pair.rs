@@ -21,7 +21,7 @@ use super::tape::Tape;
 use super::{
     MANIFEST_DIR, broken_stats, chunks, configuration_tasks, console, datapacks, demo, entity_files, explorer_maps, far_structures, intention, locate, light, maps, noise, players, regions, returning, saved,
     crossing, portal_entities, portal_spawns, portals, registry_tags, reloading, send_frames, server_settings, services, speed, startup_properties, text_filter, travel,
-    status_request, wild_mobs, world, worldgen_pack,
+    status_request, upgraded_world, wild_mobs, world, worldgen_pack,
 };
 
 const STARTUP_LIMIT: Duration = Duration::from_secs(180);
@@ -29,6 +29,7 @@ const STOP_LIMIT: Duration = Duration::from_secs(60);
 const POLL: Duration = Duration::from_millis(100);
 const CONSOLE_LIMIT: Duration = Duration::from_secs(10);
 const STDOUT_LOG: &str = "stdout.log";
+const STARTUP_TAIL: usize = 40;
 const SERVER_THREAD: &str = "[Server thread/";
 const TAPED_VANILLA: &str = "vanilla";
 const TAPED_STARTUP: &str = "startup";
@@ -147,7 +148,7 @@ pub fn free_port() -> u16 {
     port
 }
 
-const VIEW_DISTANCES: [(&str, u8); 19] = [
+const VIEW_DISTANCES: [(&str, u8); 20] = [
     (wild_mobs::NOISE_SPAWNING_GROUP, wild_mobs::FAR_SPAWNING_DISTANCE),
     (wild_mobs::NOISE_TICKS_GROUP, wild_mobs::FAR_SPAWNING_DISTANCE),
     (wild_mobs::NETHER_SPAWNING_GROUP, wild_mobs::FAR_SPAWNING_DISTANCE),
@@ -159,6 +160,7 @@ const VIEW_DISTANCES: [(&str, u8); 19] = [
     ("chunks", chunks::VIEW_DISTANCE),
     ("travel", travel::VIEW_DISTANCE),
     (noise::GROUP, noise::VIEW_DISTANCE),
+    (upgraded_world::GROUP, upgraded_world::VIEW_DISTANCE),
     (worldgen_pack::GROUP, worldgen_pack::VIEW_DISTANCE),
     (speed::FLAT, speed::VIEW_DISTANCE),
     (speed::NOISE, speed::VIEW_DISTANCE),
@@ -274,22 +276,6 @@ fn prepare(dir: &Path, port: u16, setup: &Setup, group: &str, services: &str) {
     }
 }
 
-fn wait_until_ready(address: SocketAddr, what: &str) -> u64 {
-    let started = Instant::now();
-    let probe = send_frames(&[intention(PROTOCOL_VERSION, Intent::Status), status_request()]);
-    let mut accepted = 0;
-    loop {
-        let reply = exchange(address, &probe, PROBE_WAIT);
-        if !matches!(&reply, Err(error) if error.kind() == ErrorKind::ConnectionRefused) {
-            accepted += 1;
-        }
-        if reply.is_ok_and(|reply| !reply.received.is_empty()) {
-            return accepted;
-        }
-        assert!(started.elapsed() < STARTUP_LIMIT, "{what} did not start");
-        thread::sleep(PROBE_INTERVAL);
-    }
-}
 
 pub struct Side {
     pub dir: PathBuf,
@@ -380,6 +366,44 @@ impl Side {
             .count())
     }
 
+    fn wait_until_ready(&self, what: &str) -> u64 {
+        let started = Instant::now();
+        let probe = send_frames(&[intention(PROTOCOL_VERSION, Intent::Status), status_request()]);
+        let mut accepted = 0;
+        loop {
+            let reply = exchange(self.address, &probe, PROBE_WAIT);
+            if !matches!(&reply, Err(error) if error.kind() == ErrorKind::ConnectionRefused) {
+                accepted += 1;
+            }
+            if reply.is_ok_and(|reply| !reply.received.is_empty()) {
+                return accepted;
+            }
+            if let Some(status) = self.exit_status() {
+                panic!("{what} exited with {status} before it started in {}:
+{}", self.dir.display(), self.log_tail());
+            }
+            assert!(
+                started.elapsed() < STARTUP_LIMIT,
+                "{what} did not start in {}:
+{}",
+                self.dir.display(),
+                self.log_tail()
+            );
+            thread::sleep(PROBE_INTERVAL);
+        }
+    }
+
+    fn exit_status(&self) -> Option<std::process::ExitStatus> {
+        self.process.as_ref()?.child().try_wait().expect("the server can be polled")
+    }
+
+    fn log_tail(&self) -> String {
+        let log = fs::read_to_string(self.dir.join(STDOUT_LOG)).unwrap_or_default();
+        let lines: Vec<&str> = log.lines().collect();
+        lines[lines.len().saturating_sub(STARTUP_TAIL)..].join("
+")
+    }
+
     fn stop(&mut self) {
         self.write_console("stop\n");
         let started = Instant::now();
@@ -429,9 +453,9 @@ impl Pair {
             EXACT_ITEM_SERVERS.lock().expect("no exact item server lookup panicked").extend([vanilla.address, ours.address]);
         }
         if !replaying {
-            record_probes(&vanilla.dir, wait_until_ready(vanilla.address, "vanilla"));
+            record_probes(&vanilla.dir, vanilla.wait_until_ready("vanilla"));
         }
-        record_probes(&ours.dir, wait_until_ready(ours.address, "our server"));
+        record_probes(&ours.dir, ours.wait_until_ready("our server"));
         if let Some(tape) = tape.as_ref().filter(|_| !replaying) {
             copy_files(&vanilla.dir, &tape.dir.join(TAPED_STARTUP));
         }
@@ -505,7 +529,12 @@ impl Pair {
             if answered(&self.vanilla) && answered(&self.ours) {
                 return;
             }
-            assert!(started.elapsed() < CONSOLE_LIMIT, "{line} never answered {answer}");
+            assert!(
+                started.elapsed() < CONSOLE_LIMIT,
+                "{line} never answered {answer}; vanilla last said {:?}, ours {:?}",
+                self.vanilla.last_server_line(),
+                self.ours.last_server_line()
+            );
             thread::sleep(POLL);
         }
     }

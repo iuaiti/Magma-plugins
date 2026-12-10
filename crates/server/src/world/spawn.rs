@@ -9,6 +9,8 @@ use super::{ChunkState, World};
 use crate::physics::{Dimensions, Fluids, no_collision};
 
 const MAX_CANDIDATES: i64 = 1024;
+const ADVENTURE: u8 = 2;
+const SPECTATOR: u8 = 3;
 const CEILING_SPAWN_HEIGHT: i32 = 64;
 
 pub struct SpawnSearch {
@@ -22,6 +24,23 @@ pub struct SpawnSearch {
     requested: Option<(i32, i32)>,
 }
 
+#[derive(Clone, Copy)]
+pub enum SpawnRule {
+    Exact,
+    Surface,
+    Search,
+}
+
+impl SpawnRule {
+    pub fn of(default_game_mode: u8) -> SpawnRule {
+        match default_game_mode {
+            SPECTATOR => SpawnRule::Exact,
+            ADVENTURE => SpawnRule::Surface,
+            _ => SpawnRule::Search,
+        }
+    }
+}
+
 pub enum Search {
     Found([f64; 3]),
     Searching(SpawnSearch),
@@ -32,11 +51,13 @@ impl SpawnSearch {
         world: &World,
         level: usize,
         origin: (i32, i32, i32),
-        adventure: bool,
+        rule: SpawnRule,
         size: &Dimensions,
     ) -> Search {
-        if adventure {
-            return Search::Found(fixup_height(world, level, origin, size));
+        match rule {
+            SpawnRule::Exact => return Search::Found(bottom_center(origin)),
+            SpawnRule::Surface => return Search::Found(fixup_height(world, level, origin, size)),
+            SpawnRule::Search => {}
         }
         let mut radius = world.rules.int(RESPAWN_RADIUS).max(0);
         let to_border = world.levels[level]
@@ -97,8 +118,8 @@ impl SpawnSearch {
     }
 }
 
-pub fn find_spawn_now(world: &mut World, level: usize, origin: (i32, i32, i32), adventure: bool, size: &Dimensions) -> [f64; 3] {
-    let mut search = match SpawnSearch::start(world, level, origin, adventure, size) {
+pub fn find_spawn_now(world: &mut World, level: usize, origin: (i32, i32, i32), rule: SpawnRule, size: &Dimensions) -> [f64; 3] {
+    let mut search = match SpawnSearch::start(world, level, origin, rule, size) {
         Search::Found(position) => return position,
         Search::Searching(search) => search,
     };

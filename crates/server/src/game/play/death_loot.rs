@@ -47,23 +47,19 @@ impl PlayListener {
             return true;
         }
         let consumed = arena.shared.world.levels[self.level].catalyst_hears_death(position);
-        let context = Context::dying(self.vibration_source(), self.catalyst_dying(Some(source), consumed, arena));
+        let context = Context::dying(self.vibration_source(), self.catalyst_dying(source, consumed, arena));
         self.signal_between_moves(Signal::GameEvent(GameEvent::named(ENTITY_DIE), position, context));
         consumed
     }
 
-    pub(in crate::game) fn consume_experience(&mut self, arena: &Arena) -> Option<Dying> {
-        (!self.combat.experience_consumed).then(|| self.catalyst_dying(None, true, arena))
-    }
-
-    fn catalyst_dying(&mut self, lethal: Option<&DamageSource>, heard: bool, arena: &Arena) -> Dying {
+    fn catalyst_dying(&mut self, lethal: &DamageSource, heard: bool, arena: &Arena) -> Dying {
         let killer = self.combat.last_hurt_by_mob.map(|(uuid, _)| uuid);
         let game_time = arena.shared.world.levels[self.level].game_time();
         let blow = catalyst_blow(self.combat.last_blow, game_time, killer);
         if !heard {
             return Dying { experience: 0, killer, blow };
         }
-        let worn = catalyst_killer((self.combat.last_blow, self.combat.last_blow_worn.as_deref()), game_time, lethal).map(<[_]>::to_vec);
+        let worn = catalyst_killer((self.combat.last_blow, self.combat.last_blow_worn.as_deref()), game_time, Some(lethal)).map(<[_]>::to_vec);
         self.combat.experience_consumed = true;
         Dying { experience: self.experience_reward(worn.as_deref(), arena), killer, blow }
     }

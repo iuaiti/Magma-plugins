@@ -154,7 +154,7 @@ impl Game {
     }
 
     fn play_teleport_sound(&self, level: usize, position: [f64; 3]) {
-        let sound = Footstep { sound: sound_id(TELEPORT_SOUND), volume: 1.0, pitch: 1.0, position };
+        let sound = Footstep { sound: sound_id(TELEPORT_SOUND).into(), volume: 1.0, pitch: 1.0, position };
         self.play_footstep(level, &sound, PLAYERS, None);
     }
 }

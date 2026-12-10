@@ -1,4 +1,7 @@
+mod extremes;
 mod fdlibm;
+
+pub use extremes::{JavaFloat, java_clamp, java_max, java_min};
 
 pub fn log(x: f64) -> f64 {
     core_math::log(x)
@@ -34,40 +37,6 @@ pub fn log1p(x: f64) -> f64 {
 
 pub fn hypot(x: f64, y: f64) -> f64 {
     libm::hypot(x, y)
-}
-
-pub fn min_f32(a: f32, b: f32) -> f32 {
-    if a.is_nan() {
-        return a;
-    }
-    if a == 0.0 && b == 0.0 && b.is_sign_negative() {
-        return b;
-    }
-    if a <= b { a } else { b }
-}
-
-pub fn max_f32(a: f32, b: f32) -> f32 {
-    if a.is_nan() {
-        return a;
-    }
-    if a == 0.0 && b == 0.0 && a.is_sign_negative() {
-        return b;
-    }
-    if a >= b { a } else { b }
-}
-
-pub fn clamp_f32(value: f32, min: f32, max: f32) -> f32 {
-    min_f32(max, max_f32(value, min))
-}
-
-pub fn max_f64(a: f64, b: f64) -> f64 {
-    if a.is_nan() {
-        return a;
-    }
-    if a == 0.0 && b == 0.0 && a.is_sign_negative() {
-        return b;
-    }
-    if a >= b { a } else { b }
 }
 
 pub fn cos_from_sin(sin: f32, angle: f32) -> f32 {

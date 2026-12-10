@@ -18,6 +18,7 @@ const CLASSES: &str = "classes";
 const OUTPUT: &str = "stdout.gz";
 const SOURCE_SUFFIX: &str = ".java";
 const VANILLA_MARK: &[u8] = b"<vanilla>";
+const FAILED_TAIL: usize = 40;
 
 pub struct Helper<'a> {
     pub manifest_dir: &'a str,
@@ -187,7 +188,11 @@ impl Helper<'_> {
             .unwrap_or_else(|error| panic!("cannot write input of {source}: {error}"));
         let status = child.wait().unwrap_or_else(|error| panic!("java for {source} did not finish: {error}"));
         let failures: Vec<&String> = lines.iter().filter(|line| line.starts_with("failure")).collect();
-        assert!(status.success(), "{source} failed with {status}: {failures:?}");
+        let tail = lines[lines.len().saturating_sub(FAILED_TAIL)..].join("
+");
+        assert!(status.success(), "{source} failed with {status}: {failures:?}
+last output:
+{tail}");
         lines
     }
 }

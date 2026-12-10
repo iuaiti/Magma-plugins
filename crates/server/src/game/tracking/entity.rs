@@ -78,6 +78,7 @@ struct Move {
     packet: Vec<u8>,
     position: bool,
     rotation: bool,
+    head: bool,
 }
 
 impl Synced {
@@ -211,6 +212,9 @@ impl Synced {
             if motion.rotation {
                 self.last_rotation = rotation;
             }
+            if motion.head {
+                self.last_head = pack_degrees(live.head);
+            }
         } else {
             self.send_dirty_data(subject, out);
         }
@@ -305,6 +309,7 @@ impl Synced {
                 packet: play::move_entity_rot(live.id, rotation, live.on_ground),
                 position: false,
                 rotation: true,
+                head: false,
             });
         }
         let Some(delta) = encode_delta(self.base, live.position) else {
@@ -316,18 +321,20 @@ impl Synced {
         let Some(steps) = encode_steps(self.base, path) else {
             return Some(position_sync(live, path));
         };
-        let delta = if path.is_empty() { Delta::Linear(delta) } else { Delta::Stepped(&steps) };
+        let delta = if path.is_empty() { Delta::Linear(delta) } else { Delta::Stepped(&steps, live.needs_sync) };
         Some(if let Some(rotation) = turn {
             Move {
                 packet: play::move_entity_pos_rot(live.id, &delta, rotation, live.on_ground),
                 position: true,
                 rotation: true,
+                head: false,
             }
         } else {
             Move {
                 packet: play::move_entity_pos(live.id, &delta, live.on_ground),
                 position: true,
                 rotation: false,
+                head: false,
             }
         })
     }
@@ -354,11 +361,13 @@ fn encode_steps(base: [f64; 3], path: &[([f64; 3], i32)]) -> Option<Vec<([i16; 3
 }
 
 fn position_sync(live: &Live, path: &[([f64; 3], i32)]) -> Move {
-    let path = if path.is_empty() { Path::Linear(live.position) } else { Path::Stepped(path) };
+    let path = if path.is_empty() { Path::Linear(live.position) } else { Path::Stepped(path, live.needs_sync) };
+    let [y_rot, x_rot] = live.rotation;
     Move {
-        packet: play::entity_position_sync(live.id, &path, live.rotation, live.on_ground),
+        packet: play::entity_position_sync(live.id, &path, [y_rot, x_rot, live.head], live.on_ground),
         position: true,
         rotation: true,
+        head: true,
     }
 }
 

@@ -25,7 +25,7 @@ impl Game {
         let position = entity.body.position;
         self.spawn_entity(level, entity);
         if let Some(sound) = hatchling.sound {
-            let step = Footstep { sound, volume: SPAWN_VOLUME, pitch: SPAWN_PITCH, position };
+            let step = Footstep { sound: sound.into(), volume: SPAWN_VOLUME, pitch: SPAWN_PITCH, position };
             self.apply_entity_effects(level, id, position, vec![Effect::Heard(Heard { sound: step, source: BLOCKS, entity: true, except: None })]);
         }
     }

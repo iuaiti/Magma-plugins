@@ -28,6 +28,7 @@ pub enum WornSlot {
     Legs,
     Feet,
     Body,
+    Saddle,
     Offhand,
 }
 

@@ -14,7 +14,6 @@ const SOUND_SOURCES: [&str; 11] = ["master", "music", "record", "weather", "bloc
 #[derive(Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 struct File {
-    dispense: Dispense,
     bursts: BTreeMap<String, BurstEntry>,
     rocket: Rocket,
     throws: BTreeMap<String, Entry>,
@@ -25,27 +24,16 @@ struct File {
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 struct DispensedEntry {
     entity: String,
-    dispense_reach: f64,
-    dispense_lift: f64,
-    dispense_event: i32,
     dispense_spread: f64,
-    dispense_power: f32,
-    dispense_uncertainty: f32,
 }
 
 pub struct Dispensed {
     pub item: u32,
     pub entity: usize,
-    pub reach: f64,
-    pub lift: f64,
-    pub event: i32,
     pub spread: f64,
-    pub power: f32,
-    pub uncertainty: f32,
 }
 
 struct Tables {
-    dispense: Dispense,
     bursts: Vec<Burst>,
     rocket: Rocket,
     throws: Vec<Throw>,
@@ -62,10 +50,6 @@ pub struct Rocket {
     pub base_damage: f32,
     pub damage_per_star: f32,
     pub placement_offset: f64,
-    pub dispense_reach: f64,
-    pub dispense_power: f32,
-    pub dispense_uncertainty: f32,
-    pub dispense_event: i32,
     pub boost_speed: f64,
     pub boost_push: f64,
     pub boost_blend: f64,
@@ -90,16 +74,6 @@ pub struct Burst {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
-pub struct Dispense {
-    pub reach: f64,
-    pub lift: f64,
-    pub power: f32,
-    pub uncertainty: f32,
-    pub event: i32,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "kebab-case", deny_unknown_fields)]
 struct Entry {
     entity: String,
     sound: String,
@@ -108,16 +82,6 @@ struct Entry {
     pitch_offset: f32,
     power: f32,
     uncertainty: f32,
-    #[serde(default)]
-    dispense_power: Option<f32>,
-    #[serde(default)]
-    dispense_uncertainty: Option<f32>,
-    #[serde(default)]
-    dispense_reach: Option<f64>,
-    #[serde(default)]
-    dispense_lift: Option<f64>,
-    #[serde(default)]
-    dispense_event: Option<i32>,
     #[serde(default)]
     dispense_spread: Option<f64>,
 }
@@ -131,11 +95,6 @@ pub struct Throw {
     pub pitch_offset: f32,
     pub power: f32,
     pub uncertainty: f32,
-    pub dispense_power: Option<f32>,
-    pub dispense_uncertainty: Option<f32>,
-    pub dispense_reach: Option<f64>,
-    pub dispense_lift: Option<f64>,
-    pub dispense_event: Option<i32>,
     pub dispense_spread: Option<f64>,
 }
 
@@ -170,11 +129,6 @@ fn parse(text: &'static str) -> Result<Tables, String> {
             pitch_offset: entry.pitch_offset,
             power: entry.power,
             uncertainty: entry.uncertainty,
-            dispense_power: entry.dispense_power,
-            dispense_uncertainty: entry.dispense_uncertainty,
-            dispense_reach: entry.dispense_reach,
-            dispense_lift: entry.dispense_lift,
-            dispense_event: entry.dispense_event,
             dispense_spread: entry.dispense_spread,
         });
     }
@@ -183,16 +137,11 @@ fn parse(text: &'static str) -> Result<Tables, String> {
         dispensed.push(Dispensed {
             item: item_id(&item_name)?,
             entity: projectile_id(&entry.entity)?,
-            reach: entry.dispense_reach,
-            lift: entry.dispense_lift,
-            event: entry.dispense_event,
             spread: entry.dispense_spread,
-            power: entry.dispense_power,
-            uncertainty: entry.dispense_uncertainty,
         });
     }
     let bursts = parse_bursts(file.bursts)?;
-    Ok(Tables { dispense: file.dispense, bursts, rocket: file.rocket, throws, dispensed })
+    Ok(Tables { bursts, rocket: file.rocket, throws, dispensed })
 }
 
 fn parse_bursts(entries: BTreeMap<String, BurstEntry>) -> Result<Vec<Burst>, String> {
@@ -226,10 +175,6 @@ pub fn throw_of(item: u32) -> Option<&'static Throw> {
 
 pub fn dispensed_of(item: u32) -> Option<&'static Dispensed> {
     THROWS.dispensed.iter().find(|dispensed| dispensed.item == item)
-}
-
-pub fn dispense() -> &'static Dispense {
-    &THROWS.dispense
 }
 
 pub fn burst(entity: usize) -> &'static Burst {

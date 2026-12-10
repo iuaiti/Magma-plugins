@@ -43,7 +43,7 @@ pub fn tick_start(entity: &mut Entity, effects: &mut Vec<Effect>) -> bool {
 
 fn freeze(entity: &mut Entity, effects: &mut Vec<Effect>) -> bool {
     let thinking = !entity.removed && health(&entity.data) > 0.0 && !no_ai(&entity.data);
-    let afflicted = entity.in_powder_snow;
+    let afflicted = entity.freezing_in_powder_snow();
     let silent = entity.data.boolean(SILENT);
     let block = entity.body.block_position();
     let Entity { data, behavior, .. } = entity;
@@ -108,15 +108,6 @@ pub fn tick_end(entity: &mut Entity) {
 
 pub fn climbing(data: &SynchedData) -> bool {
     spider::is_climbing(data)
-}
-
-pub fn ignores_effect(kind: usize, effect: usize) -> bool {
-    let name = calcite_data::entity_types()[kind].name;
-    match name {
-        spider::SPIDER | spider::CAVE_SPIDER => spider::ignores_effect(effect),
-        super::wither::WITHER => effect == calcite_data::effect_ids::WITHER,
-        name => skeleton::Skeleton::create(name).is_some_and(|skeleton| skeleton.ignores_effect(effect)),
-    }
 }
 
 pub fn ai_step(entity: &mut Entity, effects: &mut Vec<Effect>) {

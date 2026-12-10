@@ -52,12 +52,14 @@ pub fn run(game: &mut Game, source: &Source, finder: &Finder, options: &RunOptio
         return Ok(0);
     }
     game.game_tests.forget_failed();
-    let count = infos.len() as i32;
-    game.send_success(source, || Text::translatable("commands.test.run.running", vec![Tag::Int(count)]).into_tag(), false);
-    let ids = add_infos(game, infos);
+    let (manual, automatic): (Vec<GameTestInfo>, Vec<GameTestInfo>) = infos.into_iter().partition(|info| info.test.manual_only);
+    let to_run = if automatic.is_empty() { manual } else { automatic };
+    let count = to_run.len() as i32;
+    let ids = add_infos(game, to_run);
     let batches = batch_infos(&mut game.game_tests, &ids, MAX_TESTS_PER_BATCH);
     let grid = Grid::new(source.clone(), options.tests_per_row, false);
     let runner = Runner::new(batches, Spawner::InPlace, Spawner::Grid, Some(grid));
+    game.send_success(source, || Text::translatable("commands.test.run.running", vec![Tag::Int(count)]).into_tag(), false);
     Ok(game.track_and_start_runner(source, runner))
 }
 

@@ -2,6 +2,7 @@ mod save;
 
 pub use save::BOSS_BARS_FILE;
 
+use calcite_math::JavaFloat;
 use std::borrow::Borrow;
 
 use calcite_java::{JavaHash, JavaHashMap, JavaHashSet, identifier_hash, uuid_hash};
@@ -208,7 +209,7 @@ impl BossBar {
 }
 
 fn fraction(value: i32, max: i32) -> f32 {
-    (value as f32 / max as f32).clamp(0.0, 1.0)
+    (value as f32 / max as f32).java_clamp(0.0, 1.0)
 }
 
 #[derive(Default)]

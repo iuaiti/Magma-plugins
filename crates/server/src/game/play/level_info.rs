@@ -38,10 +38,8 @@ pub fn common_spawn_info<'a>(
     SpawnInfo {
         dimension_type: entered.type_id,
         dimension: &entered.name,
-        hashed_seed: world.hashed_seed,
         game_type: i32::from(game_mode),
         previous_game_type: previous_game_mode,
-        is_debug: world.is_debug,
         is_flat: world.is_flat,
         last_death: last_death.map(|place| {
             let [x, y, z] = place.position;

@@ -173,12 +173,17 @@ final class HarnessAxolotl extends Axolotl implements MobShell.Recorded {
     }
 
     @Override
+    public boolean isInLiquid() {
+        return this.isInWater() || this.isInLava();
+    }
+
+    @Override
     public boolean isInLava() {
         return false;
     }
 
     @Override
-    public boolean isInFluidDeeperThan(double depth, TagKey<Fluid> fluid) {
+    public boolean isFluidDeepEnoughToSwim(TagKey<Fluid> fluid) {
         return false;
     }
 

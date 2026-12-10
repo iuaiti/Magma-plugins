@@ -114,7 +114,7 @@ pub struct EntityFacts {
     pub saved: Option<Compound>,
     pub living: bool,
     pub state: EntityState,
-    pub worn: Option<Box<[ItemStack; 5]>>,
+    pub worn: Option<Box<[ItemStack; 6]>>,
     pub effects: Vec<EffectFacts>,
     pub tags: Vec<String>,
     pub passengers: Vec<EntityFacts>,

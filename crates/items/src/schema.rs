@@ -3,7 +3,6 @@ use calcite_nbt::Tag;
 use calcite_protocol::{DecodeError, Reader};
 
 use crate::decode::Context;
-use crate::registries;
 use crate::value::{Patch, Value};
 
 pub enum Schema {
@@ -120,7 +119,6 @@ pub enum Preset {
     Enum(u16),
     EmptyList,
     EmptyPatch,
-    Reference(&'static str, &'static str),
     Built(fn() -> Value),
 }
 
@@ -151,10 +149,6 @@ impl Preset {
             Preset::Enum(index) => Value::Enum(index),
             Preset::EmptyList => Value::List(Vec::new()),
             Preset::EmptyPatch => Value::Patch(Patch::default()),
-            Preset::Reference(registry, name) => Value::Reference(
-                registries::id_of(registry, name)
-                    .unwrap_or_else(|| panic!("{name} is missing from {registry}")),
-            ),
             Preset::Built(build) => build(),
         }
     }

@@ -83,6 +83,7 @@ pub fn place_new_player(
         spawn,
         information,
         latency,
+        debug,
     } = joining;
     let Newcomer { connection, address, entity_id, transferred } = newcomer;
     let uuid = uuid_to_string(profile.id);
@@ -257,6 +258,8 @@ pub fn place_new_player(
         keep_alive: KeepAlive::new(now, latency),
         movement: Movement::new(body, FIRST_TELEPORT),
         last_action: now,
+        packet_failed: false,
+        debug,
         last_input: 0,
         store_facts: super::StoreFacts::default(),
         chunks,

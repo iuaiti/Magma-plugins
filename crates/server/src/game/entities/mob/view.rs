@@ -1,3 +1,4 @@
+use calcite_data::FluidType;
 use calcite_ai::{
     AnimalGlimpse, AnimalView, Controlled, Controls, Fluid, Glimpse, Home, Hops, MobView, PlayerGlimpse, Sensing,
 };
@@ -397,8 +398,9 @@ impl<'a> MobView for MobCtx<'a> {
 
     fn fluid_height(&self, fluid: Fluid) -> f64 {
         match fluid {
-            Fluid::Water | Fluid::Floatable => self.wetness.contact.height(true),
-            Fluid::Lava => self.wetness.contact.height(false),
+            Fluid::Water => self.wetness.contact.height(FluidType::is_water),
+            Fluid::Floatable => self.wetness.contact.height(FluidType::is_entity_floatable),
+            Fluid::Lava => self.wetness.contact.height(FluidType::is_lava),
         }
     }
 
@@ -407,11 +409,11 @@ impl<'a> MobView for MobCtx<'a> {
     }
 
     fn in_lava(&self) -> bool {
-        !self.first_tick && self.wetness.contact.is_in(false)
+        self.wetness.in_lava()
     }
 
     fn in_water(&self) -> bool {
-        self.wetness.touching_water
+        self.wetness.in_water()
     }
 
     fn on_fire(&self) -> bool {
@@ -575,7 +577,7 @@ impl MobCtx<'_> {
         };
         let mut cache = self.me.world.levels[self.me.level].path_types.borrow_mut();
         let max_fall_distance = super::navigation::max_fall_distance(&self.fall());
-        let soaking = super::navigation::Soaking::of(self.wetness, self.first_tick);
+        let soaking = super::navigation::Soaking::of(self.wetness);
         let creaking_home = matches!(self.hostile.as_deref(), Some(super::hostile::Hostile::Creaking(_))).then(|| super::hostile::creaking_home(self.data)).flatten();
         let (own, inherited) = match self.reins.as_deref_mut() {
             Some(reins) => (&mut reins.navigation, reins.inherits_malus.then_some(&mut self.navigation.malus)),

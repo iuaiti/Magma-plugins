@@ -53,7 +53,7 @@ pub fn unable_to_move_to_owner<C: TamableView>(mob: &C) -> bool {
 }
 
 pub fn should_try_teleport_to_owner<C: TamableView>(mob: &C) -> bool {
-    mob.owner().is_some_and(|owner| mob.distance_to_sqr(owner.glimpse.position) >= TELEPORT_DISTANCE_SQR)
+    mob.owner().is_some_and(|owner| mob.distance_to_sqr(owner.glimpse.position) >= TELEPORT_DISTANCE_SQR && owner.same_level)
 }
 
 pub fn try_to_teleport_to_owner<C: TamableView>(mob: &mut C) {

@@ -19,6 +19,7 @@ mod bonemeal;
 mod block_item;
 mod block_use;
 mod blocking;
+mod held_sound;
 mod breath;
 mod camera;
 pub mod body;
@@ -137,7 +138,7 @@ mod wear;
 
 pub use advancements::{Broadcast, Hooked, Hurt, KillingBlow, PendingReward, PlayerAdvancements, advancement_name};
 pub use breaking::{BlockDrop, item_name};
-pub use transforming::InteractDrop;
+pub use transforming::{InteractDrop, chest_partner, optional_state, particle_event};
 pub use advancing::Granting;
 pub use combat::{Aim, Arena, Attackers, Culprit, DamageSource, Tamer, WORN_SLOTS};
 pub use gliding::can_glide_using;
@@ -168,7 +169,8 @@ pub use chest_vehicles::ChestVehicle;
 pub use sight::{DirtyData, Emblem, Leaver, Live, Signal, Watcher, WaypointReceiver, WaypointSource};
 pub use slots::SlotWrite;
 pub use store_facts::{Leaving, StoreFacts, TeleportFacts};
-pub use blocking::{HeldSound, Rebound, ShieldSound, angle_to, held_sound, rebound, shove_from};
+pub use blocking::{Rebound, ShieldSound, angle_to, rebound, shove_from, zero_damage_blocked};
+pub use held_sound::{HeldSound, equip_sound_on, held_equip_sound, held_sound};
 pub use shoulders::ShoulderRespawn;
 pub use struck::{Blow, Shove, Shoves, pushing};
 pub use block_item::Used;
@@ -177,6 +179,7 @@ pub use attack::AttackRange;
 pub use swing::{ATTACK_ANIMATION, MAIN_HAND, OFF_HAND, SwingAnimation, Swinging, animation_of};
 pub use wear::{Wear, break_event};
 
+use calcite_data::FluidType;
 use crate::outbox::Outbox;
 use calcite_data::game_rule_ids::SPECTATORS_GENERATE_CHUNKS;
 use calcite_items::EquipmentSlot;
@@ -187,6 +190,7 @@ use calcite_protocol::play::{self, PlayerAction, PlayerEntry, Serverbound};
 
 
 use super::Shared;
+use super::client_debug::ClientDebugInfo;
 use super::component::{self, Decoding};
 use super::filtering::Awaited;
 use super::scoreboard::Scoreboard;
@@ -266,6 +270,8 @@ pub struct PlayListener {
     keep_alive: KeepAlive,
     movement: Movement,
     last_action: u64,
+    packet_failed: bool,
+    debug: ClientDebugInfo,
     last_input: u8,
     store_facts: StoreFacts,
     chunks: ChunkView,
@@ -654,6 +660,12 @@ impl PlayListener {
                 Some(reason) => Err(reason),
                 None => Ok(Moved::Stayed),
             },
+            Serverbound::CustomPayload(payload) => {
+                if let Err(failure) = self.debug.receive(&payload) {
+                    self.fail_packet(&failure.packet, &failure.exception);
+                }
+                Ok(Moved::Stayed)
+            }
             Serverbound::PingRequest(_) | Serverbound::CookieResponse | Serverbound::Ignored => Ok(Moved::Stayed),
         };
         if matches!(moved, Ok(Moved::Stayed)) {
@@ -695,7 +707,7 @@ impl PlayListener {
     pub fn award_movement(&mut self, delta: [f64; 3], commands: &Outbox, shared: &Shared, scores: &mut Scores) {
         let on_ground = self.movement.body.on_ground;
         let landed_in_liquid = self.movement.body.delta[1] < f64::from(LANDED_DRIFT) && (self.in_water() || self.in_lava());
-        let (swimming, eyes_in_water, in_water) = (self.is_swimming(), self.movement.wetness.contact.eyes_in(true), self.in_water());
+        let (swimming, eyes_in_water, in_water) = (self.is_swimming(), self.movement.wetness.contact.eyes_in(FluidType::is_water), self.in_water());
         let asked = !(on_ground || landed_in_liquid) || delta != [0.0; 3] && !(swimming || eyes_in_water || in_water);
         let climbing = asked && self.situated(shared, commands, |movement, situation| movement.body.on_climbable(&situation.place, &situation.physique));
         let gait = Gait {

@@ -172,7 +172,7 @@ final class HarnessPhantom extends Phantom implements MobShell.Recorded {
     }
 
     @Override
-    public boolean isInFluidDeeperThan(double depth, TagKey<Fluid> fluid) {
+    public boolean isFluidDeepEnoughToSwim(TagKey<Fluid> fluid) {
         return false;
     }
 

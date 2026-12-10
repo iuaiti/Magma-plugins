@@ -2,8 +2,8 @@ use calcite_data::attribute_ids::{ARMOR, ARMOR_TOUGHNESS, KNOCKBACK_RESISTANCE, 
 use crate::game::entities::ENTITY_DAMAGE;
 use calcite_data::damage_tags::{
     BYPASSES_ARMOR, BYPASSES_COOLDOWN, BYPASSES_EFFECTS, BYPASSES_INVULNERABILITY,
-    BYPASSES_RESISTANCE, DAMAGES_HELMET, IS_DROWNING, IS_FALL, IS_FIRE, IS_FREEZING, NO_IMPACT,
-    NO_KNOCKBACK,
+    BYPASSES_RESISTANCE, DAMAGES_HELMET, IS_DROWNING, IS_FALL, IS_FIRE, IS_FREEZING, NO_HURT_SOUND,
+    NO_IMPACT, NO_KNOCKBACK,
 };
 use calcite_data::damage_type_ids::{ENDER_PEARL, PLAYER_ATTACK, THORNS};
 use calcite_data::effect_ids::{FIRE_RESISTANCE, INFESTED, RESISTANCE};
@@ -24,7 +24,8 @@ use crate::game::combat_rules::{ARMOR_EFFECTIVENESS, damage_after_armor, knockba
 use crate::game::effect_rules::damage_after_resistance;
 use crate::game::Shared;
 use crate::world::game_events::Blow;
-use crate::game::sounds::{PLAYERS, PlacedSound, SoundEvent, sound_packet};
+use crate::game::sounds::{PLAYERS, PlacedSound, SoundEvent, event_packet, sound_id, sound_packet};
+use calcite_protocol::play::Sound;
 use crate::outbox::Outbox;
 
 const EASY: u8 = 1;
@@ -79,7 +80,11 @@ pub fn catalyst_killer<'a>((last, remembered): (Option<(Blow, i64)>, Option<&'a 
 }
 
 pub fn stat_amount(amount: f32) -> Option<i32> {
-    (amount > 0.0 && amount < STAT_LIMIT).then(|| (amount * STAT_SCALE).round() as i32)
+    (amount > 0.0).then_some(amount).and_then(capped_stat)
+}
+
+fn capped_stat(amount: f32) -> Option<i32> {
+    (amount < STAT_LIMIT).then(|| (amount * STAT_SCALE).round() as i32)
 }
 
 impl PlayListener {
@@ -163,7 +168,7 @@ impl PlayListener {
                 _ => {}
             }
         }
-        if damage == 0.0 || source.is(IS_FIRE) && self.effects.has(FIRE_RESISTANCE) {
+        if damage == 0.0 && !source.knocks_back_at_zero_damage() || source.is(IS_FIRE) && self.effects.has(FIRE_RESISTANCE) {
             return false;
         }
         if self.is_sleeping() {
@@ -174,9 +179,9 @@ impl PlayListener {
         damage = damage.max(0.0);
         let original = damage;
         let blocked = self.apply_item_blocking(source, damage, arena);
-        let blocked_amount = blocked.as_ref().map_or(0.0, |blocked| blocked.amount);
-        damage -= blocked_amount;
-        let blocking = blocked_amount > 0.0;
+        let blocked_amount = blocked.as_ref().map(|blocked| blocked.amount);
+        damage -= blocked_amount.unwrap_or(0.0);
+        let blocking = blocked.is_some();
         if source.is(DAMAGES_HELMET) && self.inventory.item_by_slot(EquipmentSlot::Head).is_some_and(|stack| !stack.is_empty()) {
             self.hurt_helmet(source, damage, arena);
             damage *= HELMET_FACTOR;
@@ -223,7 +228,7 @@ impl PlayListener {
                 self.die(source, arena);
             }
         } else if full {
-            self.play_voice(source.data().hurt_sound, arena);
+            self.play_hurt_sound(source, arena);
             self.play_secondary_hurt_sound(source, arena);
         }
         if !blocking || damage > 0.0 {
@@ -236,7 +241,7 @@ impl PlayListener {
             self.infest(arena.shared);
         }
         let facts = source.hurt((original, damage, blocking));
-        let blocked_stat = stat_amount(blocked_amount);
+        let blocked_stat = blocked_amount.and_then(capped_stat);
         match facts.blow.source.is_some() || facts.blow.direct.is_some() {
             true => self.signal(Signal::Struck(Box::new(facts.clone()), blocked_stat)),
             false => self.struck(&facts, blocked_stat, arena),
@@ -389,12 +394,15 @@ impl PlayListener {
     }
 
     pub(super) fn play_sound_to_others(&mut self, sound: &'static str, volume: f32, pitch: f32, shared: &Shared) {
-        let event = SoundEvent { name: sound, source: PLAYERS };
+        self.play_event_to_others(sound_id(sound).into(), volume, pitch, shared);
+    }
+
+    pub(super) fn play_event_to_others(&mut self, event: calcite_data::SoundEvent, volume: f32, pitch: f32, shared: &Shared) {
         let position = self.movement.body.position;
         let seed = shared.world.levels[self.level].sound_seeds.borrow_mut().next_long();
-        let packet = sound_packet(&event, position, volume, pitch, seed);
+        let (packet, range) = event_packet(event, &Sound { source: PLAYERS, position, volume, pitch, seed });
         self.signal(Signal::Announce(Broadcast::Sound(PlacedSound {
-            range: None,
+            range,
             level: self.level,
             position,
             volume,
@@ -402,8 +410,14 @@ impl PlayListener {
         })));
     }
 
+    fn play_hurt_sound(&mut self, source: &DamageSource, arena: &Arena) {
+        if !source.is(NO_HURT_SOUND) {
+            self.play_voice(source.data().hurt_sound, arena);
+        }
+    }
+
     fn play_secondary_hurt_sound(&mut self, source: &DamageSource, arena: &Arena) {
-        if source.kind != THORNS.get() {
+        if self.entity_data.silent() || source.kind != THORNS.get() {
             return;
         }
         self.play_sound_to_all(THORNS_SOUND, 1.0, 1.0, arena.commands, arena.shared);

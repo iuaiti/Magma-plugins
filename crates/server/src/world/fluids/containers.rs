@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use calcite_data::{BlockState, FluidState, FluidType, LiquidContainer};
+use calcite_data::{BlockState, FluidState, LiquidContainer};
 
 use super::super::Level;
 use super::super::blocks::{Pos, UPDATE_ALL, sound_event};
@@ -15,8 +15,8 @@ const DOUBLE: &str = "double";
 static EXTINGUISH_FIRE: LazyLock<u32> = LazyLock::new(|| sound_event("minecraft:entity.generic.extinguish_fire"));
 static PLACE_IN_WATER: LazyLock<u32> = LazyLock::new(|| sound_event("minecraft:block.dried_ghast.place_in_water"));
 
-pub fn can_place_liquid(state: BlockState, fluid: FluidType, creative: bool) -> bool {
-    let takes_water = fluid == *WATER;
+pub fn can_place_liquid(state: BlockState, fluid: FluidState, creative: bool) -> bool {
+    let takes_water = is_water_source(fluid);
     match state.block().liquid_container() {
         LiquidContainer::None | LiquidContainer::Refuses => false,
         LiquidContainer::Barrier => creative && takes_water,
@@ -27,6 +27,10 @@ pub fn can_place_liquid(state: BlockState, fluid: FluidType, creative: bool) -> 
     }
 }
 
+fn is_water_source(fluid: FluidState) -> bool {
+    fluid.kind() == *WATER && fluid.is_source()
+}
+
 impl Level {
     pub fn place_liquid(&mut self, pos: Pos, state: BlockState, fluid: FluidState) -> bool {
         let rule = state.block().liquid_container();
@@ -35,7 +39,7 @@ impl Level {
             LiquidContainer::Slab => value(state, TYPE) != Some(DOUBLE),
             _ => true,
         };
-        if !accepts || is_true(state, WATERLOGGED) || fluid.kind() != *WATER {
+        if !accepts || is_true(state, WATERLOGGED) || !is_water_source(fluid) {
             return false;
         }
         let waterlogged = with_bool(state, WATERLOGGED, true);

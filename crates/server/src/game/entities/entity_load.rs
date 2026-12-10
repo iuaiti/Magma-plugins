@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_nbt::{Compound, Tag};
 use calcite_protocol::play::EntityValue;
 
@@ -40,9 +41,9 @@ impl Entity {
         self.body.delta = motion.map(|value| if value.abs() > MAX_LOADED_MOTION { 0.0 } else { value });
         self.body.needs_sync = true;
         self.body.position = [
-            x.clamp(-MAX_HORIZONTAL, MAX_HORIZONTAL),
-            y.clamp(-MAX_VERTICAL, MAX_VERTICAL),
-            z.clamp(-MAX_HORIZONTAL, MAX_HORIZONTAL),
+            x.java_clamp(-MAX_HORIZONTAL, MAX_HORIZONTAL),
+            y.java_clamp(-MAX_VERTICAL, MAX_VERTICAL),
+            z.java_clamp(-MAX_HORIZONTAL, MAX_HORIZONTAL),
         ];
         self.body.rotation = [rotation[0], pitch(rotation[1])];
         self.body.fall_distance = input.double_kept("fall_distance", 0.0, self.body.fall_distance);

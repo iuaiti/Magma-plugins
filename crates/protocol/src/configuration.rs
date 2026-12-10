@@ -4,12 +4,12 @@ use calcite_nbt::{Accounter, Tag};
 
 use crate::component::Component;
 use crate::cookie;
+use crate::custom_payload::{self, BRAND_CHANNEL, Payload};
 use crate::inbound::{self, PacketError, Table};
 use crate::reader::{DecodeError, MAX_STRING, Reader};
 use crate::writer::{EncodeError, write_utf, write_varint};
 
 const MAX_LANGUAGE_LENGTH: usize = 16;
-const MAX_DISCARDED_PAYLOAD: usize = 32767;
 const MAX_KNOWN_PACKS: usize = 64;
 const MAX_CLICK_PAYLOAD: usize = 65536;
 const CLICK_PAYLOAD_QUOTA: u64 = 32768;
@@ -17,7 +17,6 @@ const CLICK_PAYLOAD_DEPTH: u32 = 16;
 const RESOURCE_PACK_ACTIONS: i32 = 8;
 const CHAT_VISIBILITIES: i32 = 3;
 const PARTICLE_STATUSES: i32 = 3;
-const BRAND_CHANNEL: &str = "minecraft:brand";
 const MAX_PACK_HASH: usize = 40;
 const BUG_REPORT_LINK: i32 = 0;
 
@@ -50,8 +49,7 @@ pub struct KnownPack {
 pub enum Serverbound {
     ClientInformation(ClientInformation),
     CookieResponse,
-    Brand(String),
-    CustomPayload,
+    CustomPayload(Payload),
     FinishConfiguration,
     KeepAlive(i64),
     Pong,
@@ -71,10 +69,7 @@ impl Serverbound {
                 cookie::read_response(reader)?;
                 Ok(Serverbound::CookieResponse)
             }
-            serverbound::CUSTOM_PAYLOAD => Ok(match read_custom_payload(reader)? {
-                Some(brand) => Serverbound::Brand(brand),
-                None => Serverbound::CustomPayload,
-            }),
+            serverbound::CUSTOM_PAYLOAD => Ok(Serverbound::CustomPayload(custom_payload::read(reader)?)),
             serverbound::FINISH_CONFIGURATION => Ok(Serverbound::FinishConfiguration),
             serverbound::KEEP_ALIVE => Ok(Serverbound::KeepAlive(reader.i64()?)),
             serverbound::PONG => {
@@ -134,16 +129,6 @@ pub(crate) fn read_resource_pack(reader: &mut Reader) -> Result<(u128, i32), Dec
         return Err(DecodeError::BadEnum);
     }
     Ok((id, action))
-}
-
-pub(crate) fn read_custom_payload(reader: &mut Reader) -> Result<Option<String>, DecodeError> {
-    if reader.identifier()? == BRAND_CHANNEL {
-        return Ok(Some(reader.utf(MAX_STRING)?));
-    }
-    if reader.rest().len() > MAX_DISCARDED_PAYLOAD {
-        return Err(DecodeError::TooLarge);
-    }
-    Ok(None)
 }
 
 pub(crate) fn read_click_payload(reader: &mut Reader) -> Result<(), DecodeError> {

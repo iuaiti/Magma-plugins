@@ -83,14 +83,14 @@ expires-unloaded = true
 [statuses."minecraft:structure_references"]
 generation = [{ status = "minecraft:structure_starts", radius = 8 }]
 
+[statuses."minecraft:noise_biomes"]
+generation = [{ status = "minecraft:empty", radius = 8 }]
+
 [statuses."minecraft:biomes"]
-generation = [{ status = "minecraft:structure_starts", radius = 8 }]
+generation = [{ status = "minecraft:noise_biomes", radius = 1 }]
 
 [statuses."minecraft:terrain"]
-generation = [
-    { status = "minecraft:structure_starts", radius = 8 },
-    { status = "minecraft:biomes", radius = 1 },
-]
+generation = [{ status = "minecraft:structure_starts", radius = 8 }]
 write-radius = 0
 
 [statuses."minecraft:features"]
@@ -107,6 +107,6 @@ generation = [{ status = "minecraft:initialize_light", radius = 1 }]
 loading = [{ status = "minecraft:initialize_light", radius = 1 }]
 
 [statuses."minecraft:spawn"]
-generation = [{ status = "minecraft:biomes", radius = 1 }]
+generation = [{ status = "minecraft:features", radius = 1 }]
 
 [statuses."minecraft:full"]

@@ -263,7 +263,7 @@ impl Script {
                 let context = self.context(words[1]);
                 let (block, fluid) = (clip_block(words[2]), clip_fluid(words[3]));
                 let clip_context =
-                    ClipContext { from: point(&words, 4), to: point(&words, 7), block, fluid, collision: &context, instant_nether_portals: false };
+                    ClipContext { from: point(&words, 4), to: point(&words, 7), block, fluid, collision: &context };
                 out.push(format!("{label} {}", hit_text(&clip(&view, &clip_context))));
             }
             "walk" => {
@@ -332,7 +332,6 @@ fn clip_block(name: &str) -> ClipBlock {
         "collider" => ClipBlock::Collider,
         "outline" => ClipBlock::Outline,
         "visual" => ClipBlock::Visual,
-        "falldamage_resetting" => ClipBlock::FallDamageResetting,
         other => panic!("unknown clip block {other}"),
     }
 }

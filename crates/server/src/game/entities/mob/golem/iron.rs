@@ -93,7 +93,7 @@ pub fn repair_with(entity: &mut Entity, player: &Interactor) -> Option<Interacte
     let pitch = 1.0 + (random.next_float() - random.next_float()) * REPAIR_PITCH_SPREAD;
     let mut effects = Vec::new();
     if !entity.data.boolean(SILENT) {
-        let step = Footstep { sound: sound_id(REPAIR_SOUND), volume: 1.0, pitch, position: entity.body.position };
+        let step = Footstep { sound: sound_id(REPAIR_SOUND).into(), volume: 1.0, pitch, position: entity.body.position };
         effects.push(Effect::Sound(step, mob_mut(&mut entity.behavior).sound_source()));
     }
     Some(Interacted { swing: Some(Swing::Predicted), held: Held::Consumed, effects })

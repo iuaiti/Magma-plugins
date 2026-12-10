@@ -6,13 +6,12 @@ use calcite_random::RandomSource;
 
 use super::Level;
 use super::blocks::{Pos, UPDATE_ALL, named};
-use super::fluids::{lava, water};
+use super::fluids::water;
 use super::game_events::{BLOCK_CHANGE, Context};
 use super::interaction::value;
 use super::speleothem::{find_root, find_tip, find_vertical, is_free_hanging_stalactite, is_stalactite, is_stalactite_start};
 
-const WATER_TRANSFER: f32 = 0.175_781_25;
-const LAVA_TRANSFER: f32 = 0.058_593_75;
+const MINIMUM_TRANSFER: f32 = 0.175_781_25;
 const MAX_DRIP_SEARCH: i32 = 11;
 const DRIP_EVENT: i32 = 1504;
 const WATER_INTO_CAULDRON: i32 = 1047;
@@ -30,12 +29,10 @@ static LAVA_CAULDRON: LazyLock<Block> = LazyLock::new(|| named("minecraft:lava_c
 struct FluidAbove {
     pos: Pos,
     fluid: FluidType,
+    source: bool,
     state: BlockState,
 }
 
-fn fills_cauldrons(fluid: FluidType) -> bool {
-    fluid == water() || fluid == lava()
-}
 
 fn receives_drip(state: BlockState, fluid: FluidType) -> bool {
     match state.block().cauldron() {
@@ -53,18 +50,16 @@ impl Level {
     }
 
     fn transfer_fluid(&mut self, state: BlockState, pos: Pos, roll: f32) {
-        if roll > WATER_TRANSFER || !is_stalactite_start(self, state, pos) {
+        if roll > MINIMUM_TRANSFER || !is_stalactite_start(self, state, pos) {
             return;
         }
-        let Some(above) = self.fluid_above_stalactite(state, pos) else {
+        let Some(above) = self.fluid_above_stalactite(state, pos).filter(|above| above.source) else {
             return;
         };
-        let chance = match above.fluid {
-            fluid if fluid == water() => WATER_TRANSFER,
-            fluid if fluid == lava() => LAVA_TRANSFER,
-            _ => return,
+        let Some(chance) = above.fluid.dripstone_transfer_probability() else {
+            return;
         };
-        if roll >= chance {
+        if f64::from(roll) >= chance {
             return;
         }
         let Some(tip) = find_tip(self, state, pos, MAX_DRIP_SEARCH, false) else {
@@ -94,12 +89,13 @@ impl Level {
         let root = find_root(self, state, pos, MAX_DRIP_SEARCH)?;
         let above = Direction::Up.relative(root);
         let above_state = self.block(above);
-        let fluid = if above_state.block() == *MUD && !self.block_flag(calcite_data::env_ids::WATER_EVAPORATES, above) {
-            water()
+        let (fluid, source) = if above_state.block() == *MUD && !self.block_flag(calcite_data::env_ids::WATER_EVAPORATES, above) {
+            (water(), true)
         } else {
-            self.fluid(above).kind()
+            let fluid = self.fluid(above);
+            (fluid.kind(), fluid.is_source())
         };
-        Some(FluidAbove { pos: above, fluid, state: above_state })
+        Some(FluidAbove { pos: above, fluid, source, state: above_state })
     }
 
     fn fillable_cauldron_below(&self, tip: Pos, fluid: FluidType) -> Option<Pos> {
@@ -124,8 +120,8 @@ impl Level {
         };
         let Some(fluid) = self
             .fluid_above_stalactite(self.block(stalactite), stalactite)
+            .filter(|above| above.source)
             .map(|above| above.fluid)
-            .filter(|&fluid| fills_cauldrons(fluid))
         else {
             return;
         };

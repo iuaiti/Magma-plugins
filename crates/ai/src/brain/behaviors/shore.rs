@@ -29,6 +29,8 @@ pub const SUPPORTS_FROGSPAWN: &str = "minecraft:supports_frogspawn";
 pub trait ShoreView: BrainMob {
     fn fluid_in_tag(&self, block: [i32; 3], tag: &str) -> bool;
 
+    fn fluid_source_in_tag(&self, block: [i32; 3], tag: &str) -> bool;
+
     fn block_in_tag(&self, block: [i32; 3], tag: &str) -> bool;
 
     fn fluid_empty(&self, block: [i32; 3]) -> bool;
@@ -131,7 +133,7 @@ impl<C: ShoreView> Trigger<C> for TryFindLiquid {
 
     fn run(&mut self, mob: &mut C, time: i64) -> bool {
         let own = mob.body().block_position();
-        if mob.fluid_in_tag(own, self.fluid_tag) {
+        if mob.fluid_source_in_tag(own, self.fluid_tag) {
             return false;
         }
         if time < self.next_ok_start_time {
@@ -142,7 +144,7 @@ impl<C: ShoreView> Trigger<C> for TryFindLiquid {
         let mut found = None;
         let liquids = ManhattanBox::new(own, range, range, range)
             .filter(|&block| differs_horizontally(block, own))
-            .filter(|&block| mob.liquid_block(block) && mob.fluid_in_tag(block, self.fluid_tag));
+            .filter(|&block| mob.liquid_block(block) && mob.fluid_source_in_tag(block, self.fluid_tag));
         for block in liquids {
             if mob.is_air(offset(block, [0, 1, 0])) {
                 found = Some(block);
@@ -178,7 +180,7 @@ impl TryFindLandNearLiquid {
         }
         HORIZONTAL.iter().any(|&direction| {
             let side = offset(block, direction);
-            mob.is_air(side) && mob.fluid_in_tag(below(side), self.fluid_tag)
+            mob.is_air(side) && mob.fluid_source_in_tag(below(side), self.fluid_tag)
         })
     }
 }
@@ -190,7 +192,7 @@ impl<C: ShoreView> Trigger<C> for TryFindLandNearLiquid {
 
     fn run(&mut self, mob: &mut C, time: i64) -> bool {
         let own = mob.body().block_position();
-        if mob.fluid_in_tag(own, self.fluid_tag) {
+        if mob.fluid_source_in_tag(own, self.fluid_tag) {
             return false;
         }
         if time < self.next_ok_start_time {
@@ -211,7 +213,7 @@ pub struct TryLaySpawnOnFluidNearLand;
 
 impl TryLaySpawnOnFluidNearLand {
     fn supports_spawn<C: ShoreView>(mob: &C, block: [i32; 3]) -> bool {
-        mob.top_face_empty(block) && (mob.fluid_in_tag(block, SUPPORTS_FROGSPAWN) || mob.block_in_tag(block, SUPPORTS_FROGSPAWN))
+        mob.top_face_empty(block) && (mob.fluid_source_in_tag(block, SUPPORTS_FROGSPAWN) || mob.block_in_tag(block, SUPPORTS_FROGSPAWN))
     }
 }
 

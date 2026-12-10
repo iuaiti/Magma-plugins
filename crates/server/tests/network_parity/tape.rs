@@ -226,6 +226,11 @@ impl Tape {
 impl Drop for Tape {
     fn drop(&mut self) {
         if !self.replaying {
+            if self.dir.exists()
+                && let Err(error) = fs::remove_dir_all(&self.dir)
+            {
+                eprintln!("the unfinished recording {} can't be removed: {error}", self.dir.display());
+            }
             unlock(&self.target.with_extension(LOCK));
         }
     }

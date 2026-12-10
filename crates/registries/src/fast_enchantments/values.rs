@@ -1,4 +1,4 @@
-use calcite_data::{EntityMatch, Subject, ValueEffect, ValueOp, ValueRequirement, damage_tag_bit};
+use calcite_data::{DamageTag, EntityMatch, Subject, ValueEffect, ValueOp, ValueRequirement, damage_tag_bit};
 
 use super::component;
 use super::effects::values;
@@ -51,7 +51,7 @@ fn entity_match(entity_type: &str) -> Option<EntityMatch> {
     }
 }
 
-fn tag_test(test: &Json) -> Option<(u32, bool)> {
+fn tag_test(test: &Json) -> Option<(DamageTag, bool)> {
     let tag = get(test, "id").and_then(text)?.strip_prefix("#minecraft:")?;
     Some((damage_tag_bit(tag)?, get(test, "expected").and_then(boolean)?))
 }
@@ -69,7 +69,7 @@ fn fast_requirement(requirement: &Json) -> Option<ValueRequirement> {
             matches: entity_match(text(only(predicate()?, "minecraft:entity_type")?)?)?,
         },
         "minecraft:damage_source_properties" => {
-            let tests: Option<Vec<(u32, bool)>> = list(only(predicate()?, "tags")?).iter().map(tag_test).collect();
+            let tests: Option<Vec<(DamageTag, bool)>> = list(only(predicate()?, "tags")?).iter().map(tag_test).collect();
             ValueRequirement::DamageTags(leak(tests?))
         }
         _ => return None,

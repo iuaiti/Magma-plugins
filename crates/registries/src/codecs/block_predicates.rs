@@ -4,10 +4,12 @@ use calcite_java::json::JsonElement;
 use calcite_nbt::Tag;
 
 use super::block_states::BLOCK_STATE;
+use super::placements::HEIGHTMAP;
 use super::positions::{DIRECTION, OFFSET_16, VEC3I, VERTICAL_ANCHOR, ZERO};
+use super::predicates::STATE_PROPERTIES;
 use crate::decode::{Decoding, record};
 use crate::encode::encode;
-use crate::schema::{Custom, Dispatch, Field, Kinds, Schema, case, defaulted, list, required};
+use crate::schema::{Custom, Dispatch, Field, Kinds, Preset, Schema, case, defaulted, list, required};
 use crate::value::Value;
 
 pub const MATCHING_BLOCKS: u16 = 0;
@@ -26,6 +28,9 @@ pub const TRUE: u16 = 12;
 pub const UNOBSTRUCTED: u16 = 13;
 pub const HEIGHT_RANGE: u16 = 14;
 pub const VOLUME_MATCH: u16 = 15;
+pub const BELOW_HEIGHTMAP: u16 = 16;
+
+const ANY_FLUID_STATE: Preset = Preset::Built(|| Value::Map(Vec::new()));
 
 const OFFSET: Field = defaulted("offset", &OFFSET_16, ZERO);
 static PREDICATES: Schema = list(&BLOCK_PREDICATE);
@@ -37,7 +42,10 @@ pub static BLOCK_PREDICATE: Schema = Schema::Dispatch(Dispatch {
     cases: &[
         case("minecraft:matching_blocks", &Schema::Record(&[OFFSET, required("blocks", &Schema::HolderSet("minecraft:block"))])),
         case("minecraft:matching_block_tag", &Schema::Record(&[OFFSET, required("tag", &Schema::Identifier)])),
-        case("minecraft:matching_fluids", &Schema::Record(&[OFFSET, required("fluids", &Schema::HolderSet("minecraft:fluid"))])),
+        case(
+            "minecraft:matching_fluids",
+            &Schema::Record(&[OFFSET, required("fluids", &Schema::HolderSet("minecraft:fluid")), defaulted("state", &STATE_PROPERTIES, ANY_FLUID_STATE)]),
+        ),
         case("minecraft:matching_biomes", &Schema::Record(&[required("biomes", &Schema::HolderSet("minecraft:worldgen/biome"))])),
         case("minecraft:has_sturdy_face", &Schema::Record(&[OFFSET, required("direction", &DIRECTION)])),
         case("minecraft:solid", &Schema::Record(&[OFFSET])),
@@ -51,6 +59,7 @@ pub static BLOCK_PREDICATE: Schema = Schema::Dispatch(Dispatch {
         case("minecraft:unobstructed", &Schema::Record(&[defaulted("offset", &VEC3I, ZERO)])),
         case("minecraft:height_range", &Schema::Record(&[required("min_inclusive", &VERTICAL_ANCHOR), required("max_inclusive", &VERTICAL_ANCHOR)])),
         case("minecraft:volume_match", &Schema::Custom(&VolumeMatch)),
+        case("minecraft:below_heightmap", &Schema::Record(&[required("heightmap", &HEIGHTMAP)])),
     ],
 });
 

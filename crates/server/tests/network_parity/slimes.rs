@@ -276,8 +276,8 @@ fn stowed(session: &mut Session) {
 fn touch(session: &mut Session) {
     session.transcript.confirm_teleports = true;
     commands::run(session, ARENA);
-    commands::run(session, TOUCHER);
     commands_settled(session, EXPOSED, SETTLE);
+    commands_settled(session, TOUCHER, SETTLE);
     session.step("respawns after the slime's blow", &[play::client_command(PERFORM_RESPAWN)], SETTLE);
     commands::run(session, RECOVER);
     session.transcript.hide_system_chat = true;
@@ -285,8 +285,8 @@ fn touch(session: &mut Session) {
     session.step("waits for the slime to die", &[], DYING);
     session.transcript.hide_system_chat = false;
     commands::run(session, SECOND_ARENA);
-    commands::run(session, BURNER);
     commands_settled(session, EXPOSED, SETTLE);
+    commands_settled(session, BURNER, SETTLE);
     session.step("respawns after the magma cube's blow", &[play::client_command(PERFORM_RESPAWN)], SETTLE);
     commands::run(session, RECOVER);
     session.transcript.hide_system_chat = true;

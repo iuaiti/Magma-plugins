@@ -1,4 +1,3 @@
-use calcite_data::game_rule_ids::TNT_EXPLODES;
 
 use super::entity::{Behavior, Entity};
 use super::tick::{Effect, motion_effects};
@@ -46,16 +45,6 @@ fn piston_physique(entity: &Entity) -> Physique {
     }
 }
 
-fn land_pushed(entity: &mut Entity, world: &World, level: usize, effects: &mut Vec<Effect>) {
-    match entity.behavior {
-        Behavior::Mob(_) => mob::after_move(entity, &mob::Place { world, level, store: None }, effects),
-        Behavior::Boat(_) => {}
-        Behavior::Falling(_) => falling::land_falling(entity, world, level, effects),
-        Behavior::Minecart(_) => minecart::land(entity, (world, level), world.rules.boolean(TNT_EXPLODES), effects),
-        _ => super::landing::land_inert(entity, world, level, effects),
-    }
-}
-
 pub fn move_by_piston(entity: &mut Entity, (world, level): (&World, usize), vector: [f64; 3], entity_drops: bool) -> Vec<Effect> {
     if let Some(effects) = attached_push(entity, vector, entity_drops) {
         return effects;
@@ -67,7 +56,6 @@ pub fn move_by_piston(entity: &mut Entity, (world, level): (&World, usize), vect
     let physique = piston_physique(entity);
     entity.body.move_by_piston(&place, &physique, vector, world.levels[level].game_time());
     super::mob::settle_shulker(entity);
-    land_pushed(entity, world, level, &mut effects);
     if matches!(entity.behavior, Behavior::Minecart(_)) {
         entity.apply_point_block_effects(world, level, &mut effects);
     }
@@ -86,7 +74,6 @@ pub fn move_by_shulker(entity: &mut Entity, (world, level): (&World, usize), vec
     let place = Place { world, level, size: entity.size() };
     let physique = piston_physique(entity);
     entity.body.move_by_shulker(&place, &physique, vector);
-    land_pushed(entity, world, level, &mut effects);
     effects.extend(motion_effects(entity));
     effects
 }

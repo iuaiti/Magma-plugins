@@ -26,6 +26,8 @@ impl Level {
             self.frosted_ice_neighbor_changed(state, pos, source);
         } else if state.block().projectile_hit_rule() == ProjectileHitRule::BigDripleaf {
             self.dripleaf_neighbor_changed(state, pos);
+        } else if state.block().shape_rule() == ShapeRule::Jukebox {
+            self.jukebox_neighbor_changed(state, pos);
         } else {
             self.redstone_neighbor_changed(state, pos, source, orientation);
         }

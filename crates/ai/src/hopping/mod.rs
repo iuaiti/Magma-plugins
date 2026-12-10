@@ -155,7 +155,9 @@ pub fn tick_controls<C: HopperView>(mob: &mut C, navigating: bool) {
     }
     let (body, controls) = mob.parts();
     controls.movement.tick(body, &mut controls.jump, navigating);
-    controls.look.tick(body, navigating);
+    if body.look_control_active() {
+        controls.look.tick(body, navigating);
+    }
     if mob.controls().jump.take_jump() {
         start_jumping(mob);
     }

@@ -139,7 +139,7 @@ pub fn entity_target(input: &JsonElement) -> DataResult<'_, EntityTarget> {
         Some((_, target)) => DataResult::Success(*target),
         None => {
             let name = name.to_owned();
-            DataResult::error(move || format!("Unknown element name:{name}"))
+            DataResult::error(move || format!("Unknown element name: {name}"))
         }
     })
 }

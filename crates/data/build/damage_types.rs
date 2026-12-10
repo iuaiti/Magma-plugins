@@ -2,7 +2,7 @@ use std::fmt::Write;
 use crate::network::Network;
 
 const REGISTRY: &str = "minecraft:damage_type";
-pub const TAGS: [&str; 32] = [
+pub const TAGS: [&str; 34] = [
     "bypasses_invulnerability",
     "is_fire",
     "is_fall",
@@ -35,13 +35,15 @@ pub const TAGS: [&str; 32] = [
     "witch_resistant_to",
     "wither_immune_to",
     "sulfur_cube_with_block_immune_to",
+    "no_hurt_sound",
+    "cannot_hurt_perching_ender_dragon",
 ];
 
 pub fn generate(network: &Network, out: &mut String) {
     let entries = &network.entries[REGISTRY];
     let mut constants = String::new();
     for (bit, tag) in TAGS.iter().enumerate() {
-        write!(constants, "pub const {}: u32 = 1 << {bit};", tag.to_uppercase()).unwrap();
+        write!(constants, "pub const {}: crate::DamageTag = 1 << {bit};", tag.to_uppercase()).unwrap();
     }
     writeln!(out, "pub mod damage_tags {{ {constants} }}").unwrap();
     writeln!(out, "pub static DAMAGE_TAG_NAMES: [&str; {}] = {TAGS:?};", TAGS.len()).unwrap();

@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:chest",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [ { "type": "minecraft:item", "name": "minecraft:emerald", "modifier": { "type": "minecraft:set_count", "count": { "type": "minecraft:from_float", "input": { "type": "minecraft:enchantment_level", "amount": { "type": "minecraft:linear", "base": 3, "per_level_above_first": 2 } } } } } ]
+    }
+  ]
+}

@@ -12,6 +12,7 @@ use calcite_random::RandomSource;
 use super::PlayListener;
 use super::breaking::item_name;
 use super::chat::{compound, text};
+use super::igniting::Igniter;
 use super::scores::Scores;
 use super::transforming::InteractDrop;
 use super::wear::Wear;
@@ -92,7 +93,9 @@ impl PlayListener {
         level.drain_events(&mut effects);
         self.apply_effects(commands, effects);
         let item = stack.item;
-        if item_name(item) == FLINT_AND_STEEL {
+        let igniter = if item_name(item) == FLINT_AND_STEEL { Igniter::FlintAndSteel } else { Igniter::FireCharge };
+        self.igniter_sound(igniter, pos, commands, shared);
+        if igniter == Igniter::FlintAndSteel {
             self.hurt_and_break(stack, 1, slot, &mut Wear { shared, commands, scores });
         } else {
             stack.consume(1, self.has_infinite_materials());

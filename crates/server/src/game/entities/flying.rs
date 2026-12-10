@@ -11,7 +11,11 @@ use crate::game::explosion::{Explosion, Interaction, Source, Wind};
 use crate::world::explosion::Calculator;
 use crate::game::play::DamageSource;
 use super::projectile::{self, Airspace, Hatch, Impact};
-use super::tick::Effect;
+use super::tick::{Effect, Heard};
+use calcite_items::ItemStack;
+use crate::game::enchanted_hits::Weapon;
+use crate::game::play::body::Footstep;
+use super::mob::sound_id;
 use super::projectile_land;
 use super::Entities;
 use crate::physics::Aabb;
@@ -21,6 +25,8 @@ pub(crate) use super::level_airspace::alive;
 pub use super::level_airspace::{LevelAirspace, PlayerMark, arrow_airspace, arrow_flight_airspace, hook_airspace};
 
 const SKULL_BLAST_RADIUS: f32 = 1.0;
+const BALL_HIT_VOLUME: f32 = 0.5;
+const NEUTRAL: i32 = 6;
 
 pub struct Strike {
     pub target: Member,
@@ -29,6 +35,7 @@ pub struct Strike {
     pub owner: Option<u128>,
     pub motion: [f64; 2],
     pub burn_ticks: Option<i32>,
+    pub weapon: Option<ItemStack>,
 }
 
 pub struct SkullBite {
@@ -86,8 +93,8 @@ pub fn fly(entity: &mut Entity, store: &Entities, (world, level): (&World, usize
 
 pub fn land(entity: &mut Entity, store: &Entities, (world, level): (&World, usize), players: &[PlayerMark], (landing, discard): (projectile::Landing<Member>, bool)) -> Vec<Effect> {
     let airspace = arrow_flight_airspace((world, level), store, players);
-    let owner = match &entity.behavior {
-        Behavior::Projectile(state) => state.owner,
+    let (owner, weapon) = match &entity.behavior {
+        Behavior::Projectile(state) => (state.owner, state.throwable.ball().then(|| state.item.clone()).flatten()),
         _ => unreachable!("only projectiles land"),
     };
     let mut effects = Vec::new();
@@ -103,10 +110,9 @@ pub fn land(entity: &mut Entity, store: &Entities, (world, level): (&World, usiz
     }
     let [dx, _, dz] = entity.body.delta;
     let mut landed = projectile_land(entity, &landing.hit, &world.levels[level]);
-    let owner_struck = matches!(&landing.hit, HitResult::Entity(struck) if owner.is_some() && airspace.uuid_of(struck.entity.target) == owner);
     let owner_living = owner.is_some_and(|owner| airspace.living(owner));
     let kindles = !owner.is_some_and(|owner| airspace.mob(owner)) || world.rules.boolean(MOB_GRIEFING);
-    for impact in projectile::impacts(entity, &landing, (owner_struck, owner_living)) {
+    for impact in projectile::impacts(entity, &landing, owner_living) {
         effects.push(match impact {
             Impact::Strike { target, damage_type, amount } => Effect::Strike(Box::new(Strike {
                 target,
@@ -115,6 +121,7 @@ pub fn land(entity: &mut Entity, store: &Entities, (world, level): (&World, usiz
                 owner,
                 motion: [dx, dz],
                 burn_ticks: None,
+                weapon: weapon.clone(),
             })),
             Impact::Scorch { target, amount, burn_ticks } => Effect::Strike(Box::new(Strike {
                 target,
@@ -123,6 +130,7 @@ pub fn land(entity: &mut Entity, store: &Entities, (world, level): (&World, usiz
                 owner,
                 motion: [dx, dz],
                 burn_ticks: Some(burn_ticks),
+                weapon: None,
             })),
             Impact::Kindle(pos) if kindles && world.levels[level].block(pos).is_air() => Effect::Ignite(pos),
             Impact::Kindle(_) => continue,
@@ -135,6 +143,12 @@ pub fn land(entity: &mut Entity, store: &Entities, (world, level): (&World, usiz
             Impact::Experience { at, toward, amount } => Effect::Experience((at, toward), amount),
             Impact::TeleportOwner(to) => Effect::TeleportOwner(to),
             Impact::Splash(splash, struck) => Effect::Splash(splash, struck),
+            Impact::Sound(sound, at) => Effect::ThrowPitched(Heard {
+                sound: Footstep { sound: sound_id(sound).into(), volume: BALL_HIT_VOLUME, pitch: 0.0, position: at },
+                source: NEUTRAL,
+                entity: false,
+                except: None,
+            }),
             Impact::Burst(center) => Effect::Explode(Box::new(wind_burst(entity, center, owner))),
             Impact::Breath(at, reach) => Effect::Breath(Box::new(Breath { at, reach, owner })),
             Impact::Land => landed.take().expect("a projectile lands once"),
@@ -205,7 +219,8 @@ impl Game {
     pub(in crate::game) fn strike_source(&self, level: usize, projectile: i32, strike: &Strike) -> Option<DamageSource> {
         let direct = self.entities[level].get(projectile).map(Source::of)?;
         let causing = strike.owner.and_then(|owner| self.culprit_in_any_level(level, owner));
-        let direct = self.source_culprit(&direct);
+        let mut direct = self.source_culprit(&direct);
+        direct.weapon.clone_from(&strike.weapon);
         let unattributed = strike.damage_type == FIREBALL.get() && causing.is_none();
         let mut source = DamageSource::of(if unattributed { UNATTRIBUTED_FIREBALL.get() } else { strike.damage_type });
         source.causing = if unattributed { Some(direct.clone()) } else { causing };
@@ -233,7 +248,11 @@ impl Game {
                 hurt
             }
         };
-        if self.strike_runs_post_attack(level, strike, hurt) {
+        if let Some(weapon) = &strike.weapon {
+            if hurt && strike.amount > 0.0 && self.is_living(level, strike.target) {
+                self.post_attack_with_item(level, strike.target, &source, Some(Weapon::Fired(weapon, projectile)), false);
+            }
+        } else if self.strike_runs_post_attack(level, strike, hurt) {
             self.post_attack_effects(level, strike.target, &source);
         }
     }

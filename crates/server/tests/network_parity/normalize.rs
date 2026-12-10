@@ -241,6 +241,7 @@ fn skip_component(reader: &mut Reader, name: &str) {
         "minecraft:item_name" => skip_nbt(reader),
         "minecraft:rarity" => drop(reader.varint().expect("rarity")),
         "minecraft:tooltip_display" => {
+            reader.bool().expect("split lines");
             reader.bool().expect("hide tooltip");
             for _ in 0..reader.varint().expect("hidden count") {
                 reader.varint().expect("hidden component");

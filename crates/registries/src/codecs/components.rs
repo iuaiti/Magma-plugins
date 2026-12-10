@@ -24,7 +24,7 @@ impl Custom for SlotRange {
     fn decode<'a>(&self, _: &Decoding, input: &'a JsonElement) -> DataResult<'a, Value> {
         json::string(input).flat_map(|name| match calcite_data::slot_range(name) {
             Some(range) => DataResult::Success(Value::String(range.name.to_owned())),
-            None => DataResult::error(move || format!("Unknown element name:{name}")),
+            None => DataResult::error(move || format!("Unknown element name: {name}")),
         })
     }
 

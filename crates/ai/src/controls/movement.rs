@@ -211,7 +211,9 @@ impl MoveControl {
             mob.set_zza(0.0);
             return;
         }
-        mob.set_y_rot(rotlerp(mob.y_rot(), y_rot_towards(xd, zd), MAX_TURN));
+        if mob.look_control_active() {
+            mob.set_y_rot(rotlerp(mob.y_rot(), y_rot_towards(xd, zd), MAX_TURN));
+        }
         mob.set_speed((self.speed_modifier * mob.movement_speed()) as f32);
         let block = mob.block_position();
         let climbs = yd > f64::from(mob.max_up_step()) && xd * xd + zd * zd < f64::from(mob.width().max(1.0));

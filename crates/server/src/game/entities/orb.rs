@@ -277,11 +277,12 @@ pub fn tick(entity: &mut Entity, store: &mut Entities, world: &World, level: usi
         entity.apply_gravity(gravity);
     }
     if world.levels[level].fluid(entity.body.block_position()).kind().is_lava() {
-        let random = &mut entity.random;
+        let mut random = LegacyRandom::new((entity.uuid as u64 as i64) ^ world.levels[level].game_time());
         let mut spread = || f64::from((random.next_float() - random.next_float()) * LAVA_SPREAD);
         let x = spread();
         let z = spread();
         entity.body.delta = [x, LAVA_LIFT, z];
+        entity.body.needs_sync = true;
     }
     let discarded = scan_for_merges(entity, store);
     follow(entity, level, players);
@@ -298,7 +299,6 @@ pub fn tick(entity: &mut Entity, store: &mut Entities, world: &World, level: usi
     let physique = physique(entity);
     let delta = entity.body.delta;
     entity.body.move_by(&place, &physique, delta);
-    super::landing::land_inert(entity, world, level, effects);
     entity.apply_block_effects(world, level, old_position, effects);
     let mut friction = AIR_DRAG;
     if entity.body.on_ground {
@@ -320,7 +320,7 @@ pub fn tick(entity: &mut Entity, store: &mut Entities, world: &World, level: usi
 fn follow(entity: &mut Entity, level: usize, players: &[Presence]) {
     let position = entity.body.position;
     let distance = |player: &Presence| length_squared([0, 1, 2].map(|axis| player.position[axis] - position[axis]));
-    let mut following = state_mut(entity).following.map(|stale| *players.iter().find(|player| player.id == stale.id && player.life == stale.life).unwrap_or(&stale));
+    let mut following = state_mut(entity).following.and_then(|stale| players.iter().find(|player| player.id == stale.id && player.life == stale.life).copied());
     let keep = following.is_some_and(|player| !player.spectator && distance(&player) <= FOLLOW_RANGE * FOLLOW_RANGE);
     if !keep {
         let mut nearest: Option<(&Presence, f64)> = None;

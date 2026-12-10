@@ -3,7 +3,7 @@ use calcite_data::{Block, BlockState};
 use calcite_nbt::{Compound, Tag};
 use calcite_protocol::{DecodeError, Reader, write_varint};
 
-use crate::components::shared::{ARGB, DOUBLE, FLOAT, INT, POSITIVE_INT, RGB, TEMPLATE, UUID};
+use crate::components::shared::{ARGB, DOUBLE, FLOAT, INT, NON_NEGATIVE_FLOAT, POSITIVE_INT, RGB, TEMPLATE, UUID};
 use crate::decode::{Context, decode, identifier, lookup_built_in};
 use crate::registries;
 use crate::schema::{
@@ -47,8 +47,11 @@ static GEYSER_BASE: Schema = Schema::Record(&[
     required("water_blocks", &WATER_BLOCKS),
     required("burst_impulse_base", &FLOAT),
 ]);
+static POP_CHANCE: Schema = float_range(0.0, 1.0);
+static BUBBLE_COLUMN_UP: Schema = Schema::Record(&[defaulted("pop_chance", &POP_CHANCE, Preset::Float(0.0))]);
+static CURRENT_DOWN: Schema = Schema::Record(&[required("radius", &NON_NEGATIVE_FLOAT)]);
 static ITEM: Schema = Schema::Record(&[required("item", &TEMPLATE)]);
-static VEC3: Schema = Schema::List(ListShape {
+pub(crate) static VEC3: Schema = Schema::List(ListShape {
     element: &DOUBLE,
     min: 0,
     max: usize::MAX,
@@ -111,6 +114,8 @@ const OPTIONS: &[(&str, &Schema)] = &[
     ("minecraft:vibration", &VIBRATION),
     ("minecraft:trail", &TRAIL),
     ("minecraft:shriek", &SHRIEK),
+    ("minecraft:bubble_column_up", &BUBBLE_COLUMN_UP),
+    ("minecraft:current_down", &CURRENT_DOWN),
 ];
 
 fn options(particle: u32) -> &'static Schema {

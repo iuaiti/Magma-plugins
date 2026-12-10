@@ -319,9 +319,6 @@ clip empty collider none -3 0.95 2.5 4 0.95 2.5
 clip empty outline none 1.5 2 0.5 1.5 -1 0.5
 clip empty outline none 1.5 0.7 0.5 1.5 -1 0.5
 clip empty outline none 2.5 2 0.5 2.5 0.1 0.5
-clip walker falldamage_resetting none 1 0.5 0.5 -3 0.5 0.5
-clip pig falldamage_resetting none 1 0.5 0.5 -3 0.5 0.5
-clip walker falldamage_resetting none -1.5 3 0.5 -1.5 -0.5 0.5
 clip empty collider any -2.5 2 -1.5 -2.5 -0.5 -1.5
 clip empty collider any 0.5 2 -1.5 0.5 -0.5 -1.5
 clip empty collider any 1.5 2 -1.5 1.5 -0.5 -1.5

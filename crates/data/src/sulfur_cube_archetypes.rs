@@ -1,6 +1,6 @@
 use std::sync::OnceLock;
 
-use crate::{FloatProvider, HolderSet};
+use crate::{FloatProvider, HolderSet, LocationEffect, SoundEvent};
 
 pub struct ArchetypeModifier {
     pub attribute: usize,
@@ -25,8 +25,8 @@ pub struct ContactDamage {
 
 #[derive(Clone, Copy)]
 pub struct ArchetypeSounds {
-    pub hit: Option<u32>,
-    pub push: Option<u32>,
+    pub hit: Option<SoundEvent>,
+    pub push: Option<SoundEvent>,
     pub push_threshold: f32,
     pub push_cooldown: f32,
 }
@@ -39,6 +39,7 @@ pub struct SulfurCubeArchetype {
     pub contact_damage: Option<ContactDamage>,
     pub knockback: [f32; 2],
     pub sounds: ArchetypeSounds,
+    pub location_effects: &'static [LocationEffect],
 }
 
 static ARCHETYPES: OnceLock<Vec<SulfurCubeArchetype>> = OnceLock::new();

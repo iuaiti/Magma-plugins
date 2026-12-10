@@ -44,7 +44,7 @@ impl Default for TestInstance {
 fn named<'a>(tag: &'a Tag, names: &[&'static str]) -> DataResult<'a, &'static str> {
     codec::string(tag).flat_map(|name| match names.iter().copied().find(|known| *known == name) {
         Some(known) => DataResult::Success(known),
-        None => DataResult::error(move || format!("Unknown element name:{name}")),
+        None => DataResult::error(move || format!("Unknown element name: {name}")),
     })
 }
 

@@ -15,14 +15,6 @@ moving = "minecraft:moving_piston"
 # A retracting source piston's head is short once its progress passes this.
 short_progress = 0.25
 
-[clip]
-# ClipContext.Block.FALLDAMAGE_RESETTING: the tag of blocks that always reset fall damage, and the
-# portals that do so for players (the nether portal only while players_nether_portal_default_delay
-# is 0).
-fall_damage_resetting = "minecraft:fall_damage_resetting"
-end_portals = ["minecraft:end_gateway", "minecraft:end_portal"]
-nether_portal = "minecraft:nether_portal"
-
 [fluids]
 # The fluid tags behind ClipContext.Fluid.WATER and the strider's canStandOnFluid.
 water = "minecraft:water"

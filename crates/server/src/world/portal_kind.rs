@@ -26,3 +26,11 @@ static KINDS: LazyLock<[(Block, PortalKind); 3]> = LazyLock::new(|| {
 pub fn portal_kind(state: BlockState) -> Option<PortalKind> {
     KINDS.iter().find(|(block, _)| *block == state.block()).map(|(_, kind)| *kind)
 }
+
+pub fn resets_player_fall(state: BlockState, instant_nether_portals: bool) -> bool {
+    match portal_kind(state) {
+        Some(PortalKind::Nether) => instant_nether_portals,
+        Some(PortalKind::End | PortalKind::Gateway) => true,
+        None => false,
+    }
+}

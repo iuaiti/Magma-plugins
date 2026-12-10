@@ -2,12 +2,13 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.tree.ArgumentCommandNode;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.mojang.brigadier.tree.RootCommandNode;
+import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import java.lang.reflect.Proxy;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
@@ -18,15 +19,19 @@ import java.util.List;
 import java.util.TreeSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Predicate;
 import net.minecraft.SharedConstants;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.arguments.coordinates.Vec3Argument;
-import net.minecraft.commands.synchronization.ArgumentUtils;
-import net.minecraft.core.HolderLookup;
+import net.minecraft.commands.ArgumentUtils;
+import net.minecraft.commands.CommandBox;
+import net.minecraft.commands.SuggestionBox;
+import net.minecraft.commands.arguments.SerializableArgument;
+import net.minecraft.commands.suggestions.CustomSuggestion;
+import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.data.registries.VanillaRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.game.ClientboundCommandsPacket;
@@ -39,18 +44,18 @@ import net.minecraft.world.level.gamerules.GameRule;
 
 public class CommandTrees {
     @SuppressWarnings("unchecked")
-    static void sortGameRules(RootCommandNode<CommandSourceStack> root) throws ReflectiveOperationException {
-        CommandNode<CommandSourceStack> gameRule = root.getChild("gamerule");
+    static <S> void sortGameRules(RootCommandNode<S> root) throws ReflectiveOperationException {
+        CommandNode<S> gameRule = root.getChild("gamerule");
         if (gameRule == null) {
             return;
         }
         Field field = CommandNode.class.getDeclaredField("children");
         field.setAccessible(true);
-        Map<String, CommandNode<CommandSourceStack>> children = (Map<String, CommandNode<CommandSourceStack>>) field.get(gameRule);
-        Map<String, CommandNode<CommandSourceStack>> sorted = new LinkedHashMap<>();
+        Map<String, CommandNode<S>> children = (Map<String, CommandNode<S>>) field.get(gameRule);
+        Map<String, CommandNode<S>> sorted = new LinkedHashMap<>();
         for (GameRule<?> rule : BuiltInRegistries.GAME_RULE) {
             for (String name : new String[] {rule.id(), rule.getIdentifier().toString()}) {
-                CommandNode<CommandSourceStack> child = children.get(name);
+                CommandNode<S> child = children.get(name);
                 if (child != null) {
                     sorted.put(name, child);
                 }
@@ -64,29 +69,41 @@ public class CommandTrees {
     }
 
     static JsonObject describe(
-        CommandDispatcher<CommandSourceStack> dispatcher, CommandNode<CommandSourceStack> node, CommandSourceStack[] sources, Method argumentToJson
+        CommandDispatcher<CommandSourceStack> dispatcher, CommandNode<CommandSourceStack> node, SuggestionContext[] sources, Method argumentToJson, Method suggestionToJson, Method permissionCheck
     ) throws ReflectiveOperationException {
         JsonObject result = new JsonObject();
         result.addProperty("name", node.getName());
         if (node instanceof LiteralCommandNode<CommandSourceStack>) {
             result.addProperty("type", "literal");
         } else if (node instanceof ArgumentCommandNode<CommandSourceStack, ?> argument) {
-            argumentToJson.invoke(null, result, argument.getType());
-            if (argument.getType() instanceof Vec3Argument vec3) {
-                Field center = Vec3Argument.class.getDeclaredField("centerCorrect");
-                center.setAccessible(true);
-                JsonObject properties = result.has("properties") ? result.getAsJsonObject("properties") : new JsonObject();
-                properties.addProperty("center", center.getBoolean(vec3));
+            JsonObject encoded = new JsonObject();
+            argumentToJson.invoke(null, encoded, SerializableArgument.unwrapOrThrow(argument.getType()));
+            JsonObject properties = encoded.getAsJsonObject("argument").deepCopy();
+            result.addProperty("type", "argument");
+            result.addProperty("parser", properties.remove("type").getAsString());
+            if (properties.size() > 0) {
                 result.add("properties", properties);
             }
-            result.addProperty("suggests", argument.getCustomSuggestions() != null);
+            if (argument.getCustomSuggestions() != null) {
+                JsonObject suggestion = new JsonObject();
+                suggestionToJson.invoke(null, suggestion, CustomSuggestion.unwrapOrThrow(argument.getCustomSuggestions()).serializable());
+                result.addProperty("suggests", true);
+                result.add("suggestion", suggestion.get("custom_suggestion"));
+            } else {
+                result.addProperty("suggests", false);
+            }
         } else {
             result.addProperty("type", "root");
         }
-        int level = sources.length;
-        for (int i = sources.length - 1; i >= 0; i--) {
-            if (node.canUse(sources[i])) {
-                level = i;
+        int level = 0;
+        if (!(node instanceof RootCommandNode<CommandSourceStack>)) {
+            @SuppressWarnings("unchecked")
+            Predicate<SuggestionContext> requirement = (Predicate<SuggestionContext>) permissionCheck.invoke(null, node.getRequirement());
+            level = sources.length;
+            for (int i = sources.length - 1; i >= 0; i--) {
+                if (requirement.test(sources[i])) {
+                    level = i;
+                }
             }
         }
         result.addProperty("level", level);
@@ -102,7 +119,7 @@ public class CommandTrees {
         }
         JsonArray children = new JsonArray();
         for (CommandNode<CommandSourceStack> child : node.getChildren()) {
-            children.add(describe(dispatcher, child, sources, argumentToJson));
+            children.add(describe(dispatcher, child, sources, argumentToJson, suggestionToJson, permissionCheck));
         }
         result.add("children", children);
         return result;
@@ -120,7 +137,6 @@ public class CommandTrees {
     public static void main(String[] args) throws Exception {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
-        HolderLookup.Provider registries = VanillaRegistries.createWorldLookup();
         Path out = Path.of(args[0]);
         List<Identifier> features = ruleFeatures();
         Files.writeString(out.resolve("command_features.txt"), String.join("\n", features.stream().map(Identifier::toString).toList()));
@@ -132,41 +148,60 @@ public class CommandTrees {
                 }
             }
             FeatureFlagSet flags = FeatureFlags.DEFAULT_FLAGS.join(FeatureFlags.REGISTRY.fromNames(enabled));
-            writeTrees(registries, flags, out, mask);
+            writeTrees(flags, out, mask);
         }
     }
 
+    static SuggestionContext withPermissions(PermissionSet permissions) {
+        return (SuggestionContext) Proxy.newProxyInstance(
+            SuggestionContext.class.getClassLoader(),
+            new Class<?>[] {SuggestionContext.class},
+            (proxy, method, arguments) -> {
+                if (method.getName().equals("permissions")) {
+                    return permissions;
+                }
+                throw new UnsupportedOperationException("the tree filter only asks for permissions, not " + method.getName());
+            }
+        );
+    }
+
     @SuppressWarnings("unchecked")
-    static void writeTrees(HolderLookup.Provider registries, FeatureFlagSet flags, Path out, int mask) throws Exception {
-        Commands commands = new Commands(Commands.CommandSelection.DEDICATED, CommandBuildContext.simple(registries, flags));
-        Method fill = Commands.class.getDeclaredMethod("fillUsableCommands", CommandNode.class, CommandNode.class, Object.class, Map.class);
-        fill.setAccessible(true);
-        Field inspectorField = Commands.class.getDeclaredField("COMMAND_NODE_INSPECTOR");
-        inspectorField.setAccessible(true);
-        ClientboundCommandsPacket.NodeInspector<CommandSourceStack> inspector =
-            (ClientboundCommandsPacket.NodeInspector<CommandSourceStack>) inspectorField.get(null);
-        RootCommandNode<CommandSourceStack> dispatcherRoot = commands.getDispatcher().getRoot();
+    static void writeTrees(FeatureFlagSet flags, Path out, int mask) throws Exception {
+        CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
+        Commands.registerVanillaCommands(dispatcher, Commands.CommandSelection.DEDICATED, CommandBuildContext.simple(flags));
+        RootCommandNode<CommandSourceStack> dispatcherRoot = dispatcher.getRoot();
         sortGameRules(dispatcherRoot);
+        SuggestionBox box = SuggestionBox.fromFullTree(dispatcher);
+        Field boxDispatcher = CommandBox.class.getDeclaredField("dispatcher");
+        boxDispatcher.setAccessible(true);
+        RootCommandNode<SuggestionContext> suggestionRoot = ((CommandDispatcher<SuggestionContext>) boxDispatcher.get(box)).getRoot();
+        Method fill = SuggestionBox.class.getDeclaredMethod("fillUsableCommands", CommandNode.class, CommandNode.class, Object.class, Map.class);
+        fill.setAccessible(true);
+        Field inspectorField = SuggestionBox.class.getDeclaredField("COMMAND_NODE_INSPECTOR");
+        inspectorField.setAccessible(true);
+        ClientboundCommandsPacket.NodeInspector<Object> inspector = (ClientboundCommandsPacket.NodeInspector<Object>) inspectorField.get(null);
         PermissionLevel[] levels = PermissionLevel.values();
-        CommandSourceStack[] sources = new CommandSourceStack[levels.length];
+        SuggestionContext[] sources = new SuggestionContext[levels.length];
         for (int i = 0; i < levels.length; i++) {
-            sources[i] = Commands.createCompilationContext(LevelBasedPermissionSet.forLevel(levels[i]));
+            sources[i] = withPermissions(LevelBasedPermissionSet.forLevel(levels[i]));
         }
         if (mask == 0) {
-            Method argumentToJson = ArgumentUtils.class.getDeclaredMethod("serializeArgumentToJson", JsonObject.class, ArgumentType.class);
+            Method argumentToJson = ArgumentUtils.class.getDeclaredMethod("serializeArgumentToJson", JsonObject.class, SerializableArgument.class);
             argumentToJson.setAccessible(true);
-            JsonObject tree = describe(commands.getDispatcher(), dispatcherRoot, sources, argumentToJson);
+            Method suggestionToJson = ArgumentUtils.class.getDeclaredMethod("serializeSuggestionToJson", JsonObject.class, net.minecraft.commands.suggestions.SerializableCustomSuggestion.class);
+            suggestionToJson.setAccessible(true);
+            Method permissionCheck = CommandBox.class.getDeclaredMethod("convertNodePermissionCheck", Predicate.class);
+            permissionCheck.setAccessible(true);
+            JsonObject tree = describe(dispatcher, dispatcherRoot, sources, argumentToJson, suggestionToJson, permissionCheck);
             Files.writeString(out.resolve("command_tree.json"), new GsonBuilder().disableHtmlEscaping().create().toJson(tree));
         }
-        for (PermissionLevel level : PermissionLevel.values()) {
-            RootCommandNode<CommandSourceStack> root = new RootCommandNode<>();
-            Map<CommandNode<CommandSourceStack>, CommandNode<CommandSourceStack>> converted = new HashMap<>();
-            converted.put(dispatcherRoot, root);
-            CommandSourceStack source = Commands.createCompilationContext(LevelBasedPermissionSet.forLevel(level));
-            fill.invoke(null, dispatcherRoot, root, source, converted);
-            sortGameRules(root);
+        for (PermissionLevel level : levels) {
+            RootCommandNode<SuggestionContext> root = new RootCommandNode<>();
+            Map<CommandNode<SuggestionContext>, CommandNode<SuggestionContext>> converted = new HashMap<>();
+            converted.put(suggestionRoot, root);
+            fill.invoke(null, suggestionRoot, root, sources[level.ordinal()], converted);
             ClientboundCommandsPacket packet = new ClientboundCommandsPacket(root, inspector);
-            FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+            ByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
             ClientboundCommandsPacket.STREAM_CODEC.encode(buffer, packet);
             byte[] bytes = new byte[buffer.readableBytes()];
             buffer.readBytes(bytes);

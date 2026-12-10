@@ -25,10 +25,6 @@ pub const EXECUTORS: &[(&str, Executor)] = &[
     }),
 ];
 
-fn quantize(value: i32) -> i32 {
-    (value >> 2) << 2
-}
-
 fn fill(game: &mut Game, context: &Ctx, filter: Option<ResourceOrTag>) -> Result<i32, CommandError> {
     let level = context.source.level;
     let from = loaded_block_pos(game, context, level, FROM)?;
@@ -39,7 +35,6 @@ fn fill(game: &mut Game, context: &Ctx, filter: Option<ResourceOrTag>) -> Result
         .iter()
         .position(|entry| *entry == key)
         .unwrap_or_else(|| panic!("{key} is a parsed biome")) as u32;
-    let [from, to] = [from, to].map(|pos| pos.map(quantize));
     let min: [i32; 3] = std::array::from_fn(|axis| from[axis].min(to[axis]));
     let max: [i32; 3] = std::array::from_fn(|axis| from[axis].max(to[axis]));
     let volume: i64 = (0..3).map(|axis| i64::from(max[axis] - min[axis] + 1)).product();
@@ -62,8 +57,7 @@ fn fill(game: &mut Game, context: &Ctx, filter: Option<ResourceOrTag>) -> Result
     let mut resent = Vec::new();
     for &chunk in &chunks {
         let before = changed;
-        world.levels[level].fill_biomes(chunk, |quart, current| {
-            let block = quart.map(|value| value << 2);
+        world.levels[level].fill_biomes(chunk, |block, current| {
             if inside(block) && filter.as_ref().is_none_or(|filter| filter.contains(BIOMES, entries, current)) {
                 if current != biome {
                     changed += 1;

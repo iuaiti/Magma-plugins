@@ -1,15 +1,19 @@
 mod conditions;
+mod constant;
 mod functions;
 mod numbers;
+mod report;
 mod slots;
 mod tables;
 
 use std::cmp::Ordering;
 use std::sync::atomic::{AtomicUsize, Ordering as Atomic};
 
-use crate::{EntityTarget, IntProvider, LootCondition, LootData, LootFloat, LootFunction};
+use crate::{EntityTarget, IntProvider, LootCondition, LootData, LootFloat, LootFunction, LootTable, SlotSource};
 
-use crate::params::{allowed, default_set};
+pub use crate::params::known as known_set;
+use crate::params::{allowed, default_set, label};
+pub use report::{Problem, report, tree_report};
 
 pub const PREDICATES: &str = "minecraft:predicate";
 pub const MODIFIERS: &str = "minecraft:item_modifier";
@@ -31,15 +35,15 @@ pub const ENCHANTMENT_ACTIVE: &str = "enchantment_active";
 pub const ENCHANTMENT_LEVEL: &str = "enchantment_level";
 pub const ADDITIONAL_COST: &str = "additional_cost_component_allowed";
 
-pub struct Problem {
-    pub path: String,
-    pub description: String,
-}
-
 #[derive(Default)]
 pub struct Validation {
     pub problems: Vec<Problem>,
-    pub fatal: bool,
+}
+
+impl Validation {
+    pub fn has_errors(&self) -> bool {
+        self.problems.iter().any(|problem| problem.error)
+    }
 }
 
 pub struct Field<'a> {
@@ -49,8 +53,17 @@ pub struct Field<'a> {
     pub entered: bool,
 }
 
-pub enum Part<'a> {
+pub enum Root<'a> {
+    Table(&'a LootTable),
     Condition(&'a LootCondition),
+    Function(&'a LootFunction),
+    SlotSource(&'a SlotSource),
+    Int(&'a IntProvider),
+    Float(&'a LootFloat),
+}
+
+pub enum Part<'a> {
+    Gate(&'a LootCondition),
     Function(&'a LootFunction),
     Int(&'a IntProvider),
     Float(&'a LootFloat),
@@ -65,7 +78,8 @@ pub(crate) struct Checker<'d> {
 #[derive(Clone)]
 pub(crate) struct Scope {
     id: usize,
-    path: String,
+    elements: Vec<String>,
+    label: &'static str,
     allowed: &'static [String],
     visited: Vec<(&'static str, String)>,
 }
@@ -88,7 +102,17 @@ impl Scope {
     }
 
     fn child(&self, element: String) -> Scope {
-        Scope { id: next_scope(), path: format!("{}{element}", self.path), ..self.clone() }
+        let mut elements = self.elements.clone();
+        elements.push(element);
+        Scope { id: next_scope(), elements, ..self.clone() }
+    }
+
+    fn root(set: &str, elements: Vec<String>, visited: Vec<(&'static str, String)>) -> Scope {
+        Scope { id: next_scope(), elements, label: label(set), allowed: allowed(set), visited }
+    }
+
+    fn named(set: &str, registry: &'static str, id: &str) -> Scope {
+        Scope::root(set, vec![format!("{{{id}@{registry}}}")], vec![(registry, id.to_owned())])
     }
 }
 
@@ -110,13 +134,24 @@ pub fn target_param(target: EntityTarget) -> &'static str {
 }
 
 impl Checker<'_> {
-    pub fn report(&mut self, scope: &Scope, description: String, fatal: bool) {
+    pub fn error(&mut self, scope: &Scope, description: String) {
+        self.record(scope, description, true);
+    }
+
+    pub fn warn(&mut self, scope: &Scope, description: String) {
+        self.record(scope, description, false);
+    }
+
+    fn record(&mut self, scope: &Scope, description: String, error: bool) {
         if self.reported.iter().any(|(id, known)| *id == scope.id && *known == description) {
             return;
         }
         self.reported.push((scope.id, description.clone()));
-        self.found.problems.push(Problem { path: scope.path.clone(), description });
-        self.found.fatal |= fatal;
+        self.found.problems.push(Problem { elements: scope.elements.clone(), description, error, unique: false });
+    }
+
+    pub fn warn_each(&mut self, scope: &Scope, description: String) {
+        self.found.problems.push(Problem { elements: scope.elements.clone(), description, error: false, unique: true });
     }
 
     pub fn uses(&mut self, scope: &Scope, params: &[&str]) {
@@ -126,19 +161,19 @@ impl Checker<'_> {
             .map(|param| format!("<parameter minecraft:{param}>"))
             .collect();
         if !missing.is_empty() {
-            self.report(scope, format!("Parameters [{}] are not provided in this context", missing.join(", ")), false);
+            self.error(scope, format!("Parameters [{}] are not provided in this context", missing.join(", ")));
         }
     }
 
     pub fn at_least(&mut self, scope: &Scope, count: usize, min: usize) {
         if count < min {
-            self.report(scope, format!("List must contain at least {min} element(s)"), false);
+            self.warn(scope, format!("List must contain at least {min} element(s)"));
         }
     }
 
     pub fn reference(&mut self, scope: &Scope, registry: &'static str, id: &str, validate: impl FnOnce(&mut Checker<'_>, &Scope)) {
         if scope.visited.iter().any(|(known, element)| *known == registry && element == id) {
-            self.report(scope, format!("{id} of type {registry} is recursively called"), true);
+            self.error(scope, format!("{id} of type {registry} is recursively called"));
             return;
         }
         let mut entered = scope.child(format!("->{{{id}@{registry}}}"));
@@ -147,8 +182,7 @@ impl Checker<'_> {
     }
 
     fn root(&mut self, registry: &'static str, id: &str, set: &str, validate: impl FnOnce(&mut Checker<'_>, &Scope)) {
-        let scope = Scope { id: next_scope(), path: format!("{{{id}@{registry}}}"), allowed: allowed(set), visited: vec![(registry, id.to_owned())] };
-        validate(self, &scope);
+        validate(self, &Scope::named(set, registry, id));
     }
 }
 
@@ -190,12 +224,35 @@ pub fn validate(data: &LootData) -> Validation {
     checker.found
 }
 
+pub fn element(set: &str, named: Option<(&'static str, &str)>, root: Root<'_>) -> Vec<Problem> {
+    let data = crate::model::current();
+    let mut checker = Checker { data: &data, found: Validation::default(), reported: Vec::new() };
+    let scope = match named {
+        Some((registry, id)) => Scope::named(set, registry, id),
+        None => Scope::root(set, Vec::new(), Vec::new()),
+    };
+    match root {
+        Root::Table(table) => tables::table(&mut checker, &scope, table),
+        Root::Condition(condition) => conditions::condition(&mut checker, &scope, condition),
+        Root::Function(function) => functions::function(&mut checker, &scope, function),
+        Root::SlotSource(source) => slots::source(&mut checker, &scope, source),
+        Root::Int(value) => numbers::int(&mut checker, &scope, value),
+        Root::Float(value) => numbers::float(&mut checker, &scope, value),
+    }
+    checker.found.problems
+}
+
 pub fn parts(data: &LootData, set: &str, parts: &[(&str, Part<'_>)]) -> Vec<Problem> {
     let mut checker = Checker { data, found: Validation::default(), reported: Vec::new() };
-    for (path, part) in parts {
-        let scope = Scope { id: next_scope(), path: (*path).to_owned(), allowed: allowed(set), visited: Vec::new() };
+    let root = Scope::root(set, Vec::new(), Vec::new());
+    for (field, part) in parts {
+        let scope = root.field(field);
         match part {
-            Part::Condition(condition) => conditions::value(&mut checker, &scope, condition),
+            Part::Gate(condition) => {
+                if !conditions::can_pass(&mut checker, &root, field, condition) {
+                    break;
+                }
+            }
             Part::Function(function) => functions::function(&mut checker, &scope, function),
             Part::Int(value) => numbers::int(&mut checker, &scope, value),
             Part::Float(value) => numbers::float(&mut checker, &scope, value),
@@ -207,7 +264,7 @@ pub fn parts(data: &LootData, set: &str, parts: &[(&str, Part<'_>)]) -> Vec<Prob
 pub fn fields(data: &LootData, fields: &[Field<'_>]) -> Vec<Problem> {
     let mut checker = Checker { data, found: Validation::default(), reported: Vec::new() };
     for field in fields {
-        let scope = Scope { id: next_scope(), path: field.path.clone(), allowed: allowed(field.set), visited: Vec::new() };
+        let scope = Scope::root(field.set, vec![field.path.clone()], Vec::new());
         match field.entered {
             true => conditions::condition(&mut checker, &scope, field.condition),
             false => conditions::value(&mut checker, &scope, field.condition),

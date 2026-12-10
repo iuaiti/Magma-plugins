@@ -7,15 +7,29 @@ use calcite_java::uuid::uuid_to_string;
 use calcite_protocol::configuration::{self, ClientInformation, ResourcePackPush, Serverbound};
 
 
+use super::client_debug::ClientDebugInfo;
 use super::keep_alive::KeepAlive;
+use super::play::packet_report::suppress_error;
 use super::prepare_spawn::{PrepareSpawn, Spawn};
 use super::{Shared, send, translatable};
 use crate::code_of_conduct;
 use crate::log;
-use crate::messages::{Profile, internal_exception};
+use crate::messages::{Profile, internal_exception, packet_error};
 
 const DECLINED: i32 = 1;
 const ACCEPTED: i32 = 3;
+const PACK_ACTIONS: [&str; 8] = [
+    "SUCCESSFULLY_LOADED",
+    "DECLINED",
+    "FAILED_DOWNLOAD",
+    "ACCEPTED",
+    "DOWNLOADED",
+    "INVALID_URL",
+    "FAILED_RELOAD",
+    "DISCARDED",
+];
+const CODE_OF_CONDUCT_PACKET: &str = "ServerboundAcceptCodeOfConductPacket[]";
+const FINISH_PACKET: &str = "net.minecraft.network.protocol.configuration.ServerboundFinishConfigurationPacket@0";
 const DOWNLOADED: i32 = 4;
 
 pub(super) fn rejected_pack(name: &str, id: u128, action: i32, shared: &Shared) -> Option<Component> {
@@ -52,6 +66,7 @@ pub struct Joining {
     pub spawn: Spawn,
     pub information: ClientInformation,
     pub latency: i32,
+    pub debug: ClientDebugInfo,
 }
 
 pub enum Reply {
@@ -67,6 +82,7 @@ pub struct ConfigurationListener {
     current: Option<Task>,
     queue: VecDeque<Task>,
     prepare: Option<PrepareSpawn>,
+    debug: ClientDebugInfo,
 }
 
 impl ConfigurationListener {
@@ -90,6 +106,7 @@ impl ConfigurationListener {
             current: Some(Task::SynchronizeRegistries),
             queue,
             prepare: None,
+            debug: ClientDebugInfo::default(),
         }
     }
 
@@ -134,9 +151,15 @@ impl ConfigurationListener {
                 }
             }
             Serverbound::ClientInformation(information) => self.information = information,
+            Serverbound::CustomPayload(payload) => {
+                if let Err(failure) = self.debug.receive(&payload) {
+                    suppress_error(&failure.packet, &failure.exception);
+                    return Reply::Disconnect(packet_error());
+                }
+            }
             Serverbound::AcceptCodeOfConduct => {
-                if let Err(message) = self.finish_task(Task::CodeOfConduct) {
-                    return Reply::Disconnect(internal_exception(&message));
+                if !self.finish_on_main_thread(Task::CodeOfConduct, CODE_OF_CONDUCT_PACKET) {
+                    return Reply::Disconnect(packet_error());
                 }
                 self.start_current(now, commands, shared);
             }
@@ -149,22 +172,25 @@ impl ConfigurationListener {
                     Ok(packet) => send(commands, packet),
                     Err(error) => return Reply::Disconnect(internal_exception(&format!("{error:?}"))),
                 }
-                if self.finish_on_main_thread(Task::SynchronizeRegistries, "select_known_packs") {
-                    self.start_current(now, commands, shared);
+                if !self.finish_on_main_thread(Task::SynchronizeRegistries, &known_packs_packet(&packs)) {
+                    return Reply::Disconnect(packet_error());
                 }
+                self.start_current(now, commands, shared);
             }
             Serverbound::FinishConfiguration => {
-                if self.finish_on_main_thread(Task::JoinWorld, "finish_configuration") {
-                    return self.join();
+                if !self.finish_on_main_thread(Task::JoinWorld, FINISH_PACKET) {
+                    return Reply::Disconnect(packet_error());
                 }
+                return self.join();
             }
             Serverbound::ResourcePack { id, action } => {
                 let rejected = rejected_pack(&self.profile.name, id, action, shared);
-                if action != ACCEPTED && action != DOWNLOADED && self.finish_on_main_thread(Task::ResourcePack, "resource_pack") {
-                    self.start_current(now, commands, shared);
-                }
+                let failed = action != ACCEPTED && action != DOWNLOADED && !self.finish_resource_pack(&resource_pack_packet(id, action), now, commands, shared);
                 if let Some(reason) = rejected {
                     return Reply::Disconnect(reason);
+                }
+                if failed {
+                    return Reply::Disconnect(packet_error());
                 }
             }
             _ => {}
@@ -184,6 +210,7 @@ impl ConfigurationListener {
             spawn: prepare.into_spawn(),
             information: self.information.clone(),
             latency: self.keep_alive.latency,
+            debug: std::mem::take(&mut self.debug),
         }))
     }
 
@@ -223,13 +250,19 @@ impl ConfigurationListener {
         }
     }
 
+    fn finish_resource_pack(&mut self, packet: &str, now: u64, commands: &Outbox, shared: &mut Shared) -> bool {
+        let finished = self.finish_on_main_thread(Task::ResourcePack, packet);
+        if finished {
+            self.start_current(now, commands, shared);
+        }
+        finished
+    }
+
     fn finish_on_main_thread(&mut self, task: Task, packet: &str) -> bool {
         match self.finish_task(task) {
             Ok(()) => true,
             Err(message) => {
-                log::error(&format!(
-                    "Failed to handle packet serverbound/minecraft:{packet}, suppressing error\n{message}"
-                ));
+                suppress_error(packet, &message);
                 false
             }
         }
@@ -260,4 +293,15 @@ fn default_information() -> ClientInformation {
         allows_listing: false,
         particle_status: 0,
     }
+}
+
+fn known_packs_packet(packs: &[configuration::KnownPack]) -> String {
+    let packs: Vec<String> =
+        packs.iter().map(|pack| format!("KnownPack[namespace={}, id={}, version={}]", pack.namespace, pack.id, pack.version)).collect();
+    format!("ServerboundSelectKnownPacks[knownPacks=[{}]]", packs.join(", "))
+}
+
+fn resource_pack_packet(id: u128, action: i32) -> String {
+    let action = usize::try_from(action).ok().and_then(|action| PACK_ACTIONS.get(action)).copied().unwrap_or_default();
+    format!("ServerboundResourcePackPacket[id={}, action={action}]", uuid_to_string(id))
 }

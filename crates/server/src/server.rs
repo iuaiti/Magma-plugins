@@ -22,7 +22,6 @@ use crate::network::{self, NetworkState};
 use crate::players::{OldUsers, PlayerLists, USER_CACHE, UserCache, old_lists_removed};
 use crate::properties::ServerProperties;
 use crate::registry_sync::RegistrySync;
-use crate::server_key::ServerKey;
 use crate::services::Services;
 use crate::status::{StatusBoard, StatusReplies, StatusSnapshot};
 use crate::options::Options;
@@ -218,14 +217,7 @@ java.lang.IllegalArgumentException: {error}"));
     log::info(&format!("Starting minecraft server version {VERSION_NAME}"));
     log::info("Loading properties");
     log::info(&format!("Default game type: {}", game_type_name(config, properties.game_mode)));
-    log::info("Generating keypair");
-    let key = match ServerKey::generate(config.login.key_bits) {
-        Ok(key) => key,
-        Err(error) => {
-            log::error(&format!("Failed to generate key pair: {error}"));
-            return ExitCode::FAILURE;
-        }
-    };
+    let keys = crate::session_keys::ServerKeys::new(properties.key_rotation_period_seconds);
     let ip = &properties.server_ip;
     log::info(&format!("Starting Minecraft server on {}:{port}", if ip.is_empty() { "*" } else { ip }));
     let listener = match network::bind(ip, port, config.network.listen_backlog) {
@@ -331,7 +323,10 @@ java.lang.IllegalArgumentException: {error}"));
         live,
         online_mode: properties.online_mode,
         prevent_proxy_connections: properties.prevent_proxy_connections,
-        key,
+        allowed_connection_ids: properties.allowed_connection_ids.split(',').map(str::trim).filter(|id| !id.is_empty()).map(str::to_owned).collect(),
+        legacy_status: properties.enable_legacy_status,
+        keys,
+        compression_threshold: crate::messages::requested_compression(properties.network_compression_threshold),
         services: Arc::clone(&services),
         log_ips: properties.log_ips,
         read_timeout: Duration::from_secs(config.network.read_timeout_seconds),

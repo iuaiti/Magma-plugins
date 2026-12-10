@@ -52,7 +52,7 @@ pub fn tick_swell(entity: &mut Entity, effects: &mut Vec<Effect>) -> bool {
     if swelled.primed {
         if !entity.data.boolean(SILENT) {
             let position = entity.body.position;
-            effects.push(Effect::Sound(Footstep { sound: sound_id(PRIMED_SOUND), volume: PRIMED_VOLUME, pitch: PRIMED_PITCH, position }, HOSTILE));
+            effects.push(Effect::Sound(Footstep { sound: sound_id(PRIMED_SOUND).into(), volume: PRIMED_VOLUME, pitch: PRIMED_PITCH, position }, HOSTILE));
         }
         effects.push(game_event(entity, PRIME_FUSE));
     }
@@ -118,7 +118,7 @@ pub fn ignite_with(entity: &mut Entity, player: &Interactor) -> Option<Interacte
     let sound = if held_is(player.held, FIRE_CHARGE) { FIRE_CHARGE_SOUND } else { FLINT_AND_STEEL_SOUND };
     let pitch = entity.random.next_float() * IGNITE_PITCH_SPREAD + IGNITE_PITCH_BASE;
     let source = mob_mut(&mut entity.behavior).sound_source();
-    let footstep = Footstep { sound: sound_id(sound), volume: 1.0, pitch, position: entity.body.position };
+    let footstep = Footstep { sound: sound_id(sound).into(), volume: 1.0, pitch, position: entity.body.position };
     creeper::ignite(&mut entity.data);
     let held = if player.held.is_damageable() { Held::Worn } else { Held::Consumed };
     Some(Interacted {

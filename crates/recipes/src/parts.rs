@@ -143,7 +143,7 @@ pub fn transmute_result(input: &JsonElement) -> DataResult<'_, TransmuteResult> 
 pub fn enumerated<'a>(input: &'a JsonElement, names: &'static [&'static str]) -> DataResult<'a, usize> {
     json::string(input).flat_map(move |name| match names.iter().position(|known| *known == name) {
         Some(index) => DataResult::Success(index),
-        None => DataResult::error(move || format!("Unknown element name:{name}")),
+        None => DataResult::error(move || format!("Unknown element name: {name}")),
     })
 }
 

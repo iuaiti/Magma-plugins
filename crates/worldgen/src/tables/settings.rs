@@ -51,20 +51,19 @@ fn noise_settings_of(stem: &Value) -> Option<&Value> {
 
 fn settings(name: &str, value: &Value, density: &mut Density, materials: &mut Materials) -> SettingsDef {
     let noise = value.at(0);
-    let router = value.at(3);
+    let router = value.at(2);
     SettingsDef {
         name: leak::text(name),
         min_y: noise.at(0).int(),
         height: noise.at(1).int(),
-        sea_level: value.at(6).int(),
-        default_block: state(value.at(1)),
-        default_fluid: state(value.at(2)),
-        legacy_random_source: value.at(9).boolean(),
-        disable_mob_generation: value.at(7).boolean(),
+        sea_level: value.at(5).int(),
+        default_fluid: state(value.at(1)),
+        legacy_random_source: value.at(8).boolean(),
+        disable_mob_generation: value.at(6).boolean(),
         router: std::array::from_fn(|field| density.function(router.at(field))),
-        aquifers: value.field(8).map(|aquifers| std::array::from_fn(|field| density.function(aquifers.at(field)))),
-        material_rule: materials.rule(value.at(4), density),
-        spawn_target: leak::slice(value.at(5).items().iter().map(|point| spawn_point(point, density)).collect()),
+        aquifers: value.field(7).map(|aquifers| std::array::from_fn(|field| density.function(aquifers.at(field)))),
+        material_rule: materials.rule(value.at(3), density),
+        spawn_target: leak::slice(value.at(4).items().iter().map(|point| spawn_point(point, density)).collect()),
     }
 }
 

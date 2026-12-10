@@ -1,7 +1,6 @@
 use crate::outbox::Outbox;
 use calcite_random::RandomSource;
 
-
 use super::body::{Afflicted, Bearing, Immersion, Physique};
 use super::{PlayListener, SPECTATOR};
 use crate::game::Shared;
@@ -12,7 +11,6 @@ const SPLASH_EVENT: &str = "minecraft:splash";
 const HIGH_SPEED_SPLASH: &str = "minecraft:entity.player.splash.high_speed";
 const HIGH_SPEED: f32 = 0.25;
 const PITCH_SPREAD: f32 = 0.4;
-const LAVA_FALL_DAMPING: f64 = 0.5;
 
 impl PlayListener {
     pub fn is_swimming(&self) -> bool {
@@ -20,11 +18,11 @@ impl PlayListener {
     }
 
     pub fn in_water(&self) -> bool {
-        self.movement.wetness.touching_water
+        self.movement.wetness.in_water()
     }
 
     pub fn in_lava(&self) -> bool {
-        self.movement.wetness.in_lava(self.in_first_tick())
+        self.movement.wetness.in_lava()
     }
 
     pub(super) fn physique(&self, shared: &Shared) -> Physique {
@@ -41,7 +39,7 @@ impl PlayListener {
     }
 
     pub(super) fn immersion(&self, shared: &Shared) -> Immersion {
-        self.movement.wetness.immersion(self.in_first_tick(), crate::game::entities::wetness::fluid_jump_threshold(self.dimensions(shared).eye_height))
+        self.movement.wetness.immersion(crate::game::entities::wetness::fluid_jump_threshold(self.dimensions(shared).eye_height))
     }
 
     pub(super) fn afflicted(&self) -> Afflicted {
@@ -53,16 +51,9 @@ impl PlayListener {
     }
 
     pub(super) fn tick_fluids(&mut self, shared: &Shared, commands: &Outbox) {
-        self.movement.eyes_were_in_water = self.movement.wetness.contact.eyes_in(true);
         self.situated(shared, commands, |movement, situation| movement.update_fluid_interaction(situation));
         self.play_splash(shared);
         self.update_swimming(shared);
-    }
-
-    pub(super) fn damp_lava_fall(&mut self) {
-        if self.in_lava() {
-            self.movement.body.fall_distance *= LAVA_FALL_DAMPING;
-        }
     }
 
     pub(super) fn play_splash(&mut self, shared: &Shared) {
@@ -80,17 +71,9 @@ impl PlayListener {
     }
 
     fn update_swimming(&mut self, shared: &Shared) {
-        let sprinting = self.entity_data.sprinting();
-        let in_water = self.in_water();
-        let swimming = if self.abilities.flying() {
-            false
-        } else if self.is_swimming() {
-            sprinting && in_water && self.vehicle.is_none()
-        } else {
-            let feet = self.movement.body.block_position();
-            let water_here = || shared.world.levels[self.level].fluid(feet).kind().is_water();
-            sprinting && self.movement.eyes_were_in_water && in_water && self.vehicle.is_none() && water_here()
-        };
+        let free = self.entity_data.sprinting() && self.vehicle.is_none();
+        let feet = self.movement.body.block_position();
+        let swimming = !self.abilities.flying() && self.movement.wetness.swimming(self.is_swimming(), free, || shared.world.levels[self.level].fluid(feet).kind());
         self.entity_data.set_swimming(swimming);
     }
 }

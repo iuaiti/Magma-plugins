@@ -94,14 +94,14 @@ pub enum Effect {
     LevelEvent(i32, [i32; 3], i32),
     Attack(Box<mob::MobAttack>),
     Alert(Box<mob::Alert>),
-    RemoveBlock([i32; 3], Vec<[f64; 3]>),
+    RemoveBlock([i32; 3], Vec<[f64; 3]>, bool),
     WakeInfested([i32; 3], bool),
     Infested([f64; 3], [f64; 3]),
     Shoot(Box<mob::Shot>),
     VehicleLookAt(i32, calcite_ai::Glimpse),
     MergeIntoStone([i32; 3]),
     BlockProgress(Vec<u8>, [i32; 3]),
-    BreakDoor([i32; 3]),
+    BreakDoor([i32; 3], bool),
     Nearby(Vec<u8>, [f64; 3]),
     ReloadedVibration(Vec<u8>, [f64; 3]),
     Pop([i32; 3], calcite_items::ItemStack),
@@ -130,6 +130,8 @@ pub enum Effect {
     HurtByPlayer(u128, Box<crate::game::play::Hurt>),
     Disk(Box<mob::DiskPlacement>),
     ChangedBlock,
+    CrackIce([i32; 3]),
+    SulfurBodyChanged(Box<calcite_items::ItemStack>),
     Fuel([f64; 3]),
     CartCommand(Box<super::minecart::CartCommand>),
     Scatter(super::Scatter),
@@ -140,7 +142,8 @@ pub enum Effect {
     Ram(Box<mob::Ram>),
     TeleportRiders,
     Toss(calcite_items::ItemStack, [f64; 3], [f64; 3]),
-    LevelPitched(Heard, [f32; 2]),
+    LevelPitched(Heard, LevelPitch),
+    ThrowPitched(Heard),
     Afflict(i32, Box<crate::game::play::EffectInstance>),
     Breathe(i32, bool),
     Support(i32),
@@ -169,6 +172,7 @@ pub enum Effect {
     Fireball(Box<mob::Fireball>),
     WitchThrow(i32),
     ThrowTrident(i32, [f64; 3]),
+    ThrowIceBall(i32, [f64; 3]),
     Cure,
     Zombify(u128, Box<crate::game::play::DamageSource>),
     PatrolTarget(i32, [i32; 3]),
@@ -239,8 +243,23 @@ pub struct HeldStep {
 impl HeldStep {
     pub fn effect(self, source: i32) -> Effect {
         match self.sound {
-            HeldSound::Registered(sound) => Effect::Sound(Footstep { sound, volume: self.volume, pitch: self.pitch, position: self.position }, source),
+            HeldSound::Registered(sound) => Effect::Sound(Footstep { sound: sound.into(), volume: self.volume, pitch: self.pitch, position: self.position }, source),
             HeldSound::Direct(..) => Effect::HeldSound(Box::new(self), source),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum LevelPitch {
+    Uniform(f32, f32),
+    Triangle(f32),
+}
+
+impl LevelPitch {
+    pub fn draw(self, random: &mut impl calcite_random::RandomSource) -> f32 {
+        match self {
+            Self::Uniform(min, max) => random.next_float() * (max - min) + min,
+            Self::Triangle(spread) => (random.next_float() - random.next_float()) * spread + 1.0,
         }
     }
 }

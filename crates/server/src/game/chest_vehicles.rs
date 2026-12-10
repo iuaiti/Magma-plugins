@@ -1,3 +1,4 @@
+use calcite_data::game_rule_ids::ENTITY_DROPS;
 use calcite_java::uuid::uuid_to_string;
 
 use super::entities::vehicle;
@@ -170,10 +171,14 @@ impl Game {
         };
         let loot = cargo.loot.take();
         let mut items = cargo.take_items();
+        let drops = self.shared.world.rules.boolean(ENTITY_DROPS);
         let world_level = &mut self.shared.world.levels[level];
         if let Some(chest) = world_level.entity_chest_mut(id) {
             items = std::mem::replace(&mut chest.items, vec![None; items.len()]);
             chest.removed = true;
+        }
+        if !drops {
+            return;
         }
         if let Some(loot) = loot {
             world_level.fill_with_loot(&loot, &mut items, position, None);

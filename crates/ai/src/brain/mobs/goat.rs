@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use crate::brain::Activity;
 use crate::brain::behavior::{BrainView, Conditions, Task, draw_duration};
 use crate::brain::behaviors::{RAM_DONE_EVENT, RamView, SpeedEffects};
@@ -112,7 +113,7 @@ impl RamTarget {
     fn speed_factor<C: GoatView>(&self, mob: &C) -> f32 {
         let (speed, slowness) = mob.effect_levels();
         let boost = EFFECT_SPEED_STEP * (speed - slowness) as f32;
-        (mob.body().speed() * RAM_SPEED_FORCE_FACTOR).clamp(MIN_SPEED_FACTOR, MAX_SPEED_FACTOR) + boost
+        (mob.body().speed() * RAM_SPEED_FORCE_FACTOR).java_clamp(MIN_SPEED_FACTOR, MAX_SPEED_FACTOR) + boost
     }
 
     fn lost_or_reached_target<C: GoatView>(&self, mob: &C) -> bool {

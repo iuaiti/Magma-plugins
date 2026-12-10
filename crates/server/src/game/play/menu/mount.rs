@@ -1,9 +1,9 @@
 use crate::outbox::Outbox;
-use calcite_items::{EquipSound, EquipmentSlot, ItemStack};
+use calcite_items::{EquipmentSlot, ItemStack};
 use calcite_protocol::play::{self, Sound};
 use calcite_random::RandomSource;
 
-use super::super::PlayListener;
+use super::super::{PlayListener, equip_sound_on};
 use super::super::advancements::Broadcast;
 use super::layout::{Kind, gear_index};
 use super::{Acting, GearChange, Menu, present};
@@ -99,15 +99,11 @@ impl PlayListener {
         let equippable = new.and_then(ItemStack::equippable);
         let equipped = equippable.is_some();
         let sounded = !mount.silent && equippable.as_ref().is_some_and(|equippable| equippable.slot == slot);
-        if let Some(equippable) = equippable.filter(|_| sounded) {
+        if let Some(item_sound) = equippable.filter(|_| sounded).and_then(|equippable| equippable.sound) {
             let position = acting.world_level().entity_chest(id).map_or([0.0; 3], |chest| chest.position);
             let seed = acting.world_level().sound_seeds.borrow_mut().next_long();
             let sound = Sound { source: mount.source, position, volume: EQUIP_VOLUME, pitch: EQUIP_PITCH, seed };
-            let (packet, range) = match (slot, equippable.sound) {
-                (EquipmentSlot::Saddle, _) => (play::sound(mount.saddle_sound as i32, &sound), None),
-                (_, EquipSound::Registered(event)) => (play::sound(event as i32, &sound), None),
-                (_, EquipSound::Direct(name, range)) => (play::direct_sound(name, range, &sound).expect("an identifier fits a sound packet"), range),
-            };
+            let (packet, range) = equip_sound_on(slot, item_sound, Some(mount.saddle_sound)).packet(&sound);
             let placed = PlacedSound { range, level: self.level_index(), position, volume: EQUIP_VOLUME, packet };
             send(acting.commands, placed.packet.clone());
             acting.others.push(Broadcast::Sound(placed));

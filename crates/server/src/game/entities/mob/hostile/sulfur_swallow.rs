@@ -5,8 +5,10 @@ use super::super::voice::sound_id;
 use super::super::wearing::set_item_slot;
 use super::super::{MobState, mob_mut};
 use super::sulfur::{PICKUP_TIMER_DURATION, swallowable};
+use super::sulfur_fuse::primed;
 use super::sulfur_life::{apply_body_change, sulfur_of, sulfur_of_mut};
 use crate::game::entities::data::SILENT;
+use crate::game::entities::drop::spawnable;
 use crate::game::entities::entity::Entity;
 use crate::game::entities::tick::Effect;
 use crate::game::play::body::Footstep;
@@ -21,9 +23,9 @@ fn body(mob: &MobState) -> Option<&ItemStack> {
     mob.equipment.get(EquipmentSlot::Body)
 }
 
-pub fn plain_sound(entity: &Entity, sound: u32) -> Option<Effect> {
+pub fn plain_sound(entity: &Entity, sound: impl Into<calcite_data::SoundEvent>) -> Option<Effect> {
     let source = super::super::state(entity)?.sound_source();
-    let step = Footstep { sound, volume: VOLUME, pitch: PITCH, position: entity.body.position };
+    let step = Footstep { sound: sound.into(), volume: VOLUME, pitch: PITCH, position: entity.body.position };
     (!entity.data.boolean(SILENT)).then_some(Effect::Sound(step, source))
 }
 
@@ -57,7 +59,7 @@ pub fn equip(entity: &mut Entity, held: &ItemStack, effects: &mut Vec<Effect>) -
     let Some(mob) = super::super::state(entity) else {
         return false;
     };
-    if mob.baby() {
+    if mob.baby() || primed(entity) {
         return false;
     }
     let previous = body(mob).cloned();
@@ -70,8 +72,9 @@ pub fn equip(entity: &mut Entity, held: &ItemStack, effects: &mut Vec<Effect>) -
     let swallowed = held.copy_with_count(1);
     set_item_slot(entity, EquipmentSlot::Body, Some(swallowed.clone()), effects);
     mob_mut(&mut entity.behavior).equipment.set_guaranteed_drop(EquipmentSlot::Body);
-    if let Some(previous) = &previous {
-        apply_body_change(mob_mut(&mut entity.behavior), Some(previous), Some(&swallowed));
+    if let Some(previous) = previous {
+        apply_body_change(mob_mut(&mut entity.behavior), Some(&previous), Some(&swallowed));
+        effects.push(Effect::SulfurBodyChanged(Box::new(previous)));
     }
     effects.extend(mob_sound(entity, ABSORB_SOUND));
     true
@@ -83,7 +86,11 @@ pub fn shear(entity: &mut Entity, effects: &mut Vec<Effect>) {
         return;
     };
     set_item_slot(entity, EquipmentSlot::Body, None, effects);
+    let dropped = spawnable(&swallowed);
     effects.push(Effect::DropAt(swallowed, at));
+    if !dropped {
+        return;
+    }
     effects.extend(mob_sound(entity, EJECT_SOUND));
     if let Some(sulfur) = sulfur_of_mut(mob_mut(&mut entity.behavior)) {
         sulfur.pickup_timer = PICKUP_TIMER_DURATION;

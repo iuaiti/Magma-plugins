@@ -32,6 +32,7 @@ mod sulfur_interact;
 mod sulfur_knockback;
 mod sulfur_push;
 mod sulfur_life;
+mod sulfur_locations;
 mod sulfur_swallow;
 mod vex;
 mod vex_view;
@@ -84,7 +85,7 @@ pub use enderman_life::hurt as enderman_hurt;
 pub use endermite::Endermite;
 pub use phantom::{Phantom, finalize as finalize_phantom, flapping as phantom_flapping, travel};
 pub use silverfish::Silverfish;
-pub use life::{ai_step, climbing, finalize_skeleton, finalize_spider, ignores_effect, tick_end, tick_start};
+pub use life::{ai_step, climbing, finalize_skeleton, finalize_spider, tick_end, tick_start};
 pub use skeleton::{Breed as SkeletonBreed, Skeleton, never_freezes, reassess_weapon_goal, settle_bow_interval, settle_weapon_goal};
 pub use spider::Spider;
 pub use warden::{
@@ -104,6 +105,7 @@ pub use sulfur::set_from_bucket as set_sulfur_from_bucket;
 pub use sulfur_hurt::hurt as sulfur_hurt;
 pub use sulfur_knockback::knock_back as sulfur_knock_back;
 pub use sulfur_push::{Pusher as SulfurPusher, contact_damages as sulfur_contact_damages, push_by_player as sulfur_push_by_player};
+pub use sulfur_locations::{body_changed as sulfur_body_changed, changed_block as sulfur_changed_block};
 pub use sulfur_life::{follow_age as follow_sulfur_age, follow_body as follow_sulfur_body, float_in_fluid as sulfur_float_in_fluid, is_sulfur, is_sulfur_cube, persists as sulfur_persists, sulfur_of_mut, swallowed as sulfur_swallowed};
 pub use vex::{Vex, bind as bind_vex, finalize as finalize_vex, is_vex, owner as vex_owner, tick_end as vex_tick_end, tick_start as vex_tick_start};
 
@@ -349,12 +351,12 @@ impl Hostile {
         }
     }
 
-    pub fn save(&self, data: &SynchedData, in_powder_snow: bool, put: &mut impl FnMut(&str, Tag)) {
+    pub fn save(&self, data: &SynchedData, freezing: bool, put: &mut impl FnMut(&str, Tag)) {
         match self {
             Hostile::Enderman(enderman) => enderman.save(data, put),
             Hostile::Endermite(endermite) => endermite.save(put),
             Hostile::Creeper(creeper) => creeper.save(data, put),
-            Hostile::Skeleton(skeleton) => skeleton.save(data, in_powder_snow, put),
+            Hostile::Skeleton(skeleton) => skeleton.save(data, freezing, put),
             Hostile::Cube(cube) => cube.save(data, put),
             Hostile::Vex(vex) => vex.save(put),
             Hostile::Phantom(phantom) => phantom.save(data, put),

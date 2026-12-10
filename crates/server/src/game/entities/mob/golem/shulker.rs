@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_data::entity_data_ids::{SHULKER_DATA_ATTACH_FACE_ID, SHULKER_DATA_COLOR_ID, SHULKER_DATA_PEEK_ID};
 use calcite_data::{Direction, data_serializers};
 use calcite_java::mth;
@@ -134,9 +135,9 @@ impl Shulker {
             return false;
         }
         self.current_peek = if self.current_peek > target {
-            (self.current_peek - PEEK_PER_TICK).clamp(target, 1.0)
+            (self.current_peek - PEEK_PER_TICK).java_clamp(target, 1.0)
         } else {
-            (self.current_peek + PEEK_PER_TICK).clamp(0.0, target)
+            (self.current_peek + PEEK_PER_TICK).java_clamp(0.0, target)
         };
         true
     }

@@ -1,6 +1,10 @@
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
+import java.lang.reflect.Field;
+import java.util.Optional;
+import net.minecraft.advancements.predicates.MinMaxBounds;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.SerializableArgument;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import net.minecraft.SharedConstants;
@@ -27,16 +31,22 @@ public class GameRuleDefinitions {
                 entry.addProperty("type", "bool");
                 entry.addProperty("default", (Boolean) rule.defaultValue());
             } else if (rule.gameRuleType() == GameRuleType.INT) {
-                IntegerArgumentType argument = (IntegerArgumentType) rule.argument();
+                Field field = IntegerArgument.class.getDeclaredField("bounds");
+                field.setAccessible(true);
+                MinMaxBounds.Bounds<?> bounds = (MinMaxBounds.Bounds<?>) field.get((IntegerArgument) SerializableArgument.unwrapOrThrow(rule.argument()));
                 entry.addProperty("type", "int");
                 entry.addProperty("default", (Integer) rule.defaultValue());
-                entry.addProperty("min", argument.getMinimum());
-                entry.addProperty("max", argument.getMaximum());
+                bound(entry, "min", bounds.min());
+                bound(entry, "max", bounds.max());
             } else {
                 throw new IllegalStateException(rule.id() + " has an unknown type " + rule.gameRuleType());
             }
             rules.add(entry);
         }
         Files.writeString(Path.of(args[0]), rules.toString());
+    }
+
+    private static void bound(JsonObject entry, String key, Optional<?> value) {
+        value.ifPresent(present -> entry.addProperty(key, (Integer) present));
     }
 }

@@ -67,6 +67,7 @@ fn stand(party: &mut Party<'_>) {
 
 fn infest(party: &mut Party<'_>) {
     alone(party);
+    party.confirm_teleports(OPERATOR);
     party.mask_mob_heads(true);
     commands(party, SETUP, SETTLE);
     stand(party);

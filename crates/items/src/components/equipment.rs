@@ -41,15 +41,9 @@ pub static ATTACK_RANGE: Schema = Schema::Record(&[
 
 pub static ENCHANTABLE: Schema = Schema::Record(&[required("value", &POSITIVE_INT)]);
 
-const SOUNDS: &str = "minecraft:sound_event";
-
 pub static EQUIPPABLE: Schema = Schema::Record(&[
     required("slot", &EQUIPMENT_SLOT),
-    defaulted(
-        "equip_sound",
-        &SOUND_EVENT,
-        Preset::Reference(SOUNDS, "minecraft:item.armor.equip_generic"),
-    ),
+    optional("equip_sound", &SOUND_EVENT),
     optional("asset_id", &IDENTIFIER),
     optional("camera_overlay", &IDENTIFIER),
     optional("allowed_entities", &holder_set("minecraft:entity_type")),
@@ -58,11 +52,7 @@ pub static EQUIPPABLE: Schema = Schema::Record(&[
     defaulted("damage_on_hurt", &BOOL, Preset::Bool(true)),
     defaulted("equip_on_interact", &BOOL, Preset::Bool(false)),
     defaulted("can_be_sheared", &BOOL, Preset::Bool(false)),
-    defaulted(
-        "shearing_sound",
-        &SOUND_EVENT,
-        Preset::Reference(SOUNDS, "minecraft:item.shears.snip"),
-    ),
+    optional("shearing_sound", &SOUND_EVENT),
 ]);
 
 pub static REPAIRABLE: Schema = Schema::Record(&[required("items", &holder_set("minecraft:item"))]);

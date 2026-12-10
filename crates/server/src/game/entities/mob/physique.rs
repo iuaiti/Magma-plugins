@@ -53,7 +53,7 @@ pub fn motion_effects(entity: &mut Entity) -> Vec<Effect> {
                 let (sound, volume) = super::equine::swim_sound(entity, volume).unwrap_or((swim, volume));
                 let pitch = 1.0 + (entity.random.next_float() - entity.random.next_float()) * SWIM_PITCH_SPREAD;
                 if !silent {
-                    effects.push(Effect::Sound(Footstep { sound, volume, pitch, position }, source));
+                    effects.push(Effect::Sound(Footstep { sound: sound.into(), volume, pitch, position }, source));
                 }
             }
             Motion::Chimed(position) => {
@@ -78,7 +78,7 @@ pub fn physique(entity: &Entity) -> Physique {
         _ if super::hostile::sulfur_swallowed(entity) => StepSound::Silent,
         _ => mob.step_sound(&entity.data),
     };
-    let immersion = entity.wetness.immersion(entity.first_tick, entity.fluid_jump_threshold());
+    let immersion = entity.wetness.immersion(entity.fluid_jump_threshold());
     let physique = Physique::living(&mob.living.attributes, gravity, step)
         .immersed(immersion, Afflicted::of(&mob.living.effects))
         .colliding(entity.collider())

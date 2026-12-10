@@ -1,3 +1,5 @@
+use calcite_math::java_clamp;
+use calcite_math::JavaFloat;
 use crate::outbox::Outbox;
 use calcite_protocol::play;
 use calcite_world::{SavedAbilities, SavedPlayer, SnapshotAbilities};
@@ -141,7 +143,7 @@ impl Vitals {
             saved.and_then(field).unwrap_or(default)
         };
         data.set_health(max_health);
-        data.set_health(clamp(health, 0.0, max_health));
+        data.set_health(java_clamp(health, 0.0, max_health));
         data.set_absorption(float(|saved| saved.absorption, 0.0));
         data.set_score(value(|saved| saved.score, 0));
         Vitals {
@@ -230,7 +232,7 @@ impl Vitals {
         if points >= self.experience_needed() {
             return false;
         }
-        let progress = (points as f32 / limit).clamp(0.0, (limit - 1.0) / limit);
+        let progress = (points as f32 / limit).java_clamp(0.0, (limit - 1.0) / limit);
         if progress != self.experience_progress {
             self.experience_progress = progress;
             self.last_sent_experience = RESEND;
@@ -303,16 +305,7 @@ impl Vitals {
 pub fn heal(data: &mut EntityData, amount: f32, max_health: f32) {
     let health = data.health();
     if health > 0.0 {
-        data.set_health(clamp(health + amount, 0.0, max_health));
+        data.set_health(java_clamp(health + amount, 0.0, max_health));
     }
 }
 
-fn clamp(value: f32, min: f32, max: f32) -> f32 {
-    if value < min {
-        min
-    } else if value.is_nan() || value <= max {
-        value
-    } else {
-        max
-    }
-}

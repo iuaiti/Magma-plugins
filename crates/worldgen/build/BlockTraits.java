@@ -28,7 +28,7 @@ import net.minecraft.world.level.material.FluidState;
 public class BlockTraits {
     static final int SOLID = 1;
     static final int REPLACEABLE = 2;
-    static final int FALLING = 4;
+    static final int SOURCE = 4;
     static final int LIQUID = 8;
     static final int OCCLUDES = 1 << 12;
     static final int CENTER = 1 << 18;
@@ -118,8 +118,8 @@ public class BlockTraits {
                 if ((int) igniteOdds.invoke(net.minecraft.world.level.block.Blocks.FIRE, state) > 0) {
                     flags |= FLAMMABLE;
                 }
-                if (fluid.hasProperty(FlowingFluid.FALLING) && fluid.getValue(FlowingFluid.FALLING)) {
-                    flags |= FALLING;
+                if (!fluid.isEmpty() && fluid.isSource()) {
+                    flags |= SOURCE;
                 }
                 out.write("state " + Integer.toUnsignedString(flags) + " " + BuiltInRegistries.FLUID.getId(fluid.getType()) + " " + fluid.getAmount() + "\n");
             }

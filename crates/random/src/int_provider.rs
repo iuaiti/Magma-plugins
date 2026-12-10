@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use crate::RandomSource;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,7 +70,7 @@ impl IntProvider {
             }
             IntProvider::Clamped { source, min, max } => source.sample(random).clamp(min, max),
             IntProvider::ClampedNormal { mean, deviation, min, max } => {
-                (mean + random.next_gaussian() as f32 * deviation).clamp(min as f32, max as f32) as i32
+                (mean + random.next_gaussian() as f32 * deviation).java_clamp(min as f32, max as f32) as i32
             }
             IntProvider::Trapezoid { min, max, plateau } => {
                 if plateau == 0 && max == -min {

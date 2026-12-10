@@ -86,7 +86,7 @@ fn directions(value: &Value) -> &'static [Direction] {
 fn trunk(value: &Value) -> TrunkDef {
     let (kind, body) = value.case();
     let kind = match kind {
-        0 => TrunkKind::Straight,
+        0 => TrunkKind::Straight { width: int_def(body.at(3)) },
         1 => TrunkKind::Forking,
         2 => TrunkKind::Giant,
         3 => TrunkKind::MegaJungle,

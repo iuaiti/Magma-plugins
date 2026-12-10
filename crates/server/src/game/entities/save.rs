@@ -259,7 +259,7 @@ impl Entity {
             Behavior::Fangs(fangs) => fangs.save(&mut put),
             Behavior::ItemSpawner(spawner) => spawner.save(&mut put),
             Behavior::Eye(eye) => eye.save(&mut put),
-            Behavior::Mob(mob) => mob.save(&self.data, self.tick_count, (self.eye_in_water(), self.in_powder_snow), &mut put),
+            Behavior::Mob(mob) => mob.save(&self.data, self.tick_count, (self.eye_in_water(), self.freezing_in_powder_snow()), &mut put),
             Behavior::Knot(_) => {}
             Behavior::Frame(_) => super::hanging::frame::save(self, &mut put),
             Behavior::Painting(_) => super::hanging::painting::save(self, &mut put),

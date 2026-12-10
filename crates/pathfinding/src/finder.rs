@@ -1,10 +1,10 @@
-use calcite_java::{grown_capacity, hash_map_order_in};
+use calcite_java::{grown_capacity, hash_map_order_in, sized_capacity};
 
 use crate::blocks::BlockPathTypes;
 use crate::cache::PathTypeCache;
 use crate::evaluator::{NodeEvaluator, Search};
 use crate::heap::BinaryHeap;
-use crate::java::min_f32;
+use calcite_math::java_min;
 use crate::mob::{MobView, PathfinderMob};
 use crate::node::{NO_NODE, Node, Nodes, node_hash};
 use crate::path::{Path, PathDebug};
@@ -194,7 +194,7 @@ impl PathFinder {
             }
             best.map(|(target, _, _)| reconstruct(nodes, &goals[target], false))
         } else {
-            let capacity = reached_capacity(goals.len());
+            let capacity = sized_capacity(goals.len());
             let reached_order = hash_map_order_in(&target_hashes(goals, reached.iter().copied()), grown_capacity(capacity, reached.len()));
             let mut best: Option<(usize, usize)> = None;
             for index in reached_order {
@@ -233,11 +233,6 @@ fn target_hashes(goals: &[Target], indices: impl Iterator<Item = usize>) -> Vec<
         .collect()
 }
 
-fn reached_capacity(expected: usize) -> usize {
-    let capacity = if expected < 3 { expected + 1 } else { (expected as f64 / 0.75).ceil() as usize };
-    capacity.next_power_of_two()
-}
-
 fn best_h(nodes: &Nodes, id: u32, goals: &mut [Target], order: &[usize]) -> f32 {
     let node = nodes[id];
     let mut best = f32::MAX;
@@ -248,7 +243,7 @@ fn best_h(nodes: &Nodes, id: u32, goals: &mut [Target], order: &[usize]) -> f32 
             goal.best_heuristic = h;
             goal.best_node = id;
         }
-        best = min_f32(h, best);
+        best = java_min(h, best);
     }
     best
 }

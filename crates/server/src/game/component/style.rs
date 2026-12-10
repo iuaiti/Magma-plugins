@@ -170,7 +170,7 @@ fn click_action<'a>(name: String) -> DataResult<'a, ClickAction> {
 fn by_name<'a, T: Copy>(table: &[(&str, T)], name: String) -> DataResult<'a, T> {
     match table.iter().find(|(candidate, _)| *candidate == name) {
         Some((_, value)) => DataResult::Success(*value),
-        None => DataResult::error(move || format!("Unknown element name:{name}")),
+        None => DataResult::error(move || format!("Unknown element name: {name}")),
     }
 }
 

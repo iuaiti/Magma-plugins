@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_data::{BlockState, ConditionalHit, HitRequirement, HitSubject, HitTarget, enchantment_attributes, entity_type_id};
 use calcite_loot::{Enchanted, EntityParams};
 use calcite_items::ItemStack;
@@ -71,7 +72,7 @@ struct Scene<'a> {
 pub fn clamped_within(pos: [i32; 3], location: [f64; 3]) -> [f64; 3] {
     std::array::from_fn(|axis| {
         let low = f64::from(pos[axis]) + BLOCK_MARGIN;
-        location[axis].clamp(low, f64::from(pos[axis]) + 1.0 - BLOCK_MARGIN)
+        location[axis].java_clamp(low, f64::from(pos[axis]) + 1.0 - BLOCK_MARGIN)
     })
 }
 

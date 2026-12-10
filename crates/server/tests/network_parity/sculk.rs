@@ -24,6 +24,7 @@ const SETUP: &[&str] = &[
     "setblock 4 -60 12 calibrated_sculk_sensor[facing=north]",
     "setblock 4 -60 13 redstone_block",
     "item replace entity @s weapon.mainhand with stone 64",
+    "tp @s 4.5 -60 3.5",
 ];
 const DESTROY: &[&str] = &["setblock 6 -60 4 stone", "setblock 6 -60 4 air destroy"];
 const CALIBRATION_OFF: &[&str] = &["setblock 4 -60 13 air"];

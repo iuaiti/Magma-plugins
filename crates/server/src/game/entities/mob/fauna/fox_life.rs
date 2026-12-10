@@ -15,6 +15,7 @@ use crate::game::entities::tick::Effect;
 use crate::game::play::body::Footstep;
 use crate::game::sounds::{NEUTRAL, sound_id};
 use crate::world::Level;
+use crate::world::destroy_event::destroyed_by;
 
 const EAT_AFTER: i32 = 600;
 const NIBBLE_AFTER: i32 = 560;
@@ -22,7 +23,6 @@ const NIBBLE_CHANCE: f32 = 0.1;
 const NIBBLE_EVENT: u8 = 45;
 const AGGRO_CHANCE: f32 = 0.05;
 const FACEPLANT_DUST_CHANCE: f32 = 0.2;
-const DESTROY_EVENT: i32 = 2001;
 const BABY_AGE: i32 = -24000;
 const BABY_GROUP: i32 = 2;
 const MOUTH_CHANCE: f32 = 0.2;
@@ -57,7 +57,7 @@ fn mouth(entity: &Entity) -> Option<&ItemStack> {
 }
 
 fn sound(entity: &Entity, sound: u32, volume: f32, pitch: f32) -> Option<Effect> {
-    let step = Footstep { sound, volume, pitch, position: entity.body.position };
+    let step = Footstep { sound: sound.into(), volume, pitch, position: entity.body.position };
     (!entity.data.boolean(SILENT)).then_some(Effect::Sound(step, NEUTRAL))
 }
 
@@ -142,7 +142,7 @@ pub fn tick_end(entity: &mut Entity, targeting: bool, level: &Level, level_rando
         }
         if fox::has(&entity.data, FOX_FACEPLANTED) && level_random.next_float() < FACEPLANT_DUST_CHANCE {
             let block = entity.body.block_position();
-            effects.push(Effect::LevelEvent(DESTROY_EVENT, block, i32::from(level.block(block).id())));
+            effects.push(Effect::LevelEvent(destroyed_by(entity.silent()), block, i32::from(level.block(block).id())));
         }
     }
     let crouching = fox::has(&entity.data, FOX_CROUCHING);

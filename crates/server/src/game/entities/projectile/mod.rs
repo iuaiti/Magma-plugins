@@ -40,7 +40,7 @@ pub use pearl::{PEARL_TICKET_RADIUS, pearl_ticket_due};
 pub use potion::{Splash, box_distance_squared, brew, splash_area, splash_scale, splashed, with_effect_added, within_splash};
 pub use rocket::{Rocket, RocketBlast};
 pub use spit::tick as tick_spit;
-pub use throws::{Throw, burst, check as check_throws, dispense, dispensed_of, rocket as rocket_tuning, throw_of};
+pub use throws::{Throw, burst, check as check_throws, dispensed_of, rocket as rocket_tuning, throw_of};
 
 const GRAVITY: f64 = 0.03;
 const HEAVY_GRAVITY: f64 = 0.07;
@@ -65,6 +65,7 @@ const END_CRYSTAL: &str = "minecraft:end_crystal";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Throwable {
     Snowball,
+    IceBall,
     Egg,
     EnderPearl,
     ExperienceBottle,
@@ -81,8 +82,9 @@ pub enum Throwable {
     ShulkerBullet,
 }
 
-const THROWABLES: [(Throwable, &str); 15] = [
+const THROWABLES: [(Throwable, &str); 16] = [
     (Throwable::Snowball, "minecraft:snowball"),
+    (Throwable::IceBall, "minecraft:ice_ball"),
     (Throwable::Egg, "minecraft:egg"),
     (Throwable::EnderPearl, "minecraft:ender_pearl"),
     (Throwable::ExperienceBottle, "minecraft:experience_bottle"),
@@ -120,7 +122,7 @@ impl Throwable {
             | Throwable::LargeFireball
             | Throwable::DragonFireball
             | Throwable::WitherSkull => 0.0,
-            Throwable::Snowball | Throwable::Egg | Throwable::EnderPearl => GRAVITY,
+            Throwable::Snowball | Throwable::IceBall | Throwable::Egg | Throwable::EnderPearl => GRAVITY,
             Throwable::LlamaSpit => spit::GRAVITY,
             Throwable::ShulkerBullet => bullet::GRAVITY,
         }
@@ -131,7 +133,11 @@ impl Throwable {
     }
 
     pub fn thrown(self) -> bool {
-        matches!(self, Throwable::Snowball | Throwable::Egg | Throwable::EnderPearl | Throwable::ExperienceBottle | Throwable::SplashPotion | Throwable::LingeringPotion)
+        matches!(self, Throwable::Snowball | Throwable::IceBall | Throwable::Egg | Throwable::EnderPearl | Throwable::ExperienceBottle | Throwable::SplashPotion | Throwable::LingeringPotion)
+    }
+
+    pub fn ball(self) -> bool {
+        matches!(self, Throwable::Snowball | Throwable::IceBall)
     }
 
     pub fn wind_charge(self) -> bool {

@@ -8,7 +8,6 @@ use calcite_random::{LegacyRandom, RandomSource};
 use calcite_world::Clocks;
 use calcite_worldgen::seeding::AnyRandom;
 use calcite_worldgen::template::Conditions;
-use calcite_worldgen::{Biome, BiomeRegion, ProtoChunk};
 
 use super::custom::{CustomRules, CustomSpawners, CustomWorld, Watcher};
 use super::generation::spawn_original_mobs;
@@ -23,8 +22,6 @@ use crate::world::{Level, OriginalSpawn, registry_entries};
 const MANIFEST_DIR: &str = env!("CARGO_MANIFEST_DIR");
 const SCRIPT: &str = include_str!("../../../tests/spawning.txt");
 const WORLD_CLOCKS: &str = "minecraft:world_clock";
-const SECTION_HEIGHT: i32 = 16;
-const SECTION_QUARTS: i32 = 4;
 const PEACEFUL: u8 = 0;
 const UNTURNED: &str = "minecraft:camel_husk";
 const DUMP: &str = "PARITY_DUMP";
@@ -51,22 +48,6 @@ struct Scenario {
     generated: usize,
     ids: Cell<i32>,
     out: Vec<String>,
-}
-
-fn uniform_biomes(level: &Level, (x, z): (i32, i32), biome: Biome, seed: i64) -> BiomeRegion {
-    let height = level.dimension_type.height;
-    let chunks: Vec<ProtoChunk> = (0..9)
-        .map(|slot| {
-            let mut chunk = ProtoChunk::new(x + slot % 3 - 1, z + slot / 3 - 1, level.min_y(), height);
-            for section in 0..(height / SECTION_HEIGHT) as usize {
-                for quart in 0..SECTION_QUARTS.pow(3) {
-                    chunk.set_biome(section, quart % SECTION_QUARTS, quart / (SECTION_QUARTS * SECTION_QUARTS), quart / SECTION_QUARTS % SECTION_QUARTS, biome);
-                }
-            }
-            chunk
-        })
-        .collect();
-    BiomeRegion::new(seed, std::array::from_fn(|slot| &chunks[slot]))
 }
 
 fn bits(tag: &Compound, key: &str) -> Vec<u64> {
@@ -134,8 +115,8 @@ impl Scenario {
         let mut random = AnyRandom::Legacy(std::mem::replace(&mut self.shell.level.random, LegacyRandom::new(0)));
         let level = &self.shell.level;
         let loaded = level.loaded_chunk(chunk.0, chunk.1).expect("the shell's chunks are loaded");
-        let biome = calcite_worldgen::Biome::try_from(loaded.noise_biome([chunk.0 << 2, 0, chunk.1 << 2])).expect("the shell's biome is vanilla's");
-        let biomes = uniform_biomes(level, chunk, biome, seed);
+        let biome = loaded.biome([chunk.0 << 4, 0, chunk.1 << 4]);
+        let biomes = move |_: [i32; 3]| biome;
         let spawn = OriginalSpawn {
             level,
             chunk: level.loaded_chunk(chunk.0, chunk.1).expect("the shell's chunks are loaded"),

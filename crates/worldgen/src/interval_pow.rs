@@ -1,5 +1,5 @@
 use crate::interval::Interval;
-use crate::mth::{max, min};
+use calcite_math::{java_max, java_min};
 
 fn java_pow(base: f32, exponent: f32) -> f32 {
     calcite_math::pow(f64::from(base), f64::from(exponent)) as f32
@@ -128,5 +128,5 @@ fn with_value(first: Interval, second: f32) -> Interval {
     if second.is_nan() {
         return first;
     }
-    if first.is_nai() { Interval::exact(second) } else { Interval::of(min(first.min, second), max(first.max, second)) }
+    if first.is_nai() { Interval::exact(second) } else { Interval::of(java_min(first.min, second), java_max(first.max, second)) }
 }

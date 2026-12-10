@@ -12,7 +12,7 @@ use ureq::tls::{RootCerts, TlsConfig};
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
 use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 
-use super::ordered_json::{Ordered, duplicate_key};
+use super::ordered_json::{Ordered, details, duplicate_key};
 use crate::log;
 
 const CLIENT_EXCEPTION: &str = "com.mojang.authlib.exceptions.MinecraftClientException";
@@ -239,8 +239,8 @@ impl ErrorResponse {
         };
         let details = match object.get("details") {
             None | Some(Value::Null) => None,
-            Some(Value::Object(_)) => match serde_json::from_str::<Ordered>(body) {
-                Ok(answer) => answer.into_details(),
+            Some(Value::Object(_)) => match details(body) {
+                Ok(answer) => answer,
                 Err(error) => {
                     let cause = duplicate_key(&error).ok_or_else(malformed)?;
                     return Err(Failure::Json(format!("Failed to read value {body}\nCaused by: {GSON_SYNTAX}: {cause}")));

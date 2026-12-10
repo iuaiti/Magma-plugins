@@ -102,7 +102,7 @@ pub fn returns(entity: &mut Entity, anchor: Option<&Anchor>, effects: &mut Vec<E
     let pull = normalized(gap).map(|axis| axis * RETURN_PULL * loyalty);
     entity.body.delta = std::array::from_fn(|axis| entity.body.delta[axis] * RETURN_KEEP + pull[axis]);
     if state_of(entity).return_ticks == 0 && !entity.data.boolean(SILENT) {
-        effects.push(Effect::Sound(Footstep { sound: sound_id(RETURN_SOUND), volume: RETURN_VOLUME, pitch: 1.0, position: entity.body.position }, NEUTRAL));
+        effects.push(Effect::Sound(Footstep { sound: sound_id(RETURN_SOUND).into(), volume: RETURN_VOLUME, pitch: 1.0, position: entity.body.position }, NEUTRAL));
     }
     state(entity).return_ticks += 1;
     true

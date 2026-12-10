@@ -25,9 +25,24 @@ pub struct ClusterDef {
     pub edge_chance: f32,
     pub edge_distance: i32,
     pub center_distance: i32,
+    pub placement: ClusterPlacement,
 }
 
-pub struct LargeDripstoneDef {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ClusterMode {
+    FloorAndCeiling,
+    FloorOnly,
+    CeilingOnly,
+}
+
+pub struct ClusterPlacement {
+    pub mode: ClusterMode,
+    pub set_attached: bool,
+    pub allow_water: bool,
+}
+
+pub struct LargeSpeleothemDef {
+    pub base: BlockId,
     pub replaceable: BlockSet,
     pub search_range: i32,
     pub column_radius: IntDef,
@@ -38,6 +53,23 @@ pub struct LargeDripstoneDef {
     pub wind_speed: FloatDef,
     pub wind_radius: i32,
     pub wind_bluntness: f32,
+}
+
+pub struct CrevasseDef {
+    pub max_width: i32,
+    pub max_length: i32,
+    pub min_footprint: i32,
+    pub cursor_search_range: i32,
+    pub column_search_range: i32,
+    pub twistiness: f32,
+    pub tapering: f32,
+    pub turn_factor: f32,
+    pub carve_depth: IntDef,
+    pub fill_depth: IntDef,
+    pub surface: ProviderDef,
+    pub fill: ProviderDef,
+    pub carvable: PredicateDef,
+    pub barrier: PredicateDef,
 }
 
 pub struct PatchDef {

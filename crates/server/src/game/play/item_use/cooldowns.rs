@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_items::ItemStack;
 use calcite_java::{JavaHash, JavaHashMap, identifier_hash};
 use calcite_protocol::play;
@@ -49,7 +50,7 @@ impl Cooldowns {
         };
         let duration = (instance.end - instance.start) as f32;
         let remaining = instance.end as f32 - self.tick_count as f32;
-        (remaining / duration).clamp(0.0, 1.0)
+        (remaining / duration).java_clamp(0.0, 1.0)
     }
 
     pub fn add(&mut self, group: String, ticks: i32) -> Vec<u8> {

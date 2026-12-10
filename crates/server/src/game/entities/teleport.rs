@@ -230,6 +230,7 @@ impl Game {
                 living.y_head_rot_o = head;
                 living.y_body_rot = head;
                 living.y_body_rot_o = head;
+                living.look_overridden = true;
             }
             _ => entity.body.head = rotation[0],
         }

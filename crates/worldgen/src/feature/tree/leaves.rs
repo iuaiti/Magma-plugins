@@ -17,44 +17,33 @@ pub fn update_leaves<L: FeatureLevel>(
     roots: &PosSet,
 ) -> VoxelShape {
     let mut shape = VoxelShape::new(bounds.size());
-    for position in decorations.iter().chain(roots.iter()) {
-        if bounds.contains(position) {
-            shape.fill(bounds.local(position));
+    for position in logs.iter().chain(decorations.iter()).chain(roots.iter()) {
+        shape.fill(bounds.local(position));
+    }
+    let mut to_check = logs.to_vec();
+    let mut next = Vec::new();
+    let mut distance = 0;
+    while !to_check.is_empty() || !next.is_empty() {
+        if to_check.is_empty() {
+            to_check.append(&mut next);
+            distance += 1;
         }
-    }
-    let mut to_check: [PosSet; MAX_DISTANCE] = Default::default();
-    for position in logs.iter() {
-        to_check[0].insert(position);
-    }
-    let mut smallest = 0;
-    loop {
-        while smallest >= MAX_DISTANCE || !to_check[smallest].is_empty() {
-            if smallest >= MAX_DISTANCE {
-                return shape;
-            }
-            let position = to_check[smallest].pop_first().expect("the set isn't empty");
-            if !bounds.contains(position) {
+        let position = to_check.pop().expect("the list isn't empty");
+        let neighbor_distance = distance + 1;
+        for direction in Direction::ALL {
+            let neighbor = direction.relative(position);
+            if !bounds.contains(neighbor) || shape.is_full(bounds.local(neighbor)) {
                 continue;
             }
-            if smallest != 0 {
-                let state = level.block(position);
-                level.set_block(random, position, with(state, "distance", DISTANCES[smallest]), 19);
-            }
-            shape.fill(bounds.local(position));
-            for direction in Direction::ALL {
-                let neighbor = direction.relative(position);
-                if !bounds.contains(neighbor) || shape.is_full(bounds.local(neighbor)) {
-                    continue;
-                }
-                if let Some(distance) = leaf_distance(level.block(neighbor)) {
-                    let distance = distance.min(smallest as i32 + 1) as usize;
-                    if distance < MAX_DISTANCE {
-                        to_check[distance].insert(neighbor);
-                        smallest = smallest.min(distance);
-                    }
+            let state = level.block(neighbor);
+            if leaf_distance(state).is_some_and(|existing| existing >= neighbor_distance as i32) {
+                level.set_block(random, neighbor, with(state, "distance", DISTANCES[neighbor_distance]), 19);
+                shape.fill(bounds.local(neighbor));
+                if neighbor_distance + 1 < MAX_DISTANCE {
+                    next.push(neighbor);
                 }
             }
         }
-        smallest += 1;
     }
+    shape
 }

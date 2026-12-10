@@ -134,6 +134,7 @@ pub(super) fn path(_: &Game, _: usize, entity: &Entity) -> Option<Vec<u8>> {
         closed_set: &closed_set,
         targets: &targets,
         max_node_distance: navigation.max_distance_to_waypoint(),
+        stuck_countdown: navigation.stuck_countdown(),
     }))
 }
 

@@ -62,22 +62,23 @@ impl FlatTerrain {
             .map(|(index, state)| (index, *state))
     }
 
-    pub fn base_height(&self, kind: HeightmapKind, [min_y, height]: [i32; 2]) -> i32 {
-        let max_y = min_y + height - 1;
-        let top = (self.layers.len() as i64 - 1).min(i64::from(max_y));
-        let mut index = top;
-        while index >= 0 {
-            if self.layer(index as usize).is_some_and(|state| kind.is_opaque(state)) {
-                return min_y + index as i32 + 1;
-            }
-            index -= 1;
-        }
-        min_y
+    pub fn base_height(&self, kind: HeightmapKind, level: [i32; 2]) -> i32 {
+        self.base_column(level).first_free_height(kind)
     }
 
-    pub fn base_column(&self, [min_y, height]: [i32; 2]) -> NoiseColumn {
-        let count = self.layers.len().min(height.max(0) as usize);
-        let blocks = (0..count).map(|index| self.layer(index).unwrap_or(BlockState::AIR)).collect();
-        NoiseColumn { min_y, blocks }
+    pub fn base_column(&self, [min_y, _]: [i32; 2]) -> NoiseColumn {
+        let mut column = NoiseColumn::new(min_y, self.layers.len());
+        for index in 0..self.layers.len() {
+            let Some(state) = self.layer(index).filter(|state| !state.is_air()) else {
+                continue;
+            };
+            let y = min_y + index as i32;
+            if state.is_liquid_block() {
+                column.set_fluid(y, state);
+            } else {
+                column.set_solid(y);
+            }
+        }
+        column
     }
 }

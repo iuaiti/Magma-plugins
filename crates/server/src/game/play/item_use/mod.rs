@@ -7,6 +7,7 @@ mod kinetic;
 mod bottle;
 mod brush;
 mod consume;
+pub(in crate::game) use consume::{consume_volume_and_pitch, food_pitch};
 mod cooldowns;
 mod empty_map;
 mod ender_eye;

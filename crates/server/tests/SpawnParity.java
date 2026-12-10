@@ -178,7 +178,9 @@ public class SpawnParity extends TickShell {
 
     static PoiManager pois(SpawnLevel level) throws Exception {
         RegionStorageInfo info = new RegionStorageInfo("spawn-parity", Level.OVERWORLD, "poi");
-        return new PoiManager(info, Files.createTempDirectory("spawn-parity-poi"), DataFixers.getDataFixer(), false, (RegistryAccess) lookup, NO_POI_ERRORS, level);
+        PoiManager manager = new PoiManager(info, Files.createTempDirectory("spawn-parity-poi"), DataFixers.getDataFixer(), false, (RegistryAccess) lookup, level);
+        set(manager, net.minecraft.world.level.chunk.storage.SectionStorage.class, "errorReporter", NO_POI_ERRORS);
+        return manager;
     }
 
     static void hut(SpawnLevel level, int west, int north, long seed) {

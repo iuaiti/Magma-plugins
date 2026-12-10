@@ -2,7 +2,8 @@ use calcite_data::{Direction, DropStrategy, TransformData, TransformParticle};
 
 use crate::codecs::block_transformer::BLOCK_TRANSFORMER;
 use crate::encode::encode;
-use crate::fast_enchantments::json::{Json, boolean, get, id, leak, list, name, number, text};
+use crate::fast_dispensing::sound_event;
+use crate::fast_enchantments::json::{Json, boolean, get, leak, list, name, number, text};
 use crate::inline;
 use crate::load::LoadedRegistry;
 
@@ -36,10 +37,9 @@ fn transform(value: &Json) -> TransformData {
         _ => TransformParticle::None,
     };
     let faces = get(value, "disallowed_faces").map_or(&[][..], list).iter().filter_map(|face| DIRECTIONS.iter().find(|(known, _)| Some(*known) == text(face)).map(|(_, direction)| *direction));
-    let sound = field("sound").unwrap_or("minecraft:intentionally_empty");
     TransformData {
         block_state_provider: name(&get(value, "block_state_provider").expect("a transform has a block state provider").to_string()),
-        sound: id("minecraft:sound_event", sound).unwrap_or(0),
+        sound: get(value, "sound").map(sound_event),
         particle,
         disallowed_faces: leak(faces.collect()),
         loot: field("loot").map(name),

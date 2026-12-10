@@ -32,7 +32,6 @@ const HOOKED_HEIGHT: f64 = 0.8;
 const BORDER_BOUNCE: f64 = 0.2;
 const FISHING_ROD: &str = "minecraft:fishing_rod";
 const LILY_PAD: &str = "minecraft:lily_pad";
-const WATER: &str = "minecraft:water";
 const NEUTRAL: i32 = 6;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -74,10 +73,7 @@ fn stops_fishing(entity: &Entity, owner: Option<&PlayerMark>) -> bool {
 pub fn tick(entity: &mut Entity, store: &Entities, (world, level): (&World, usize), marks: &[PlayerMark]) -> Vec<Effect> {
     let mut effects = Vec::new();
     let old_position = entity.body.position;
-    let game_time = world.levels[level].game_time();
-    let seed = (entity.uuid as u64 as i64) ^ game_time;
     let owner = marks.iter().find(|mark| mark.entity_id == state_mut(entity).owner_id);
-    state_mut(entity).synchronized.set_seed(seed);
     if !state_mut(entity).has_been_shot {
         let owner = state_mut(entity).owner;
         effects.push(shot(entity, Some(owner)));
@@ -150,7 +146,6 @@ pub fn tick(entity: &mut Entity, store: &Entities, (world, level): (&World, usiz
     let physique = physique(entity);
     let delta = entity.body.delta;
     entity.body.move_by(&place, &physique, delta);
-    crate::game::entities::landing::land_inert(entity, world, level, &mut effects);
     entity.apply_block_effects(world, level, old_position, &mut effects);
     entity.body.rotation = projectile::turned(entity.body.rotation, entity.body.delta);
     if state_mut(entity).phase == Phase::Flying && (entity.body.on_ground || entity.body.collisions()[1]) {
@@ -212,9 +207,11 @@ fn bob(entity: &mut Entity, level: &crate::world::Level, block: [i32; 3], liquid
         hook.open_water = hook.open_water && hook.out_of_water_time < MAX_OUT_OF_WATER && open_water(level, block);
     }
     if in_water {
+        let seed = (entity.uuid as u64 as i64) ^ level.game_time();
         let hook = state_mut(entity);
         hook.out_of_water_time = (hook.out_of_water_time - 1).max(0);
         if hook.biting {
+            hook.synchronized.set_seed(seed);
             let pull = f64::from(hook.synchronized.next_float()) * f64::from(hook.synchronized.next_float());
             entity.body.delta[1] += BITE_PULL * pull;
         }
@@ -262,13 +259,9 @@ pub(super) fn sees_sky(level: &crate::world::Level, pos: [i32; 3]) -> bool {
     level.can_see_sky(pos)
 }
 
-pub(super) fn is_water(state: BlockState) -> bool {
-    state.block().name() == WATER
-}
-
 
 pub(super) fn sound(name: &str, position: [f64; 3], volume: f32, pitch: f32) -> Effect {
-    Effect::Sound(Footstep { sound: sound_id(name), volume, pitch, position }, NEUTRAL)
+    Effect::Sound(Footstep { sound: sound_id(name).into(), volume, pitch, position }, NEUTRAL)
 }
 
 pub fn physique(entity: &Entity) -> crate::game::play::body::Physique {

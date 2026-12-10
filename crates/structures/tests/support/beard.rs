@@ -4,7 +4,8 @@ use calcite_structures::beardifier::kernel;
 use calcite_structures::definition::{structures, TerrainAdjustment};
 use calcite_structures::references::summaries;
 use calcite_structures::{Beardifier, Dimension, Generator, StructureStart, create_references};
-use calcite_worldgen::{ContextSampler, HeightmapKind, ProtoChunk};
+use calcite_worldgen::biome_manager::obfuscate_seed;
+use calcite_worldgen::{CachedBiomes, CarverBiomes, ContextSampler, HeightmapKind, LastResult, NoiseGrid, ProtoChunk};
 
 const STARTS_PER_FAMILY: usize = 2;
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
@@ -59,6 +60,8 @@ pub fn run(
     dimension: &Dimension,
     generated: &HashMap<[i32; 2], Vec<StructureStart>>,
     starts: &[&StructureStart],
+    seed: i64,
+    last: &mut LastResult,
 ) {
     let starts_in = |chunk: [i32; 2]| generated.get(&chunk).map_or(&[][..], Vec::as_slice);
     for target in targets(starts) {
@@ -69,7 +72,7 @@ pub fn run(
         });
         let [rigids, junctions] = beardifier.sizes();
         out.push(format!("{line} rigids={rigids} junctions={junctions}"));
-        let Generator::Noise { state, noise: generator, .. } = dimension.generator else {
+        let Generator::Noise { state, noise: generator, biomes } = dimension.generator else {
             continue;
         };
         let settings = generator.settings();
@@ -84,10 +87,21 @@ pub fn run(
             }
         }
         out.push(format!("{line} density={}", hash as i64));
-        let mut chunk = ProtoChunk::new(target[0], target[1], dimension.min_y, dimension.height);
-        if let Some(mut noise) = generator.noise_chunk_near_structures(state, &chunk, Some(&beardifier)) {
-            generator.fill_from_noise(state, &mut noise, &mut chunk);
-        }
+        let around: Vec<ProtoChunk> = (0..9)
+            .map(|index| {
+                let mut chunk = ProtoChunk::new(target[0] + index % 3 - 1, target[1] + index / 3 - 1, dimension.min_y, dimension.height);
+                biomes.create_noise_biomes(state, None, &mut chunk, last);
+                chunk
+            })
+            .collect();
+        let grid = NoiseGrid::gather(target, dimension.min_y >> 4, around[4].section_count(), |quart| {
+            let k = (((quart[2] >> 2) - target[1] + 1) * 3 + (quart[0] >> 2) - target[0] + 1) as usize;
+            around[k].noise_biomes().expect("every chunk has noise biomes").noise_biome(quart)
+        });
+        let mut chunk = around.into_iter().nth(4).expect("the center is the fifth chunk");
+        let cached = CachedBiomes::new(grid, obfuscate_seed(seed));
+        chunk.fill_biomes(|min, _| cached.fill_section(min));
+        generator.build_terrain(state, (biomes, last, &mut CarverBiomes::default()), (Some(&beardifier), None), &mut chunk);
         print(out, &line, &chunk);
     }
 }

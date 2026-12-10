@@ -100,7 +100,7 @@ public class DrownedGoalParity {
             case 9 -> mob.mainHand = script.nextInt(4) != 0 ? stack(Items.TRIDENT) : ItemStack.EMPTY;
             case 10 -> {
                 Watcher watcher = players[script.nextInt(2)];
-                MobShell.set(watcher, Entity.class, "wasTouchingWater", script.nextBoolean());
+                watcher.inWater = script.nextBoolean();
             }
             case 11 -> position[1] = script.nextDouble() * CEILING;
             case 12 -> {

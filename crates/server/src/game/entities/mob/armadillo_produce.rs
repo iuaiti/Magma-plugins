@@ -52,7 +52,7 @@ pub fn shed_if_due(entity: &mut Entity, place: (&World, usize), level_random: &m
         effects.extend(drops.into_iter().map(|stack| Effect::DropAt(stack, origin)));
         let pitch = (entity.random.next_float() - entity.random.next_float()) * PITCH_SPREAD + PITCH;
         if !entity.data.boolean(SILENT) {
-            let step = Footstep { sound: sound_id(SCUTE_DROP), volume: VOLUME, pitch, position: origin };
+            let step = Footstep { sound: sound_id(SCUTE_DROP).into(), volume: VOLUME, pitch, position: origin };
             effects.push(Effect::Sound(step, NEUTRAL));
         }
         effects.push(game_event(entity, ENTITY_PLACE));
@@ -90,7 +90,7 @@ pub fn brush_by_dispenser(entity: &Entity, tool: &ItemStack, effects: &mut Vec<E
 fn brush_off_scute(entity: &Entity, tool: &ItemStack, brusher: Option<u128>) -> Interacted {
     let mut effects = vec![Effect::Brushed(Box::new(tool.clone()), brusher)];
     if !entity.data.boolean(SILENT) {
-        let brushed = Footstep { sound: sound_id(BRUSH_SOUND), volume: VOLUME, pitch: PITCH, position: entity.body.position };
+        let brushed = Footstep { sound: sound_id(BRUSH_SOUND).into(), volume: VOLUME, pitch: PITCH, position: entity.body.position };
         effects.push(Effect::Sound(brushed, NEUTRAL));
     }
     effects.push(game_event(entity, ENTITY_INTERACT));

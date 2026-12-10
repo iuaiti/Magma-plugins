@@ -36,6 +36,7 @@ impl Game {
         for pos in positions {
             self.shared.world.levels[level].start_open(*pos, CONTAINER_RANGE, source.clone());
         }
+        self.send_container_sounds(level);
     }
 
     fn copper_close(&mut self, level: usize, id: i32, pos: Pos) {
@@ -43,6 +44,7 @@ impl Game {
             return;
         };
         self.shared.world.levels[level].stop_open(pos, source);
+        self.send_container_sounds(level);
     }
 
     fn copper_transfer(&mut self, level: usize, writes: Vec<(Pos, usize, Option<calcite_items::ItemStack>)>, changed: &[Pos]) {

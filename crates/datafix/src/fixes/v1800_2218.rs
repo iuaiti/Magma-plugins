@@ -172,7 +172,12 @@ fn cat_split(entity: &mut Tag) {
         return;
     }
     let kind = number_int(get(entity, "CatType"), 0);
-    if kind > 0 && kind < 4 {
+    if kind == 0 {
+        let owned = [get(entity, "Owner"), get(entity, "OwnerUUID")].into_iter().any(|owner| text(owner).is_some_and(|owner| !owner.is_empty()));
+        if owned {
+            set(entity, "Trusting", Tag::Byte(1));
+        }
+    } else if kind > 0 && kind < 4 {
         set(entity, "CatType", Tag::Int(kind));
         let owner = text(get(entity, "OwnerUUID")).unwrap_or("").to_owned();
         set(entity, "OwnerUUID", string(&owner));

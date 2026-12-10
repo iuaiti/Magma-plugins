@@ -1,0 +1,5 @@
+{
+  "type": "minecraft:chest",
+  "pools": [ { "rolls": 1, "entries": [ { "type": "minecraft:item", "name": "minecraft:oak_stairs" } ] } ],
+  "modifier": { "type": "minecraft:copy_state", "block": "minecraft:oak_stairs", "properties": [ "facing" ] }
+}

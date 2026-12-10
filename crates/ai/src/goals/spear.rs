@@ -169,8 +169,8 @@ impl<C: SpearUserView> Goal<C> for SpearUseGoal {
             mob.stop_using_item();
             let distance = distance_sqr.sqrt();
             let bounds = [
-                calcite_math::max_f64(0.0, MIN_COOLDOWN_DISTANCE + mount - distance),
-                calcite_math::max_f64(1.0, MAX_COOLDOWN_DISTANCE + mount - distance),
+                calcite_math::java_max(0.0, MIN_COOLDOWN_DISTANCE + mount - distance),
+                calcite_math::java_max(1.0, MAX_COOLDOWN_DISTANCE + mount - distance),
             ];
             state.away = land_pos_away(mob, bounds, AWAY_VERTICAL, target.position);
             state.fleeing_time = 1;

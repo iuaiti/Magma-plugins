@@ -79,7 +79,7 @@ fn slot_chances(chances: &Compound, errors: &mut Vec<String>) -> Vec<(EquipmentS
     for (name, chance) in chances.iter_java_order() {
         let slot = EquipmentSlot::VALUES.into_iter().find(|slot| slot.name() == name);
         if slot.is_none() {
-            problems.push(format!("Unknown element name:{name}"));
+            problems.push(format!("Unknown element name: {name}"));
         }
         if chance.float_value().is_none() {
             problems.push(NOT_A_NUMBER.to_owned());

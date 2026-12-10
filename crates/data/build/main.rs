@@ -263,6 +263,9 @@ fn generate_version(version: &Map<String, Value>, out: &mut String) {
     writeln!(out, "pub const STABLE: bool = {stable};").unwrap();
     writeln!(out, "pub const RESOURCE_PACK_VERSION: &str = {:?};", pack("resource")).unwrap();
     writeln!(out, "pub const DATA_PACK_VERSION: &str = {:?};", pack("data")).unwrap();
+    let format = |kind: &str| [packs[&format!("{kind}_major")].as_i64(), packs[&format!("{kind}_minor")].as_i64()].map(|part| part.expect("pack versions are ints"));
+    let [data_major, data_minor] = format("data");
+    writeln!(out, "pub const DATA_PACK_FORMAT: [i32; 2] = [{data_major}, {data_minor}];").unwrap();
 }
 
 fn generate_registries(registries: &Map<String, Value>, out: &mut String) {
@@ -445,6 +448,10 @@ fn generate_packets(
             for name in &ordered {
                 let id = number(&entries[*name]["protocol_id"], name);
                 writeln!(out, "pub const {}: i32 = {id};", constant_name(name)).unwrap();
+            }
+            if direction == "clientbound" {
+                let names: Vec<&str> = ordered.iter().map(|name| name.trim_start_matches("minecraft:")).collect();
+                writeln!(out, "pub static NAMES: [&str; {}] = {names:?};", names.len()).unwrap();
             }
             if direction == "serverbound" {
                 let named: Vec<(&str, &str)> = ordered

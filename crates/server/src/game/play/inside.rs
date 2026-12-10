@@ -2,8 +2,9 @@ use crate::outbox::Outbox;
 use std::sync::LazyLock;
 
 use calcite_data::damage_type_ids::FREEZE;
+use calcite_data::effect_ids::FREEZING;
 use calcite_data::game_rule_ids::MOB_GRIEFING;
-use calcite_data::{entity_type_id, entry_id, tags};
+use calcite_data::{FluidType, entity_type_id, entry_id, tags};
 use calcite_items::EquipmentSlot;
 use calcite_physics::CollisionContext;
 use calcite_random::RandomSource;
@@ -16,7 +17,7 @@ use super::EffectInstance;
 use crate::world::game_events::Source;
 use super::{PlayListener, SPECTATOR, Scores};
 use crate::game::Shared;
-use crate::game::entities::mob::update_frost_slowdown;
+use crate::game::freezing::{Chill, damage, frozen_for, thawed, update_slowdown};
 use crate::game::inside::{Insider, Outcome, Surroundings, apply_block_effects, extinguish_fire, in_rain, survey};
 use crate::game::sounds::PLAYERS;
 use crate::physics::{Dimensions, Movement};
@@ -25,15 +26,9 @@ use crate::world::interaction::within_border;
 
 const PLAYER_TYPE: &str = "minecraft:player";
 const ITEMS: &str = "minecraft:item";
-const ENTITY_TYPES: &str = "minecraft:entity_type";
 const FREEZE_IMMUNE_WEARABLES: &str = "minecraft:freeze_immune_wearables";
-const FREEZE_IMMUNE_TYPES: &str = "minecraft:freeze_immune_entity_types";
 const LEATHER_BOOTS: &str = "minecraft:leather_boots";
 const FIRE_IMMUNE_TICKS: i32 = 20;
-const LEGACY_OFFSET: f32 = 0.2;
-const FREEZE_PERIOD: u32 = 40;
-const TICKS_TO_FREEZE: i32 = 140;
-const FREEZE_DAMAGE: f32 = 1.0;
 const ARMOR: [EquipmentSlot; 4] = [EquipmentSlot::Feet, EquipmentSlot::Legs, EquipmentSlot::Chest, EquipmentSlot::Head];
 
 pub(super) static PLAYER: LazyLock<usize> = LazyLock::new(|| entity_type_id(PLAYER_TYPE).expect("vanilla has players"));
@@ -93,7 +88,7 @@ impl PlayListener {
         let body = &self.movement.body;
         let survey = shared.world.reading_loaded(level, |world| {
             let around = surroundings(world, level, size, &context, peaceful);
-            let survey = survey(body, &around, movements, true);
+            let survey = survey(body, &around, movements, true, true);
             in_rain(body, &around);
             survey
         });
@@ -114,16 +109,21 @@ impl PlayListener {
     }
 
     pub(super) fn tick_freezing(&mut self, arena: &mut Arena) {
-        if !self.timers.in_powder_snow || !self.can_freeze() {
-            self.timers.thaw(&mut self.entity_data);
+        let chill = Chill { in_powder_snow: self.timers.in_powder_snow, freezing_effect: self.effects.has(FREEZING) };
+        let before = self.entity_data.ticks_frozen();
+        let frozen = thawed(before, &chill, || self.can_freeze());
+        if frozen != before {
+            self.entity_data.set_ticks_frozen(frozen);
         }
-        let shared = arena.shared;
-        let place = Place { world: &shared.world, level: self.level, size: self.dimensions(shared) };
-        let on = self.movement.body.on_pos_below(&place, LEGACY_OFFSET);
-        let standing = !shared.world.block_state(self.level, on).is_air();
-        update_frost_slowdown(&mut self.attributes, standing, self.entity_data.ticks_frozen());
-        if self.timers.age.is_multiple_of(FREEZE_PERIOD) && self.entity_data.ticks_frozen() >= TICKS_TO_FREEZE && self.can_freeze() {
-            self.hurt(&DamageSource::of(FREEZE.get()), FREEZE_DAMAGE, arena);
+        update_slowdown(&mut self.attributes, frozen);
+        if let Some(amount) = damage(i64::from(self.timers.age), frozen, &chill, || self.can_freeze()) {
+            self.hurt(&DamageSource::of(FREEZE.get()), amount, arena);
+        }
+    }
+
+    pub(super) fn freeze_for_ticks(&mut self, ticks: i32) {
+        if self.can_freeze() {
+            self.entity_data.set_ticks_frozen(frozen_for(self.entity_data.ticks_frozen(), ticks));
         }
     }
 
@@ -136,7 +136,7 @@ impl PlayListener {
         let immune = ARMOR.iter().any(|slot| {
             self.inventory.item_by_slot(*slot).is_some_and(|stack| wearables.is_some_and(|items| items.contains(&stack.item)))
         });
-        !immune && !tags.get(ENTITY_TYPES, FREEZE_IMMUNE_TYPES).is_some_and(|types| types.contains(&(*PLAYER as u32)))
+        !immune && !calcite_data::freeze_immune(*PLAYER) && self.timers.fire <= 0
     }
 
     pub(in crate::game) fn collision_context(&self) -> CollisionContext {
@@ -166,6 +166,10 @@ impl PlayListener {
 impl Insider for PlayerInsider<'_, '_, '_> {
     fn kind(&self) -> usize {
         *PLAYER
+    }
+
+    fn visited_fluid(&mut self, kind: FluidType) {
+        self.player.movement.wetness.contact.visited_during_movement(kind);
     }
 
     fn living(&self) -> bool {
@@ -250,6 +254,14 @@ impl Insider for PlayerInsider<'_, '_, '_> {
 
     fn silent(&self) -> bool {
         self.player.entity_data.silent()
+    }
+
+    fn extinguish_cooldown(&self) -> i32 {
+        self.player.timers.extinguish_cooldown
+    }
+
+    fn set_extinguish_cooldown(&mut self, ticks: i32) {
+        self.player.timers.extinguish_cooldown = ticks;
     }
 
     fn plays_sounds_silently(&self) -> bool {

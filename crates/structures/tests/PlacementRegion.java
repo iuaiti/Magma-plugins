@@ -1,11 +1,9 @@
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
@@ -25,6 +23,9 @@ import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeManager;
+import net.minecraft.world.level.chunk.PalettedContainerFactory;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
+import net.minecraft.world.level.biome.CachedChunkBiomeResolver;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -38,17 +39,11 @@ import net.minecraft.world.level.chunk.status.ChunkPyramid;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
 import net.minecraft.world.level.dimension.DimensionType;
-import net.minecraft.world.level.levelgen.Aquifer;
-import net.minecraft.world.level.levelgen.Beardifier;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
-import net.minecraft.world.level.levelgen.NoiseChunk;
 import net.minecraft.world.level.levelgen.NoiseSettings;
 import net.minecraft.world.level.levelgen.RandomState;
-import net.minecraft.world.level.levelgen.WorldGenerationContext;
 import net.minecraft.world.level.levelgen.blending.Blender;
-import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
-import net.minecraft.world.level.levelgen.material.rule.MaterialRule;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.lighting.LayerLightEventListener;
 import net.minecraft.world.level.lighting.LevelLightEngine;
@@ -59,11 +54,7 @@ import sun.misc.Unsafe;
 
 final class PlacementRegion {
     static Unsafe unsafe;
-    static Method doCreateBiomes;
-    static Method doFill;
-    static Method generateCarvers;
     static Method writableArea;
-    static Field fluidPicker;
 
     static class ShellChunkCache extends ServerChunkCache {
         ChunkGenerator generator;
@@ -91,9 +82,10 @@ final class PlacementRegion {
         long seed;
         net.minecraft.server.MinecraftServer server;
         StructureManager structures;
+        BiomeManager uncachedBiomes;
 
         ShellLevel() {
-            super(null, null, null, null, null, null, false, 0L, null, false);
+            super(null, null, null, null, null, null, null, false);
         }
 
         @Override
@@ -169,6 +161,11 @@ final class PlacementRegion {
         public net.minecraft.world.flag.FeatureFlagSet enabledFeatures() {
             return net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS;
         }
+
+        @Override
+        public Holder<Biome> getUncachedBiome(final int x, final int y, final int z) {
+            return this.uncachedBiomes.getBiome(x, y, z);
+        }
     }
 
     static final LayerLightEventListener UNLIT_SKY = new LayerLightEventListener() {
@@ -225,17 +222,9 @@ final class PlacementRegion {
         Field theUnsafe = Unsafe.class.getDeclaredField("theUnsafe");
         theUnsafe.setAccessible(true);
         unsafe = (Unsafe) theUnsafe.get(null);
-        doCreateBiomes = ChunkGenerator.class.getDeclaredMethod("doCreateBiomes", Blender.class, RandomState.class, ChunkAccess.class);
-        doFill = NoiseBasedChunkGenerator.class.getDeclaredMethod("doFill", NoiseChunk.class, ChunkAccess.class);
-        generateCarvers = NoiseBasedChunkGenerator.class.getDeclaredMethod(
-            "generateCarvers", ChunkAccess.class, Blender.class, NoiseChunk.class, RandomState.class, BiomeManager.class, WorldGenRegion.class, MaterialRule.class
-        );
+        BeardParity.setup();
         writableArea = ChunkGenerator.class.getDeclaredMethod("getWritableArea", ChunkAccess.class);
-        fluidPicker = NoiseBasedChunkGenerator.class.getDeclaredField("globalFluidPicker");
-        for (Method method : new Method[] {doCreateBiomes, doFill, generateCarvers, writableArea}) {
-            method.setAccessible(true);
-        }
-        fluidPicker.setAccessible(true);
+        writableArea.setAccessible(true);
     }
 
     static void set(Object target, String name, Object value) throws Exception {
@@ -249,49 +238,38 @@ final class PlacementRegion {
         return StructureParity.registries.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(key).value();
     }
 
-    static BiomeManager biomeManager(long seed, ProtoChunk[] chunks) {
-        ChunkPos pos = chunks[4].getPos();
-        return new BiomeManager((quartX, quartY, quartZ) -> {
+    static void upscale(long seed, ProtoChunk[] chunks) {
+        ProtoChunk center = chunks[4];
+        ChunkPos pos = center.getPos();
+        NoiseBiomeResolver resolver = (quartX, quartY, quartZ) -> {
             int dx = (quartX >> 2) - pos.x() + 1;
             int dz = (quartZ >> 2) - pos.z() + 1;
             if (dx < 0 || dx > 2 || dz < 0 || dz > 2) {
                 throw new IllegalStateException("the biome at quart " + quartX + "," + quartZ + " is outside the region");
             }
-            return chunks[dz * 3 + dx].getNoiseBiome(quartX, quartY, quartZ);
-        }, BiomeManager.obfuscateSeed(seed));
+            return chunks[dz * 3 + dx].getNoiseBiomeChunk().getNoiseBiome(quartX, quartY, quartZ);
+        };
+        center.fillBiomes(new CachedChunkBiomeResolver(center, resolver, BiomeManager.obfuscateSeed(seed)));
+        center.setPersistedStatus(ChunkStatus.BIOMES);
     }
 
-    @SuppressWarnings("unchecked")
     static void buildTerrain(long seed, RandomState state, StructureParity.Dimension dimension, ProtoChunk[] around, WorldGenLevel level) throws Exception {
         ProtoChunk center = around[4];
         dimension.generator().createReferences(level, new StructureManager(null, null, null), center);
+        upscale(seed, around);
+        Set<Holder<Biome>> possible = center.collectBiomesInPalette(new HashSet<>());
+        StructureManager structures = new StructureManager(level, null, null);
         if (dimension.generator() instanceof net.minecraft.world.level.levelgen.FlatLevelSource flat) {
-            flat.buildTerrain(center, Blender.empty(), state, null, biomeManager(seed, around), null, Set.of());
-            Heightmap.primeHeightmaps(center, EnumSet.of(Heightmap.Types.MOTION_BLOCKING, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Heightmap.Types.OCEAN_FLOOR, Heightmap.Types.WORLD_SURFACE));
-            center.setPersistedStatus(ChunkStatus.TERRAIN);
-            return;
-        }
-        NoiseBasedChunkGenerator generator = dimension.noise();
-        Beardifier beardifier = Beardifier.forStructuresInChunk(new StructureManager(level, null, null), center.getPos());
-        NoiseSettings noise = dimension.settings().noiseSettings().clampToHeightAccessor(center.getHeightAccessorForGeneration());
-        if (noise.height() > 0) {
-            ChunkPos pos = center.getPos();
-            DensityVolume volume = new DensityVolume(16, noise.height(), 16, pos.getMinBlockX(), noise.minY(), pos.getMinBlockZ());
-            Aquifer.FluidPicker picker = ((Supplier<Aquifer.FluidPicker>) fluidPicker.get(generator)).get();
-            try (NoiseChunk noiseChunk = new NoiseChunk(state, beardifier, dimension.settings(), picker, Blender.empty(), volume)) {
-                doFill.invoke(generator, noiseChunk, center);
-                BiomeManager biomes = biomeManager(seed, around);
-                Set<Holder<Biome>> possible = new HashSet<>();
-                for (ProtoChunk chunk : around) {
-                    chunk.collectBiomesInPalette(possible);
-                }
-                WorldGenerationContext context = new WorldGenerationContext(generator, center.getHeightAccessorForGeneration());
-                MaterialRule rule = dimension.settings().materialRule().value();
-                state.surfaceSystem().buildSurface(state, biomes, context, center, noiseChunk, rule, possible);
-                generateCarvers.invoke(generator, center, Blender.empty(), noiseChunk, state, biomeManager(seed, around), null, rule);
+            flat.buildTerrain(center, Blender.empty(), state, structures, null, possible);
+        } else {
+            NoiseSettings noise = dimension.settings().noiseSettings().clampToHeightAccessor(center.getHeightAccessorForGeneration());
+            if (noise.height() > 0) {
+                BeardParity.buildTerrain.invoke(dimension.noise(), center, Blender.empty(), state, structures, null, possible, noise);
             }
         }
-        Heightmap.primeHeightmaps(center, EnumSet.of(Heightmap.Types.MOTION_BLOCKING, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Heightmap.Types.OCEAN_FLOOR, Heightmap.Types.WORLD_SURFACE));
+        Heightmap.primeHeightmaps(center, ChunkStatus.FINAL_HEIGHTMAPS);
+        Heightmap.copyHeightmap(center, Heightmap.Types.WORLD_SURFACE, Heightmap.Types.WORLD_SURFACE_WG);
+        Heightmap.copyHeightmap(center, Heightmap.Types.OCEAN_FLOOR, Heightmap.Types.OCEAN_FLOOR_WG);
         center.setPersistedStatus(ChunkStatus.TERRAIN);
     }
 
@@ -306,8 +284,8 @@ final class PlacementRegion {
                 biomes[i].setAllStarts(source.getAllStarts());
             }
             view.put(pos.pack(), biomes[i]);
-            doCreateBiomes.invoke(dimension.generator(), Blender.empty(), state, biomes[i]);
-            biomes[i].setPersistedStatus(ChunkStatus.BIOMES);
+            BeardParity.doCreateNoiseBiomes.invoke(dimension.generator(), Blender.empty(), state, biomes[i], StructureParity.containers);
+            biomes[i].setPersistedStatus(ChunkStatus.NOISE_BIOMES);
         }
         WorldGenLevel level = StructureParity.level(view, StructureParity.emptyChunk(dimension, 0, 0));
         ProtoChunk[] region = new ProtoChunk[9];
@@ -331,6 +309,7 @@ final class PlacementRegion {
         level.type = dimensionType(dimension.level());
         level.server = shellServer();
         level.seed = seed;
+        level.uncachedBiomes = new BiomeManager(dimension.generator().getBiomeSource().createUncachedResolver(state), BiomeManager.obfuscateSeed(seed));
         ChunkPos centerPos = chunks[4].getPos();
         LevelHeightAccessor height = LevelHeightAccessor.create(dimension.minY(), dimension.height());
         StaticCache2D<ChunkAccess> cache = StaticCache2D.create(centerPos.x(), centerPos.z(), 8, (x, z) -> {
@@ -367,10 +346,8 @@ final class PlacementRegion {
         set(region, "dimensionType", level.type);
         set(region, "blockTicks", new WorldGenTickAccess<Block>(pos -> region.getChunk(pos).getBlockTicks()));
         set(region, "fluidTicks", new WorldGenTickAccess<Fluid>(pos -> region.getChunk(pos).getFluidTicks()));
-        set(region, "biomeManager", new BiomeManager(region, BiomeManager.obfuscateSeed(seed)));
         set(region, "generatingStep", ChunkPyramid.GENERATION_PYRAMID.getStepTo(ChunkStatus.FEATURES));
         set(region, "subTickCount", new AtomicLong());
-        set(region, "uncachedBiomeResolver", dimension.generator().getBiomeSource().createUncachedResolver(state));
         set(region, "centerChunkX", centerPos.x());
         set(region, "centerChunkZ", centerPos.z());
         set(region, "writeRadius", 1);

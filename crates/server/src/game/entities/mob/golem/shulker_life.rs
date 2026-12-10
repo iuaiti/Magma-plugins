@@ -1,5 +1,6 @@
 use calcite_data::damage_tags::IS_PROJECTILE;
-use calcite_data::{Direction, GameEvent, entity_is, entity_types};
+use calcite_data::game_rule_ids::MOB_GRIEFING;
+use calcite_data::{Direction, GameEvent, StepRule, entity_is, entity_types};
 use calcite_random::{LegacyRandom, RandomSource};
 
 use super::super::hurt::{Place, hurt_server};
@@ -181,6 +182,13 @@ pub fn tick_end(entity: &mut Entity, store: &Entities, world: &World, level: usi
     if update_peek(entity) {
         peek_changed(entity, effects);
     }
+    if attach_face(&entity.data) == Direction::Down {
+        let [x, y, z] = entity.body.block_position();
+        let below = [x, y - 1, z];
+        if world.block_state(level, below).block().step_rule() == StepRule::BrittleIce && world.rules.boolean(MOB_GRIEFING) {
+            effects.push(Effect::CrackIce(below));
+        }
+    }
 }
 
 fn update_peek(entity: &mut Entity) -> bool {
@@ -315,7 +323,7 @@ pub fn teleport_somewhere(entity: &mut Entity, place: (&World, usize), store: &E
     }
     set_attach_face(&mut entity.data, face);
     if !entity.data.boolean(SILENT) {
-        let step = Footstep { sound: sound_id(TELEPORT_SOUND), volume: 1.0, pitch: 1.0, position: entity.body.position };
+        let step = Footstep { sound: sound_id(TELEPORT_SOUND).into(), volume: 1.0, pitch: 1.0, position: entity.body.position };
         effects.push(Effect::Sound(step, HOSTILE));
     }
     entity.body.position = [f64::from(target[0]) + 0.5, f64::from(target[1]), f64::from(target[2]) + 0.5];

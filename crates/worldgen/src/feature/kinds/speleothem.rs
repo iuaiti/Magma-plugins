@@ -1,9 +1,10 @@
+use calcite_math::JavaFloat;
 use calcite_data::{Block, BlockState, Direction};
 use calcite_random::RandomSource;
 
 use crate::feature::level::FeatureLevel;
-use crate::feature::blocks::{HORIZONTAL, block, with, with_flag};
-use crate::feature::defs::{BlockSet, ClusterDef, SpeleothemDef};
+use crate::feature::blocks::{HORIZONTAL, block, try_with, with, with_flag};
+use crate::feature::defs::{BlockSet, ClusterDef, ClusterMode, SpeleothemDef};
 
 const UPDATE_CLIENTS: u32 = 2;
 
@@ -27,14 +28,20 @@ pub fn place_base<L: FeatureLevel>(region: &mut L, random: &mut L::Random, posit
     true
 }
 
-pub fn column<L: FeatureLevel>(region: &L, position: [i32; 3], range: i32, edge: impl Fn(BlockState) -> bool) -> Option<[Option<i32>; 2]> {
-    if !is_empty_or_water(region.block(position)) {
+pub fn column<L: FeatureLevel>(
+    region: &L,
+    position: [i32; 3],
+    range: i32,
+    inside: impl Fn(BlockState) -> bool,
+    edge: impl Fn(BlockState) -> bool,
+) -> Option<[Option<i32>; 2]> {
+    if !inside(region.block(position)) {
         return None;
     }
     let scan = |step: i32| {
         let mut y = position[1];
         let mut index = 1;
-        while index < range && is_empty_or_water(region.block([position[0], y, position[2]])) {
+        while index < range && inside(region.block([position[0], y, position[2]])) {
             y += step;
             index += 1;
         }
@@ -49,6 +56,7 @@ pub struct Speleothem<'d> {
     pub base: Block,
     pub pointed: Block,
     pub replaceable: &'d BlockSet,
+    pub set_attached: bool,
 }
 
 impl Speleothem<'_> {
@@ -69,8 +77,9 @@ impl Speleothem<'_> {
             parts.push(if merged { "tip_merge" } else { "tip" });
         }
         let mut position = start;
-        for thickness in parts {
+        for (index, thickness) in parts.into_iter().enumerate() {
             let state = with(with(self.pointed.default_state(), "vertical_direction", vertical), "thickness", thickness);
+            let state = if index == 0 && self.set_attached { try_with(state, "attached", "true") } else { state };
             let state = with_flag(state, "waterlogged", region.fluid(position).is_water());
             region.set_block(random, position, state, UPDATE_CLIENTS);
             position = tip.relative(position);
@@ -79,7 +88,7 @@ impl Speleothem<'_> {
 }
 
 pub fn place<L: FeatureLevel>(def: &SpeleothemDef, region: &mut L, random: &mut L::Random, origin: [i32; 3]) -> bool {
-    let shape = Speleothem { base: def.base.get(), pointed: def.pointed.get(), replaceable: &def.replaceable };
+    let shape = Speleothem { base: def.base.get(), pointed: def.pointed.get(), replaceable: &def.replaceable, set_attached: false };
     let above = is_base(region.block(Direction::Up.relative(origin)), shape.base, shape.replaceable);
     let below = is_base(region.block(Direction::Down.relative(origin)), shape.base, shape.replaceable);
     let tip = match (above, below) {
@@ -167,7 +176,7 @@ fn speleothem_height(def: &ClusterDef, random: &mut impl RandomSource, [dx, dz]:
     let distance = dx.abs() + dz.abs();
     let mean = clamped_map_double(f64::from(distance), f64::from(def.center_distance), f64::from(max_height) / 2.0, 0.0) as f32;
     let sample = mean + random.next_gaussian() as f32 * def.height_deviation as f32;
-    sample.clamp(0.0, max_height as f32) as i32
+    sample.java_clamp(0.0, max_height as f32) as i32
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -182,13 +191,25 @@ fn cluster_column<L: FeatureLevel>(
     cluster_height: i32,
     density: f32,
 ) {
-    let shape = Speleothem { base: def.base.get(), pointed: def.pointed.get(), replaceable: &def.replaceable };
-    let Some([base_floor, ceiling]) = column(region, position, def.search_range, |state| !is_empty_or_water(state)) else {
+    let options = &def.placement;
+    let shape = Speleothem { base: def.base.get(), pointed: def.pointed.get(), replaceable: &def.replaceable, set_attached: options.set_attached };
+    let can_place = |state: BlockState| if options.allow_water { is_empty_or_water(state) } else { state.is_air() };
+    let Some([scanned_floor, scanned_ceiling]) = column(region, position, def.search_range, can_place, |state| !is_empty_or_water(state)) else {
         return;
     };
+    let scanned_height = match (scanned_floor, scanned_ceiling) {
+        (Some(floor_y), Some(ceiling_y)) => Some(ceiling_y - floor_y - 1),
+        _ => None,
+    };
+    let base_floor = scanned_floor.filter(|_| options.mode != ClusterMode::CeilingOnly);
+    let ceiling = scanned_ceiling.filter(|_| options.mode != ClusterMode::FloorOnly);
     if ceiling.is_none() && base_floor.is_none() {
         return;
     }
+    let max_for_column = match scanned_height {
+        Some(height) if options.mode != ClusterMode::FloorAndCeiling => cluster_height.min(height),
+        _ => cluster_height,
+    };
     let at = |y: i32| [position[0], y, position[2]];
     let wants_pool = random.next_float() < wetness;
     let mut floor = base_floor;
@@ -205,7 +226,10 @@ fn cluster_column<L: FeatureLevel>(
         Some(ceiling_y) if wants_stalactite && region.block(at(ceiling_y)).block() != lava => {
             let thickness = def.layer_thickness.sample(random);
             replace_with_base(&shape, region, random, at(ceiling_y), thickness, Direction::Up);
-            let max = floor.map_or(cluster_height, |floor_y| cluster_height.min(ceiling_y - floor_y));
+            let max = match floor {
+                Some(floor_y) if options.mode == ClusterMode::FloorAndCeiling => cluster_height.min(ceiling_y - floor_y),
+                _ => max_for_column,
+            };
             speleothem_height(def, random, offset, density, max)
         }
         _ => 0,
@@ -219,12 +243,12 @@ fn cluster_column<L: FeatureLevel>(
                 let difference = def.max_height_diff;
                 0.max(stalactite + random.next_int_bounded(difference * 2 + 1) - difference)
             } else {
-                speleothem_height(def, random, offset, density, cluster_height)
+                speleothem_height(def, random, offset, density, max_for_column)
             }
         }
         _ => 0,
     };
-    let (actual_stalactite, actual_stalagmite) = match (ceiling, floor) {
+    let (mut actual_stalactite, mut actual_stalagmite) = match (ceiling, floor) {
         (Some(ceiling_y), Some(floor_y)) if ceiling_y - stalactite <= floor_y + stalagmite => {
             let lowest_bottom = (ceiling_y - stalactite).max(floor_y + 1);
             let highest_top = (floor_y + stalagmite).min(ceiling_y - 1);
@@ -233,6 +257,19 @@ fn cluster_column<L: FeatureLevel>(
         }
         _ => (stalactite, stalagmite),
     };
+    let available = |start: [i32; 3], step: i32, desired: i32| {
+        let mut height = 0;
+        while height < desired && can_place(region.block([start[0], start[1] + step * height, start[2]])) {
+            height += 1;
+        }
+        height
+    };
+    if let Some(ceiling_y) = ceiling {
+        actual_stalactite = available(at(ceiling_y - 1), -1, actual_stalactite);
+    }
+    if let Some(floor_y) = floor {
+        actual_stalagmite = available(at(floor_y + 1), 1, actual_stalagmite);
+    }
     let column_height = match (floor, ceiling) {
         (Some(floor_y), Some(ceiling_y)) => Some(ceiling_y - floor_y - 1),
         _ => None,

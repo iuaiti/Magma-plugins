@@ -103,7 +103,7 @@ pub(super) fn mob_combatant(entity: &Entity, viewer: Option<usize>) -> Option<Co
         player: false,
         creative_or_spectator: false,
         baby: mob.baby(),
-        in_water: entity.wetness.touching_water,
+        in_water: entity.wetness.in_water(),
         tame: entity_is(entity.kind, TAMABLE) && super::fauna::is_tame(&entity.data),
     })
 }

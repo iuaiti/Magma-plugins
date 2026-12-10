@@ -61,10 +61,10 @@ fn may_crack_egg(entity: &Entity, place: &Place) -> bool {
     !EGG_SPARED.iter().any(|class| entity_is(entity.kind, class)) && place.world.rules.boolean(MOB_GRIEFING)
 }
 
-fn play_sound(entity: &Entity, sound: u32, volume: f32, pitch: f32, effects: &mut Vec<Effect>) {
+fn play_sound(entity: &Entity, sound: impl Into<calcite_data::SoundEvent>, volume: f32, pitch: f32, effects: &mut Vec<Effect>) {
     if entity.data.boolean(SILENT) {
         return;
     }
     let source = state(entity).expect("only mobs fall as mobs").sound_source();
-    effects.push(Effect::Sound(Footstep { sound, volume, pitch, position: entity.body.position }, source));
+    effects.push(Effect::Sound(Footstep { sound: sound.into(), volume, pitch, position: entity.body.position }, source));
 }

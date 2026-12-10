@@ -64,7 +64,7 @@ impl MobCtx<'_> {
 
     fn play_own_sound(&mut self, name: &str) {
         if !self.data.boolean(SILENT) {
-            let step = Footstep { sound: sound_id(name), volume: 1.0, pitch: 1.0, position: self.me.body.position };
+            let step = Footstep { sound: sound_id(name).into(), volume: 1.0, pitch: 1.0, position: self.me.body.position };
             self.effects.push(Effect::Sound(step, HOSTILE));
         }
     }

@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 use calcite_data::{Block, BlockState, poi_type_of_state};
 
 use crate::biome::Biome;
-use crate::biome_manager::BiomeRegion;
+use crate::biome_manager::BiomeMask;
 use crate::block_entity::BlockEntity;
 use crate::chunk::{ChunkEntity, HeightmapKind, ProtoChunk};
 use crate::feature::traits::{Fluid, FluidKind, fluid};
@@ -52,7 +52,8 @@ pub struct Region<'a> {
     height: i32,
     sea_level: i32,
     seed: i64,
-    biomes: BiomeRegion,
+    possible_biomes: BiomeMask,
+    uncached_biome: Option<&'a dyn Fn([i32; 3]) -> Biome>,
     generation: Generation,
     legacy: bool,
     level_random: Option<AnyRandom>,
@@ -67,7 +68,10 @@ impl<'a> Region<'a> {
         let center = [chunks[4].x(), chunks[4].z()];
         let generation = shape.generation(chunks[4].min_y(), chunks[4].height());
         let sea_level = shape.sea_level;
-        let biomes = BiomeRegion::new(seed, std::array::from_fn(|index| &chunks[index]));
+        let mut possible_biomes = BiomeMask::empty();
+        for chunk in chunks.iter() {
+            chunk.add_possible_biomes(&mut possible_biomes);
+        }
         let (min_y, height) = (chunks[4].min_y(), chunks[4].height());
         Region {
             chunks,
@@ -77,7 +81,8 @@ impl<'a> Region<'a> {
             height,
             sea_level,
             seed,
-            biomes,
+            possible_biomes,
+            uncached_biome: None,
             generation,
             legacy: shape.legacy_random_source,
             level_random: None,
@@ -186,12 +191,21 @@ impl<'a> Region<'a> {
         }
     }
 
-    pub fn possible_biomes(&self) -> &crate::biome_manager::BiomeMask {
-        self.biomes.possible_biomes()
+    pub fn with_uncached_biome(mut self, uncached_biome: &'a dyn Fn([i32; 3]) -> Biome) -> Region<'a> {
+        self.uncached_biome = Some(uncached_biome);
+        self
     }
 
-    pub fn biome(&self, [x, y, z]: [i32; 3]) -> Biome {
-        self.biomes.biome(x, y, z)
+    pub fn possible_biomes(&self) -> &BiomeMask {
+        &self.possible_biomes
+    }
+
+    pub fn biome(&self, position: [i32; 3]) -> Biome {
+        let [x, y, z] = position;
+        match self.index(position) {
+            Some(index) => self.chunks[index].biome(x, y, z),
+            None => (self.uncached_biome.expect("biomes outside a region come from the level"))(position),
+        }
     }
 
     pub fn ensure_can_write(&self, position: [i32; 3]) -> bool {

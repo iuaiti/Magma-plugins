@@ -1,4 +1,4 @@
-# What vanilla 26.3 sends to clients during configuration. build.rs reads this file and checks
+# What vanilla 26.4 sends to clients during configuration. build.rs reads this file and checks
 # every name against the built-in datapack in .vanilla/<version>/src/data.
 
 # The registries sent with registry_data packets, in the order vanilla sends them
@@ -36,6 +36,8 @@ synchronized-registries = [
     "minecraft:decorated_pot_pattern",
     "minecraft:block_transformer",
     "minecraft:worldgen/block_state_provider",
+    "minecraft:block_sound_set",
+    "minecraft:dispense_behavior",
 ]
 
 # World registries vanilla loads from the built-in datapack but never sends; their tags are

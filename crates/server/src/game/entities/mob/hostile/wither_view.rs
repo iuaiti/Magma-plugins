@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_ai::{CombatTargeting, CombatView, Combatant, MobView, WitherView, can_attack};
 use calcite_data::entity_data_ids::{LIVING_ENTITY_DATA_HEALTH_ID, WITHER_BOSS_DATA_ID_INV};
 use calcite_data::game_rule_ids::MOB_GRIEFING;
@@ -52,7 +53,7 @@ impl MobCtx<'_> {
     fn wither_heal(&mut self, amount: f32) {
         let health = self.pending_health();
         if health > 0.0 {
-            let healed = (health + amount).clamp(0.0, self.me.living.max_health());
+            let healed = (health + amount).java_clamp(0.0, self.me.living.max_health());
             self.synched.push((LIVING_ENTITY_DATA_HEALTH_ID, EntityValue::Float(healed)));
         }
     }

@@ -1,7 +1,7 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use calcite_nbt::{Accounter, Tag, read_any, write_any};
+use calcite_nbt::{Accounter, Compound, Tag, read_any, write_any};
 use calcite_protocol::play;
 
 use super::commands::run;
@@ -11,7 +11,7 @@ use super::players::OPERATOR;
 use super::scenario::compare_scenarios;
 
 const UUID_TEXT_LENGTH: usize = 36;
-const NAMING_ENTITIES: [&str; 16] = [
+const NAMING_ENTITIES: [&str; 18] = [
     "commands.tag.add.success.single",
     "commands.tag.remove.success.single",
     "commands.ride.mount.success",
@@ -28,6 +28,8 @@ const NAMING_ENTITIES: [&str; 16] = [
     "commands.effect.give.success.single",
     "commands.effect.clear.everything.success.single",
     "commands.effect.clear.specific.success.single",
+    "commands.effect.give.failed.single",
+    "commands.effect.clear.specific.failed.single",
 ];
 const MASKED: &str = "masked";
 const SETTLE: Duration = Duration::from_millis(1500);
@@ -102,11 +104,28 @@ pub fn masked_summon(chat: &[u8]) -> Option<String> {
     let Tag::Compound(message) = &mut tag else {
         return None;
     };
-    if !matches!(message.get("translate"), Some(Tag::String(key)) if NAMING_ENTITIES.contains(&key.as_str())) {
+    let masked = mask_naming(message)
+        || match message.get_mut("extra") {
+            Some(Tag::List(parts)) => parts.iter_mut().any(|part| match part {
+                Tag::Compound(part) => mask_naming(part),
+                _ => false,
+            }),
+            _ => false,
+        };
+    if !masked {
         return None;
     }
+    let mut encoded = Vec::new();
+    write_any(Some(&tag), &mut encoded);
+    Some(format!("system_chat summon uuid masked {}", hex(&encoded)))
+}
+
+fn mask_naming(message: &mut Compound) -> bool {
+    if !matches!(message.get("translate"), Some(Tag::String(key)) if NAMING_ENTITIES.contains(&key.as_str())) {
+        return false;
+    }
     let Some(Tag::List(args)) = message.get_mut("with") else {
-        return None;
+        return false;
     };
     for arg in args.iter_mut() {
         let Tag::Compound(name) = arg else {
@@ -120,7 +139,5 @@ pub fn masked_summon(chat: &[u8]) -> Option<String> {
             }
         }
     }
-    let mut encoded = Vec::new();
-    write_any(Some(&tag), &mut encoded);
-    Some(format!("system_chat summon uuid masked {}", hex(&encoded)))
+    true
 }

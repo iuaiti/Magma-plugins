@@ -64,7 +64,10 @@ pub fn place<L: FeatureLevel>(def: &'static TreeDef, level: &mut L, random: &mut
     for set in [&roots, &trunks, &foliage, &decorations] {
         set.iter().for_each(|position| bounds.include(position));
     }
-    let shape = leaves::update_leaves(level, random, &bounds, &trunks, &decorations, &roots);
+    let mut shape = leaves::update_leaves(level, random, &bounds, &trunks, &decorations, &roots);
+    for position in foliage.iter() {
+        shape.fill(bounds.local(position));
+    }
     update_shape_at_edge(level, random, 3, &shape, bounds.min());
     true
 }
@@ -148,7 +151,7 @@ impl<L: FeatureLevel> Grower<'_, L> {
             return false;
         }
         let state = self.def.foliage_provider.state(&*self.level, self.random, position);
-        let source = self.level.fluid(position).kind == FluidKind::Water;
+        let source = self.level.fluid(position).is_source_of(FluidKind::Water);
         self.set_foliage(position, try_with(state, "waterlogged", if source { "true" } else { "false" }));
         true
     }

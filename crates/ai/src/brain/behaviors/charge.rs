@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use crate::brain::behavior::{Conditions, Task};
 use crate::brain::keys::{ATTACK_TARGET, CHARGE_COOLDOWN_TICKS};
 use crate::brain::kinds::MemoryKind;
@@ -54,7 +55,7 @@ impl ChargeAttack {
     fn knockback<C: ChargeView>(&self, mob: &C) -> f32 {
         let (speed, slowness) = mob.effect_levels();
         let boost = EFFECT_SPEED_STEP * (speed - slowness) as f32;
-        let factor = (self.speed * mob.body().movement_speed() as f32).clamp(MIN_SPEED_FACTOR, MAX_SPEED_FACTOR) + boost;
+        let factor = (self.speed * mob.body().movement_speed() as f32).java_clamp(MIN_SPEED_FACTOR, MAX_SPEED_FACTOR) + boost;
         factor * self.knockback_force
     }
 

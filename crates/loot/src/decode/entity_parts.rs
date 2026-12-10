@@ -12,11 +12,12 @@ use super::predicates::{distance, double_bounds, entity_predicate_with, int_boun
 use super::references::References;
 
 const MOB_EFFECTS: &str = "minecraft:mob_effect";
-const WORN: [(&str, WornSlot); 5] = [
+const WORN: [(&str, WornSlot); 6] = [
     ("chest", WornSlot::Chest),
     ("legs", WornSlot::Legs),
     ("feet", WornSlot::Feet),
     ("body", WornSlot::Body),
+    ("saddle", WornSlot::Saddle),
     ("offhand", WornSlot::Offhand),
 ];
 

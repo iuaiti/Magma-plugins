@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_data::ContactDamage;
 use calcite_data::attribute_ids::KNOCKBACK_RESISTANCE;
 
@@ -43,7 +44,7 @@ pub fn push_by_player(entity: &mut Entity, pusher: &Pusher, effects: &mut Vec<Ef
     let [nx, _, nz] = normalize([dx, 0.0, dz]).map(|axis| axis * knockback);
     let scale = if pusher.riding { RIDING_SPEED_SCALE } else { WALKING_SPEED_SCALE };
     let [sx, sy, sz] = pusher.known_speed;
-    let speed = ((sx * sx + sy * sy + sz * sz).sqrt() * SPEED_FACTOR * f64::from(scale)).clamp(0.0, MAX_SPEED);
+    let speed = ((sx * sx + sy * sy + sz * sz).sqrt() * SPEED_FACTOR * f64::from(scale)).java_clamp(0.0, MAX_SPEED);
     let lift = if entity.body.on_ground { knockback * f64::from(LIFT) } else { 0.0 };
     let velocity = [nx * speed, lift * speed, nz * speed];
     entity.body.needs_sync = true;
@@ -51,9 +52,12 @@ pub fn push_by_player(entity: &mut Entity, pusher: &Pusher, effects: &mut Vec<Ef
     let threshold = sounds.push_threshold * sounds.push_threshold;
     let strength = velocity.iter().map(|axis| axis * axis).sum::<f64>();
     let sulfur = sulfur_of_mut(mob_mut(&mut entity.behavior))?;
-    if strength > f64::from(threshold) && sulfur.push_sound_cooldown <= 0 {
+    if let Some(push) = sounds.push
+        && strength > f64::from(threshold)
+        && sulfur.push_sound_cooldown <= 0
+    {
         sulfur.push_sound_cooldown = (sounds.push_cooldown * TICKS_PER_SECOND) as i32;
-        effects.extend(sounds.push.and_then(|sound| plain_sound(entity, sound)));
+        effects.extend(plain_sound(entity, push));
     }
     let delta = &mut entity.body.delta;
     *delta = [delta[0] + velocity[0], delta[1] + velocity[1], delta[2] + velocity[2]];

@@ -3,15 +3,14 @@ use calcite_nbt::{Compound, Tag};
 use calcite_worldgen::blending::OldArea;
 use calcite_worldgen::block_entity::BlockEntity;
 use calcite_worldgen::ticks::{Tick, Ticks};
-use calcite_worldgen::chunk::{Section as RawSection, SectionPalette};
-use calcite_worldgen::{ChunkBiomes, ChunkStatus as RawStatus, HeightmapKind, ProtoChunk};
-use calcite_world::{Chunk, Container, ContainerKind, HeightPacking, Palette, biome_registry, ceil_log2};
+use calcite_worldgen::chunk::{SECTION_BIOMES, SectionPalette};
+use calcite_worldgen::{Biome, BlockBiomes, ChunkBiomes, ChunkStatus as RawStatus, HeightmapKind, ProtoChunk};
+use calcite_world::{Container, ContainerKind, HeightPacking, Palette, biome_registry, ceil_log2};
 
 use super::{Heightmap, PENDING, Proto, SavedRetrogen};
 use crate::world::block_entities::{Spawner, occupant};
 use crate::world::chunk_map::ChunkStatus;
 
-const QUARTS: usize = 4;
 const BLOCK_ENTITY_TYPES: &str = "minecraft:block_entity_type";
 const FLUIDS: &str = "minecraft:fluid";
 
@@ -34,9 +33,15 @@ impl Draft {
                 }
                 Palette::Global => raw.load_section_blocks(index, Vec::new(), blocks.bits, |slot| blocks.get(slot)),
             }
-            for slot in 0..64 {
-                let [x, y, z] = unpack_quart(slot);
-                raw.set_biome(index, x, y, z, section.biomes.get(slot) as u16);
+            raw.load_section_biomes(index, block_biomes(&section.biomes));
+        }
+        if let Some(noise_biomes) = &proto.noise_biomes {
+            let grid = raw.noise_biomes_mut();
+            for (index, container) in noise_biomes.iter().enumerate() {
+                for slot in 0..SECTION_BIOMES {
+                    let [x, y, z] = unpack_quart(slot);
+                    grid.set(index, x, y, z, container.get(slot) as Biome);
+                }
             }
         }
         for kind in Heightmap::ALL {
@@ -74,24 +79,8 @@ impl Draft {
         Draft { proto, raw }
     }
 
-    pub fn biome_copy(&self) -> ChunkBiomes {
-        self.raw.biomes()
-    }
-
-    pub fn biomes_only(chunk: &Chunk) -> ChunkBiomes {
-        let mut biomes = ChunkBiomes::new(chunk.x, chunk.z, chunk.min_y, chunk.sections.len() as i32 * 16);
-        for (index, section) in chunk.sections.iter().enumerate() {
-            for slot in 0..64 {
-                let [x, y, z] = unpack_quart(slot);
-                biomes.set(index, x, y, z, section.biomes.get(slot) as u16);
-            }
-        }
-        biomes
-    }
-
     pub fn into_proto(self) -> Proto {
         let Draft { mut proto, raw } = self;
-        let biome_bits = ceil_log2(biome_registry().len());
         let block_bits = ceil_log2(BlockState::count());
         for (index, section) in proto.chunk.sections.iter_mut().enumerate() {
             let source = raw.section(index);
@@ -108,19 +97,11 @@ impl Draft {
                     Container::from_ids(ContainerKind::Blocks, Palette::Global, block_bits, |slot| u32::from(states[slot].id()))
                 }
             });
-            if biomes_changed(&section.biomes, source) {
-                section.biomes = Container::single(first_palette_value(&section.biomes));
-                for x in 0..QUARTS {
-                    for y in 0..QUARTS {
-                        for z in 0..QUARTS {
-                            let biome = source.biome(x as i32, y as i32, z as i32);
-                            let slot = (y * QUARTS + z) * QUARTS + x;
-                            section.biomes.get_and_set(ContainerKind::Biomes, biome_bits, slot, u32::from(biome));
-                        }
-                    }
-                }
+            if raw.biomes_filled() {
+                section.biomes = biome_container(source.biomes());
             }
         }
+        proto.noise_biomes = raw.noise_biomes().map(noise_containers);
         if proto.status >= ChunkStatus::Terrain {
             for kind in Heightmap::ALL {
                 let heights: Vec<u16> = (0..256)
@@ -136,11 +117,10 @@ impl Draft {
             .map(|index| Tag::List(raw.post_processing(index).iter().map(|&offset| Tag::Short(offset as i16)).collect()))
             .collect();
         proto.post_processing = Some(Tag::List(post_processing));
-        proto.chunk.block_entities = raw
-            .block_entities()
-            .iter()
-            .map(|(&position, entity)| block_entity(position, entity))
-            .collect();
+        let previous: Vec<Option<[i32; 3]>> = proto.chunk.block_entities.iter().map(saved_position).collect();
+        let mut entities: Vec<([i32; 3], Compound)> = raw.block_entities().iter().map(|(&position, entity)| (position, block_entity(position, entity))).collect();
+        entities.sort_by_key(|(position, _)| previous.iter().position(|old| *old == Some(*position)).unwrap_or(usize::MAX));
+        proto.chunk.block_entities = entities.into_iter().map(|(_, tag)| tag).collect();
         proto.chunk.kept.block_ticks = Some(ticks(raw.block_ticks(), |kind| Block::from_id(kind).map(|block| block.name())));
         proto.chunk.kept.fluid_ticks = Some(ticks(raw.fluid_ticks(), |kind| {
             calcite_data::registry(FLUIDS).and_then(|fluids| fluids.name_of(usize::from(kind)))
@@ -149,24 +129,56 @@ impl Draft {
     }
 }
 
-fn biomes_changed(biomes: &Container, source: &RawSection) -> bool {
-    (0..64).any(|slot| {
-        let [x, y, z] = unpack_quart(slot);
-        biomes.get(slot) != u32::from(source.biome(x, y, z))
+fn block_biomes(container: &Container) -> BlockBiomes {
+    match &container.palette {
+        Palette::Single(value) => BlockBiomes::uniform(*value as Biome),
+        Palette::Indirect(entries) => BlockBiomes::loaded(
+            entries.iter().map(|&value| value as Biome).collect(),
+            container.bits,
+            |slot| container.get(slot) as Biome,
+        ),
+        Palette::Global => {
+            let mut palette: Vec<Biome> = Vec::new();
+            for slot in 0..ContainerKind::Biomes.entry_count() {
+                let biome = container.get(slot) as Biome;
+                if !palette.contains(&biome) {
+                    palette.push(biome);
+                }
+            }
+            BlockBiomes::loaded(palette, container.bits, |slot| container.get(slot) as Biome)
+        }
+    }
+}
+
+fn biome_container(biomes: &BlockBiomes) -> Container {
+    let palette = biomes.palette();
+    if biomes.bits() == 0 {
+        return Container::single(u32::from(palette[0]));
+    }
+    let entries = palette.iter().map(|&biome| u32::from(biome)).collect();
+    Container::from_ids(ContainerKind::Biomes, Palette::Indirect(entries), biomes.bits(), |slot| {
+        let biome = biomes.at(slot);
+        palette.iter().position(|&known| known == biome).expect("a filled section registers every biome it holds") as u32
     })
 }
 
-fn first_palette_value(biomes: &Container) -> u32 {
-    match &biomes.palette {
-        Palette::Single(value) => *value,
-        Palette::Indirect(entries) => entries[0],
-        Palette::Global => 0,
-    }
+fn noise_containers(grid: &ChunkBiomes) -> Vec<Container> {
+    let global_bits = ceil_log2(biome_registry().len());
+    (0..grid.section_count())
+        .map(|index| {
+            let biomes = grid.section(index);
+            let mut container = Container::single(u32::from(biomes[0]));
+            for (slot, &biome) in biomes.iter().enumerate() {
+                container.get_and_set(ContainerKind::NoiseBiomes, global_bits, slot, u32::from(biome));
+            }
+            container
+        })
+        .collect()
 }
 
 fn raw_status(status: ChunkStatus) -> RawStatus {
     match status {
-        ChunkStatus::Empty | ChunkStatus::StructureStarts | ChunkStatus::StructureReferences => RawStatus::Empty,
+        ChunkStatus::Empty | ChunkStatus::StructureStarts | ChunkStatus::StructureReferences | ChunkStatus::NoiseBiomes => RawStatus::Empty,
         ChunkStatus::Biomes => RawStatus::Biomes,
         ChunkStatus::Terrain => RawStatus::Terrain,
         _ => RawStatus::Features,
@@ -252,8 +264,12 @@ fn block_entity([x, y, z]: [i32; 3], entity: &BlockEntity) -> Compound {
     tag.into_java_order()
 }
 
+fn saved_position(tag: &Compound) -> Option<[i32; 3]> {
+    Some([tag.int("x")?, tag.int("y")?, tag.int("z")?])
+}
+
 fn loaded_block_entity(tag: &Compound) -> Option<([i32; 3], BlockEntity)> {
-    let position = [tag.int("x")?, tag.int("y")?, tag.int("z")?];
+    let position = saved_position(tag)?;
     let id = tag.string("id")?;
     if id == PENDING {
         return Some((position, BlockEntity::Pending));

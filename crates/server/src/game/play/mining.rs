@@ -1,3 +1,4 @@
+use calcite_data::FluidType;
 use calcite_data::attribute_ids::{BLOCK_BREAK_SPEED, MINING_EFFICIENCY, SUBMERGED_MINING_SPEED};
 use calcite_data::effect_ids::{CONDUIT_POWER, HASTE, MINING_FATIGUE};
 use calcite_data::BlockState;
@@ -84,7 +85,7 @@ impl PlayListener {
         }
         speed = self.with_dig_speed_effects(speed);
         speed *= self.attributes.value(BLOCK_BREAK_SPEED) as f32;
-        if self.movement.wetness.contact.eyes_in(true) {
+        if self.movement.wetness.contact.eyes_in(FluidType::is_water) {
             self.attributes.ensure(SUBMERGED_MINING_SPEED);
             speed *= self.attributes.value(SUBMERGED_MINING_SPEED) as f32;
         }

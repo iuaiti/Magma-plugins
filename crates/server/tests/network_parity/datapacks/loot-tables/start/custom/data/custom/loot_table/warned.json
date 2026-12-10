@@ -26,6 +26,5 @@
         { "type": "minecraft:loot_table", "value": { "pools": [ { "rolls": 1, "entries": [ { "type": "minecraft:item", "name": "minecraft:dirt", "modifier": { "type": "minecraft:enchant_randomly", "include_additional_cost_component": true } } ] } ] } }
       ]
     }
-  ],
-  "modifier": { "type": "minecraft:copy_state", "block": "minecraft:oak_stairs", "properties": [ "facing" ] }
+  ]
 }

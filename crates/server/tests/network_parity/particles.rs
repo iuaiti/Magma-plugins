@@ -76,6 +76,12 @@ const ALONE_COMMANDS: &[&str] = &[
     "particle geyser_plume{water_blocks:-1}",
     "particle geyser_base{water_blocks:0,burst_impulse_base:1}",
     "particle geyser_poof{water_blocks:2,burst_impulse_base:0.5f}",
+    "particle bubble_column_up",
+    "particle bubble_column_up{pop_chance:0.25}",
+    "particle bubble_column_up{pop_chance:2}",
+    "particle current_down{radius:0.5}",
+    "particle current_down",
+    "particle current_down{radius:-1}",
     "particle dust{color:[1,0,0],scale:1 ~ ~ ~",
     "particle dust{color:[1,0,0],scale:1}x",
 ];

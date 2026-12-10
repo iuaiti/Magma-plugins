@@ -112,7 +112,7 @@ impl Level {
         })
     }
 
-    pub(super) fn inventory_size(&self, inventory: Inventory) -> usize {
+    pub(in crate::world) fn inventory_size(&self, inventory: Inventory) -> usize {
         match inventory.kind {
             Kind::Composter { state, .. } => return composter::size(state),
             Kind::Jukebox => return 1,
@@ -125,7 +125,7 @@ impl Level {
         inventory.positions().map(|pos| self.container_items(pos).map_or(0, <[_]>::len)).sum()
     }
 
-    pub(super) fn inventory_item(&mut self, inventory: Inventory, slot: usize) -> Option<ItemStack> {
+    pub(in crate::world) fn inventory_item(&mut self, inventory: Inventory, slot: usize) -> Option<ItemStack> {
         match inventory.kind {
             Kind::Composter { state, .. } => return composter::item(state),
             Kind::Jukebox => return self.jukebox_record(inventory.first).filter(|_| slot == 0).cloned(),
@@ -143,7 +143,7 @@ impl Level {
         self.container_items(pos)?.get(index)?.clone()
     }
 
-    pub(super) fn set_inventory_item(&mut self, inventory: Inventory, slot: usize, stack: Option<ItemStack>) {
+    pub(in crate::world) fn set_inventory_item(&mut self, inventory: Inventory, slot: usize, stack: Option<ItemStack>) {
         match inventory.kind {
             Kind::Composter { state, .. } => {
                 self.composter_slot_changed(state, inventory.first, stack.as_ref().filter(|stack| !stack.is_empty()), TICKING_BLOCK_ENTITY);
@@ -181,6 +181,15 @@ impl Level {
         }
     }
 
+    pub(in crate::world) fn container_set_item(&mut self, inventory: Inventory, slot: usize, stack: ItemStack) {
+        match inventory.kind {
+            Kind::Furnace => self.put_inventory_item(inventory, slot, stack),
+            Kind::Bookshelf if is_book(&stack) => self.set_book(inventory.first, slot, Some(stack)),
+            Kind::Bookshelf if !stack.is_empty() => {}
+            _ => self.set_inventory_item(inventory, slot, Some(stack)),
+        }
+    }
+
     pub fn set_command_item(&mut self, pos: Pos, slot: usize, mut stack: ItemStack) {
         let Some(kind) = self.inventory_at(pos).map(|inventory| inventory.kind) else {
             return;
@@ -208,7 +217,7 @@ impl Level {
         }
     }
 
-    pub(super) fn put_inventory_item(&mut self, inventory: Inventory, slot: usize, stack: ItemStack) {
+    pub(in crate::world) fn put_inventory_item(&mut self, inventory: Inventory, slot: usize, stack: ItemStack) {
         match inventory.kind {
             Kind::Composter { .. } | Kind::Entity(_) | Kind::Jukebox | Kind::Pot => {
                 self.set_inventory_item(inventory, slot, Some(stack));

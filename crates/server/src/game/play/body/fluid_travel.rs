@@ -85,6 +85,9 @@ impl Body {
     }
 
     fn jump_out_of_fluid(&mut self, place: &Place, physique: &Physique, old_y: f64) {
+        if !(physique.jumping || physique.swimming || physique.controlled) {
+            return;
+        }
         let [x, y, z] = self.delta;
         let rise = y + f64::from(JUMP_OUT_CLEARANCE) - self.position[Y] + old_y;
         if self.horizontal_collision && self.is_free(place, physique, [x, rise, z]) {

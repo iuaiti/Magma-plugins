@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use calcite_brigadier::{Kind, NodeId, StringReader, Suggestions, SuggestionsBuilder};
-use calcite_data::{COMMAND_NODES, recipes, registry};
+use calcite_data::{COMMAND_NODES, registry};
 use calcite_java::character::utf16_len;
 use calcite_nbt::Tag;
 use calcite_protocol::play::{self, SuggestionEntry};
@@ -12,14 +12,14 @@ use super::super::scoreboard::{Criteria, SLOT_COUNT, slot_name};
 use super::super::text::Text;
 use super::super::{Game, send};
 use super::arguments::{
-    ANCHORS, GAME_MODES, OPERATIONS, PARTICLE_TYPES, Parser, SWING_ANIMATIONS, TIME_UNITS, heightmap_name, learnable_recipes,
-    suggest_item, suggest_item_predicate, suggest_item_slot, suggest_resource_or_tag, suggest_slot_source, suggest_worldgen_keys,
+    ANCHORS, GAME_MODES, OPERATIONS, PARTICLE_TYPES, Parser, SWING_ANIMATIONS, TIME_UNITS, heightmap_name,
+    suggest_item, suggest_item_predicate, suggest_item_slot, suggest_resource_or_tag, suggest_slot_source,
 };
 use super::blocks::suggest_block;
 use super::coordinates;
 use super::message::Message;
 use super::selector::SelectorParser;
-use super::source::{CommandSource, SELECTOR_LEVEL, Source};
+use super::source::{CommandSource, SELECTOR_LEVEL, Source, Validation};
 use super::{Ctx, Vanilla, escaped};
 use crate::gui::Completion;
 use crate::log;
@@ -153,6 +153,7 @@ impl Game {
             reader.skip();
         }
         escaped::clear();
+        let source = Rc::new(CommandSource { validation: Validation::Deferred, ..(*source).clone() });
         let (start, context, children) = {
             let parse = calcite_brigadier::parse::<Vanilla>(&self.shared.commands.tree, reader, source);
             let cursor = command.len();
@@ -269,51 +270,42 @@ impl Game {
                 suggest_resources(calcite_worldgen::feature::defs::feature_names().iter().copied(), &mut builder, "");
                 builder.build()
             }
-            Parser::LootTable => {
+            Parser::LootTable(_) => {
                 let tables = calcite_loot::loot_tables();
                 suggest_resources(tables.iter().map(|table| &*table.name), &mut builder, "");
                 builder.build()
             }
-            Parser::IntProvider | Parser::FloatProvider => {
-                let names = calcite_loot::context_provider_names(matches!(parser, Parser::FloatProvider));
+            Parser::IntProvider(_) | Parser::FloatProvider(_) => {
+                let names = calcite_loot::context_provider_names(matches!(parser, Parser::FloatProvider(_)));
                 suggest_resources(names.iter().map(|name| &**name), &mut builder, "");
                 builder.build()
             }
-            Parser::LootPredicate => {
+            Parser::LootPredicate(_) => {
                 let predicates = calcite_loot::loot_predicates();
                 suggest_resources(predicates.iter().map(|(name, _)| &**name), &mut builder, "");
                 builder.build()
             }
-            Parser::LootModifier => {
+            Parser::LootModifier(_) => {
                 let modifiers = calcite_loot::item_modifiers();
                 suggest_resources(modifiers.iter().map(|(name, _)| &**name), &mut builder, "");
                 builder.build()
             }
             Parser::ResourceOrTag { registry, entries } => {
-                suggest_resource_or_tag(registry, entries, &mut builder);
+                suggest_resource_or_tag(registry, entries.iter().copied(), &mut builder);
                 builder.build()
             }
-            Parser::ResourceOrTagKey { registry } => {
-                suggest_worldgen_keys(registry, true, &mut builder);
+            Parser::Loaded(loaded) => {
+                loaded.suggest(&mut builder);
                 builder.build()
             }
-            Parser::WorldgenKey { registry } => {
-                suggest_worldgen_keys(registry, false, &mut builder);
+            Parser::LoadedOrTag(loaded) => {
+                suggest_resource_or_tag(loaded.name(), std::iter::empty(), &mut builder);
+                loaded.suggest(&mut builder);
                 builder.build()
             }
             Parser::Particle => {
                 let types = registry(PARTICLE_TYPES).map_or(&[][..], |types| types.entries);
                 suggest_resources(types.iter().copied(), &mut builder, "");
-                builder.build()
-            }
-            Parser::AdvancementKey => {
-                let set = calcite_advancements::advancements();
-                suggest_resources(set.definitions.iter().map(|definition| &*definition.name), &mut builder, "");
-                builder.build()
-            }
-            Parser::RecipeKey => {
-                let data = recipes();
-                suggest_resources(learnable_recipes().into_iter().map(|id| &*data.recipe(id).name), &mut builder, "");
                 builder.build()
             }
             Parser::Coordinates(kind) => coordinates::suggest(*kind, builder),

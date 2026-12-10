@@ -51,7 +51,7 @@ const STEP_VOLUME: f32 = 0.15;
 const LOUD: f32 = 2.0;
 const PITCH: f32 = 1.0;
 const WATER_MALUS: f32 = 4.0;
-const TRAPDOOR_MALUS: f32 = -1.0;
+const DROP_DOWN_MALUS: f32 = -1.0;
 const WATER_DRAG: f64 = 0.9;
 const LOOK_DURATION: (i32, i32) = (45, 90);
 const WALK_DURATION: (i32, i32) = (150, 250);
@@ -97,7 +97,7 @@ impl Frog {
 pub fn constructed(mob: &mut MobState) {
     mob.navigation = Navigation::of(NavigationKind::Frog, &mob.living);
     mob.navigation.malus.set(PathType::Water, WATER_MALUS);
-    mob.navigation.malus.set(PathType::Trapdoor, TRAPDOOR_MALUS);
+    mob.navigation.malus.set(PathType::DropDown, DROP_DOWN_MALUS);
     mob.controls.movement.style = MoveStyle::SmoothSwimming(SMOOTH_SWIMMING);
 }
 
@@ -158,7 +158,7 @@ pub fn step_sound() -> StepSound {
 }
 
 pub fn eating_sound(entity: &Entity) -> Effect {
-    let sound = Footstep { sound: sound_id(EAT_SOUND), volume: LOUD, pitch: PITCH, position: entity.body.position };
+    let sound = Footstep { sound: sound_id(EAT_SOUND).into(), volume: LOUD, pitch: PITCH, position: entity.body.position };
     Effect::Heard(Heard { sound, source: NEUTRAL, entity: true, except: None })
 }
 

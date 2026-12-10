@@ -1,7 +1,7 @@
-use super::{Body, Physique, Place};
+use super::Body;
 use crate::physics::Aabb;
 use crate::world::Level;
-use crate::world::fluids::FluidContact;
+use crate::world::fluids::{FluidContact, lava, water};
 
 const MARGIN: f64 = 0.001;
 const WATER_PUSH: f64 = 0.014;
@@ -20,14 +20,6 @@ pub struct Wading {
     pub cover: Option<Aabb>,
     pub pushing: Pushing,
     pub first_tick: bool,
-    pub in_water: bool,
-}
-
-#[derive(Clone, Default)]
-pub struct Waded {
-    pub contact: FluidContact,
-    pub in_water: bool,
-    pub splashed: Option<[f64; 3]>,
 }
 
 fn covered(mut area: Aabb, cover: Option<Aabb>) -> Option<Aabb> {
@@ -41,55 +33,29 @@ fn covered(mut area: Aabb, cover: Option<Aabb>) -> Option<Aabb> {
     Some(area)
 }
 
+fn flow_scale(level: &Level, kind: calcite_data::FluidType) -> f64 {
+    if kind == water() {
+        WATER_PUSH
+    } else if kind == lava() {
+        if level.dimension_flag(calcite_data::env_ids::FAST_LAVA) { FAST_LAVA_PUSH } else { LAVA_PUSH }
+    } else {
+        0.0
+    }
+}
+
 impl Body {
-    pub fn wade(&mut self, level: &Level, area: Aabb, eye_height: f32, wading: &Wading) -> Waded {
+    pub fn wade(&mut self, level: &Level, contact: &mut FluidContact, (area, eye_height): (Aabb, f32), wading: &Wading) -> Option<[f64; 3]> {
         let [x, y, z] = self.position;
         let eye = [x, y + f64::from(eye_height), z];
-        let contact = match covered(area.deflate(MARGIN), wading.cover) {
-            Some(covered) => level.fluid_contact((&covered, area.min[1]), eye, wading.pushing != Pushing::None),
-            None => FluidContact::default(),
-        };
-        let in_water = contact.is_in(true);
-        let splashed = (in_water && !wading.in_water && !wading.first_tick).then_some(self.delta);
-        if in_water {
-            self.reset_fall();
+        let covered = covered(area.deflate(MARGIN), wading.cover);
+        level.update_fluid_contact(contact, covered.as_ref().map(|covered| (covered, area.min[1])), eye, wading.pushing != Pushing::None);
+        let splashed = (!wading.first_tick && contact.entered().any(|kind| kind == water())).then_some(self.delta);
+        if wading.pushing != Pushing::None
+            && let Some(impulse) = contact.current_impulse(self.delta, wading.pushing == Pushing::Player, |kind| flow_scale(level, kind))
+            && impulse.iter().all(|axis| axis.is_finite())
+        {
+            self.delta = [0, 1, 2].map(|axis| self.delta[axis] + impulse[axis]);
         }
-        if wading.pushing != Pushing::None {
-            let player = wading.pushing == Pushing::Player;
-            if in_water && let Some(impulse) = contact.impulse(true, self.delta, WATER_PUSH, player) {
-                self.delta = [0, 1, 2].map(|axis| self.delta[axis] + impulse[axis]);
-            }
-            let lava_push = if level.dimension_flag(calcite_data::env_ids::FAST_LAVA) { FAST_LAVA_PUSH } else { LAVA_PUSH };
-            if contact.is_in(false) && let Some(impulse) = contact.impulse(false, self.delta, lava_push, player) {
-                self.delta = [0, 1, 2].map(|axis| self.delta[axis] + impulse[axis]);
-            }
-        }
-        Waded { contact, in_water, splashed }
-    }
-
-    pub fn start_wading(&mut self, wading: Wading) {
-        self.wading = Some(wading);
-        self.waded = None;
-    }
-
-    pub fn finish_wading(&mut self) -> Option<Option<Waded>> {
-        self.wading.take().map(|_| self.waded.take())
-    }
-
-    pub(super) fn wade_while_moving(&mut self, place: &Place) {
-        let Some(wading) = self.wading.filter(|wading| !wading.in_water) else {
-            return;
-        };
-        let level = &place.world.levels[place.level];
-        let mut waded = self.wade(level, self.area(place.size), place.size.eye_height, &wading);
-        if let Some(earlier) = self.waded.take() {
-            waded.splashed = waded.splashed.or(earlier.splashed);
-        }
-        self.wading = Some(Wading { in_water: waded.in_water, ..wading });
-        self.waded = Some(waded);
-    }
-
-    pub(super) fn wet(&self, physique: &Physique) -> bool {
-        physique.immersion.in_water || self.waded.as_ref().is_some_and(|waded| waded.in_water)
+        splashed
     }
 }

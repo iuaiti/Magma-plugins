@@ -106,6 +106,7 @@ impl Level {
                     fluid_ticks,
                     structures,
                     worldgen_heightmaps: worldgen_heights.primed(),
+                    noise_biomes: None,
                 },
             },
             game_time,

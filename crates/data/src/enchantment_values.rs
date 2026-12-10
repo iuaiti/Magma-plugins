@@ -79,7 +79,7 @@ pub enum ValueRequirement {
     None,
     Tool { items: HolderSet, inverted: bool },
     Entity { subject: Subject, matches: EntityMatch },
-    DamageTags(&'static [(u32, bool)]),
+    DamageTags(&'static [(crate::DamageTag, bool)]),
     Loot(&'static str),
 }
 

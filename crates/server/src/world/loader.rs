@@ -3,7 +3,7 @@ use std::sync::Arc;
 use calcite_data::DimensionType;
 use calcite_nbt::{Compound, Tag};
 use calcite_structures::{Problem, References, StructureStart, load_structures};
-use calcite_world::{Chunk, Loaded, Recoverable, parse};
+use calcite_world::{Chunk, Loaded, Recoverable, STATUS, parse};
 use calcite_worldgen::blending::Packed;
 
 use super::chunk_map::ChunkStatus;
@@ -88,7 +88,7 @@ fn load(nbt: Result<Option<Compound>, String>, source: &Source, x: i32, z: i32) 
             return Outcome::Absent;
         }
     };
-    let Some(status) = nbt.string("Status").filter(|status| !status.is_empty()) else {
+    let Some(status) = nbt.string(STATUS).filter(|status| !status.is_empty()) else {
         log::error(&format!("Chunk file at [{x}, {z}] is missing level data, skipping"));
         return Outcome::Absent;
     };

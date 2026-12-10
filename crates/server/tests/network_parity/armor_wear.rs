@@ -32,12 +32,16 @@ const TOTEM: &[&str] = &[
     "item replace entity Victim weapon.offhand with totem_of_undying",
     "effect give Victim speed infinite",
     "damage Victim 100 minecraft:mob_attack",
+    "effect clear Victim minecraft:regeneration",
+    "effect clear Victim minecraft:absorption",
 ];
 const ZOMBIE: &str = r#"summon zombie 3.5 -60 0.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,UUID:[I;1,2,3,8],attributes:[{id:"minecraft:knockback_resistance",base:1.0d}],equipment:{mainhand:{id:"minecraft:totem_of_undying",count:1}}}"#;
 const GUARD: &str = r#"summon zombie 3.5 -60 2.5 {NoAI:1b,Silent:1b,PersistenceRequired:1b,UUID:[I;1,2,3,9],Tags:["guard"],attributes:[{id:"minecraft:knockback_resistance",base:1.0d}],equipment:{chest:{id:"minecraft:iron_chestplate",count:1,components:{"minecraft:enchantments":{"minecraft:protection":4}}}}}"#;
 const ZOMBIE_HITS: &[&str] = &[
     "effect give @e[type=zombie] slowness infinite",
     "damage @e[type=zombie,tag=!guard,limit=1] 100",
+    "effect clear @e[type=zombie,tag=!guard,limit=1] minecraft:regeneration",
+    "effect clear @e[type=zombie,tag=!guard,limit=1] minecraft:absorption",
     "damage @e[tag=guard,limit=1] 5 minecraft:mob_attack",
     "damage @e[type=zombie,tag=!guard,limit=1] 100 minecraft:player_attack by Operator",
 ];
@@ -45,6 +49,8 @@ const BOATED: &[&str] = &[
     "execute at Victim run summon oak_boat ~ ~ ~ {NoGravity:1b,UUID:[I;1,2,3,10]}",
     r#"item replace entity Victim weapon.mainhand with totem_of_undying[death_protection={death_effects:[{type:"teleport_randomly",diameter:0.001}]}]"#,
     "damage Victim 100 minecraft:magic",
+    "effect clear Victim minecraft:regeneration",
+    "effect clear Victim minecraft:absorption",
     "kill @e[type=oak_boat]",
 ];
 const RIDDEN: &[&str] = &[
@@ -52,6 +58,8 @@ const RIDDEN: &[&str] = &[
     "ride Victim mount @e[type=oak_boat,limit=1]",
     r#"item replace entity Victim weapon.mainhand with totem_of_undying[death_protection={death_effects:[{type:"teleport_randomly",diameter:10000000}]}]"#,
     "damage Victim 100 minecraft:magic",
+    "effect clear Victim minecraft:regeneration",
+    "effect clear Victim minecraft:absorption",
     "kill @e[type=oak_boat]",
 ];
 const LAST_STAND: &[&str] = &[

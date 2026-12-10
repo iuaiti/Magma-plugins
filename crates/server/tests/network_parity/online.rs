@@ -2,7 +2,6 @@ use std::net::SocketAddr;
 
 use calcite_bot::Client;
 use calcite_bot::encryption;
-use calcite_protocol::crypto::server_hash;
 use calcite_protocol::login;
 
 use super::login::{Scenario, compare_scenarios, hello};
@@ -11,8 +10,9 @@ use super::services::{CROWDED, GARBLED, GHOST, MISFILED, MockServices, NAMELESS,
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum KeyAnswer {
     Valid,
-    WrongChallenge,
-    ShortSecret,
+    WrongSignature,
+    OtherCurve,
+    MalformedKey,
     Twice,
 }
 
@@ -50,8 +50,9 @@ fn scenarios() -> Vec<Scenario> {
         answered("profile without id", NAMELESS, KeyAnswer::Valid),
         answered("profile id with a bad digit", MISFILED, KeyAnswer::Valid),
         answered("profile id one digit too long", CROWDED, KeyAnswer::Valid),
-        answered("wrong challenge", "Fumbler", KeyAnswer::WrongChallenge),
-        answered("short secret", "Shorty", KeyAnswer::ShortSecret),
+        answered("wrong signature", "Fumbler", KeyAnswer::WrongSignature),
+        answered("x448 key", "Curvy", KeyAnswer::OtherCurve),
+        answered("malformed key", "Shorty", KeyAnswer::MalformedKey),
         answered("key twice", TWICE, KeyAnswer::Twice),
         Scenario::new("hello twice before the key", vec![hello("Echo"), hello("Echo")]),
         Scenario::new(
@@ -61,37 +62,37 @@ fn scenarios() -> Vec<Scenario> {
     ]
 }
 
+const X448_KEY_HEADER: [u8; 12] = [0x30, 0x42, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6f, 0x03, 0x39, 0x00];
+const X448_POINT_BYTES: usize = 56;
+
 pub fn answer(client: &mut Client, packet: &[u8], key: Option<Key>, services: Option<&MockServices>) -> String {
-    let request = login::read_encryption_request(packet).expect("vanilla's encryption request");
+    let request = login::read_key_request(packet).expect("vanilla's key request");
     let shown = format!(
-        "encryption request id {:?} key {} bytes challenge {} bytes authenticate {}",
+        "key request id {:?} key {} bytes authenticate {}",
         request.server_id,
-        request.public_key.len(),
-        request.challenge.len(),
+        request.public_key.encoded().len(),
         request.authenticate
     );
     let (Some(key), Some(services)) = (key, services) else {
         return shown;
     };
-    let secret = encryption::new_secret();
-    let (secret, challenge) = match key.answer {
-        KeyAnswer::Valid | KeyAnswer::Twice => {
-            services.expect_join(key.account, &server_hash(&secret, &request.public_key));
-            (secret, request.challenge.clone())
+    let mut answer = encryption::answer(&request, key.account).expect("vanilla's key is X25519");
+    match key.answer {
+        KeyAnswer::Valid | KeyAnswer::Twice => services.expect_join(key.account, &answer.join_id),
+        KeyAnswer::WrongSignature => answer.signature[0] = !answer.signature[0],
+        KeyAnswer::OtherCurve => {
+            answer.public_key = X448_KEY_HEADER.to_vec();
+            answer.public_key.extend_from_slice(&[9; X448_POINT_BYTES]);
         }
-        KeyAnswer::WrongChallenge => (secret, request.challenge.iter().map(|byte| !byte).collect()),
-        KeyAnswer::ShortSecret => (secret[1..].to_vec(), request.challenge.clone()),
-    };
-    let answer = encryption::answer(&request, secret, &challenge).expect("the server key encrypts");
-    let mut sent = vec![answer.packet];
+        KeyAnswer::MalformedKey => answer.public_key.truncate(answer.public_key.len() - 1),
+    }
+    let mut sent = vec![answer.packet()];
     if key.answer == KeyAnswer::Twice {
-        sent.push(login::key(&[], &[]));
+        sent.push(answer.packet());
     }
     client.send_together(&sent).expect("key sent");
     if matches!(key.answer, KeyAnswer::Valid | KeyAnswer::Twice) {
-        client
-            .enable_encryption(&answer.secret)
-            .expect("valid secrets are 16 bytes");
+        client.prepare_encryption(answer.cipher);
     }
     shown
 }

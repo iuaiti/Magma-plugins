@@ -85,7 +85,7 @@ impl Game {
             world.pop_resource(block, mob::stack_of(SWEET_BERRIES).copy_with_count(count));
         }
         if !silent {
-            let step = Footstep { sound: sound_id(BUSH_PICK), volume: 1.0, pitch: 1.0, position };
+            let step = Footstep { sound: sound_id(BUSH_PICK).into(), volume: 1.0, pitch: 1.0, position };
             self.play_footstep(level, &step, NEUTRAL, None);
         }
         let world = &mut self.shared.world.levels[level];

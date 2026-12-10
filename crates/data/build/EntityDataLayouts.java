@@ -70,7 +70,7 @@ public class EntityDataLayouts {
 
     static final class Shell extends ServerLevel {
         Shell() {
-            super(null, null, null, null, null, null, false, 0L, null, false);
+            super(null, null, null, null, null, null, null, false);
         }
 
         @Override

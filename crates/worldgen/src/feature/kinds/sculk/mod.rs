@@ -21,7 +21,7 @@ const SOUND_EVENTS: &str = "minecraft:sound_event";
 const SPREAD_SOUND: &str = "minecraft:block.sculk.spread";
 
 pub trait SculkLevel: FeatureLevel {
-    fn play_sound(&mut self, position: [i32; 3], event: u32);
+    fn play_sound(&mut self, position: [i32; 3], event: calcite_data::SoundEvent);
 
     fn level_event(&mut self, event: i32, position: [i32; 3], data: i32);
 
@@ -31,7 +31,7 @@ pub trait SculkLevel: FeatureLevel {
 }
 
 impl SculkLevel for Region<'_> {
-    fn play_sound(&mut self, _position: [i32; 3], _event: u32) {}
+    fn play_sound(&mut self, _position: [i32; 3], _event: calcite_data::SoundEvent) {}
 
     fn level_event(&mut self, _event: i32, _position: [i32; 3], _data: i32) {}
 

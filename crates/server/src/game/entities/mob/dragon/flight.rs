@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_java::mth;
 use calcite_random::RandomSource;
 use calcite_world::HeightmapKind;
@@ -23,7 +24,7 @@ const FLAP_SCALE: f32 = 10.0;
 const CRYSTAL_CHANCE: i32 = 10;
 const CRYSTAL_REACH: f64 = 32.0;
 const HEAL_INTERVAL: i32 = 10;
-const LIFT: f64 = 0.01;
+const LIFT: f64 = 0.1;
 const ALIGN_BIAS: f32 = 0.5;
 const ALIGN_SCALE: f32 = 1.5;
 const TURN_LIMIT: f32 = 50.0;
@@ -166,9 +167,12 @@ fn fly(me: &mut Me) {
     let max = f64::from(phase.fly_speed());
     let horizontal = (xdd * xdd + zdd * zdd).sqrt();
     if horizontal > 0.0 {
-        ydd = (ydd / horizontal).clamp(-max, max);
+        ydd = (ydd / horizontal).java_clamp(-max, max);
     }
-    me.body.delta[1] += ydd * LIFT;
+    let lift = ydd * LIFT;
+    if lift.is_finite() {
+        me.body.delta[1] += lift;
+    }
     me.body.rotation[0] = mth::wrap_degrees(me.body.rotation[0]);
     let aim = normalize([xdd, target[1] - y, zdd]);
     let yaw = me.y_rot() * mth::DEG_TO_RAD;
@@ -176,7 +180,7 @@ fn fly(me: &mut Me) {
     let alignment = ((dot(facing, aim) as f32 + ALIGN_BIAS) / ALIGN_SCALE).max(0.0);
     if xdd.abs() > f64::from(STILL) || zdd.abs() > f64::from(STILL) {
         let heading = 180.0 - mth::atan2(xdd, zdd) as f32 * mth::RAD_TO_DEG - me.y_rot();
-        let turn = mth::wrap_degrees(heading).clamp(-TURN_LIMIT, TURN_LIMIT);
+        let turn = mth::wrap_degrees(heading).java_clamp(-TURN_LIMIT, TURN_LIMIT);
         let delta = me.body.delta;
         let speed = (delta[0] * delta[0] + delta[2] * delta[2]).sqrt() as f32;
         me.dragon.y_rot_a *= TURN_DAMPING;

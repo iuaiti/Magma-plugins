@@ -24,10 +24,6 @@ fn accelerated(delta: [f64; 3], acceleration: f64, inertia: f64) -> [f64; 3] {
 pub(super) fn tick<A: Airspace>(entity: &mut Entity, airspace: &A, owner: Option<&Party<A::Target>>, effects: &mut Vec<Effect>) -> Option<Landing<A::Target>> {
     let level = airspace.level();
     let position = entity.body.position;
-    if state(entity).throwable.wind_charge() && escaped(entity, level.max_y()) {
-        let escape = BlockHitResult::missed(position, Direction::Up, position.map(floor));
-        return Some(Landing { hit: HitResult::Miss(escape), from: position });
-    }
     let throwable = state(entity).throwable;
     let dangerous = throwable == Throwable::WitherSkull && super::dangerous(&entity.data);
     let inertia = throwable.inertia(entity.in_water(), dangerous);
@@ -35,6 +31,10 @@ pub(super) fn tick<A: Airspace>(entity: &mut Entity, airspace: &A, owner: Option
     if !level.has_chunk_at(entity.body.block_position()) {
         effects.push(Effect::Discard);
         return None;
+    }
+    if escaped(entity, level.max_y()) {
+        let escape = BlockHitResult::missed(position, Direction::Up, position.map(floor));
+        return Some(Landing { hit: HitResult::Miss(escape), from: position });
     }
     let delta = entity.body.delta;
     let left_owner = state(entity).left_owner;

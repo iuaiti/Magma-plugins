@@ -88,7 +88,7 @@ pub fn actually_hurt(entity: &mut Entity, source: &DamageSource, damage: f32, pl
     let after = crackiness_of(state(entity).and_then(|mob| mob.equipment.get(EquipmentSlot::Body)));
     if crackiness(before.0, before.1) != after {
         if !entity.data.boolean(SILENT) {
-            let sound = Footstep { sound: sound_id(CRACK_SOUND), volume: 1.0, pitch: 1.0, position: entity.body.position };
+            let sound = Footstep { sound: sound_id(CRACK_SOUND).into(), volume: 1.0, pitch: 1.0, position: entity.body.position };
             effects.push(Effect::Sound(sound, NEUTRAL));
         }
         effects.push(scute_particles(entity.body.position));

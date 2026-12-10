@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_data::game_rule_ids::TNT_EXPLODES;
 use calcite_data::damage_type_ids::LAVA;
 use calcite_java::mth;
@@ -10,6 +11,7 @@ use crate::game::entities::entity::Entity;
 use crate::game::entities::tick::Effect;
 use crate::game::entities::vehicle;
 use crate::game::entities::landing::{fall_on_inert, fall_to_passengers, hit_ground};
+use crate::game::play::body::Landing;
 use crate::game::play::DamageSource;
 use crate::game::play::body::{Footstep, Place};
 use crate::game::sounds::sound_id;
@@ -155,7 +157,7 @@ fn move_along_track(entity: &mut Entity, around: &CartAround, pos: [i32; 3], eff
 
 pub(super) fn come_off_track(entity: &mut Entity, around: &CartAround, max: f64, effects: &mut Vec<Effect>) {
     let [x, y, z] = entity.body.delta;
-    entity.body.delta = [x.clamp(-max, max), y, z.clamp(-max, max)];
+    entity.body.delta = [x.java_clamp(-max, max), y, z.java_clamp(-max, max)];
     if entity.body.on_ground {
         entity.body.delta = entity.body.delta.map(|axis| axis * GROUND_SCALE);
     }
@@ -166,24 +168,24 @@ pub(super) fn come_off_track(entity: &mut Entity, around: &CartAround, max: f64,
     }
 }
 
-pub(super) fn move_cart(entity: &mut Entity, around: &CartAround, delta: [f64; 3], point_effects: bool, effects: &mut Vec<Effect>) {
+pub(super) fn move_cart(entity: &mut Entity, around: &CartAround, delta: [f64; 3], legacy: bool, effects: &mut Vec<Effect>) {
     let place = Place { world: around.world, level: around.level, size: entity.size() };
     let jump_threshold = entity.fluid_jump_threshold();
-    let physique = physique(entity).immersed(entity.wetness.immersion(entity.first_tick, jump_threshold), Default::default());
-    let moved = entity.body.move_to_landing(&place, &physique, delta);
-    land(entity, (around.world, around.level), around.tnt_explodes, effects);
-    if let Some(moved) = moved.filter(|_| !entity.removed) {
-        entity.body.finish_move(&place, &physique, moved);
-    }
-    if point_effects {
+    let physique = physique(entity).immersed(entity.wetness.immersion(jump_threshold), Default::default());
+    let old_y = entity.body.position[1];
+    entity.body.move_by(&place, &physique, delta);
+    if legacy {
         entity.apply_point_block_effects(around.world, around.level, effects);
+        let pos = entity.body.landing_pos(&place);
+        let multiplier = entity.wetness.contact.fall_distance_multiplier();
+        let movement_y = entity.body.position[1] - old_y;
+        if let Some(landing) = entity.body.accumulate_fall(movement_y, multiplier, pos) {
+            land(entity, (around.world, around.level), around.tnt_explodes, &landing, effects);
+        }
     }
 }
 
-pub fn land(entity: &mut Entity, (world, level): (&World, usize), tnt_explodes: bool, effects: &mut Vec<Effect>) {
-    let Some(landing) = entity.body.take_landed() else {
-        return;
-    };
+pub fn land(entity: &mut Entity, (world, level): (&World, usize), tnt_explodes: bool, landing: &Landing, effects: &mut Vec<Effect>) {
     let block = world.block_state(level, landing.pos);
     if let Some(impact) = fall_on_inert(entity, block, landing.distance, effects) {
         fall_blast(entity, impact.distance, tnt_explodes, effects);
@@ -292,7 +294,7 @@ fn burn_in_lava(entity: &mut Entity, world: &World, effects: &mut Vec<Effect>) {
     let hurt = vehicle::hurt(entity, &DamageSource::of(LAVA.get()), LAVA_DAMAGE, &vehicle::VehicleHurt::of(&world.rules), effects);
     if hurt && !entity.silent() {
         let pitch = BURN_PITCH + entity.random.next_float() * BURN_SPREAD;
-        let sound = Footstep { sound: sound_id(BURN_SOUND), volume: BURN_VOLUME, pitch, position: entity.body.position };
+        let sound = Footstep { sound: sound_id(BURN_SOUND).into(), volume: BURN_VOLUME, pitch, position: entity.body.position };
         effects.push(Effect::Sound(sound, NEUTRAL));
     }
     entity.body.fall_distance *= LAVA_FALL_DAMPING;

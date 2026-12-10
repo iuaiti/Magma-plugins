@@ -82,6 +82,7 @@ pub enum ShapeRule {
     Tripwire,
     NetherPortal,
     Beehive,
+    Jukebox,
     BigDripleaf,
     BigDripleafStem,
     ChorusFlower,
@@ -120,7 +121,7 @@ pub enum FallRule {
     Honey,
     Farmland,
     TurtleEgg,
-    PointedDripstone,
+    Stalagmite,
     PowderSnow,
 }
 
@@ -246,6 +247,10 @@ impl BlockState {
 
     pub fn in_rails(self) -> bool {
         self.tag_flag(tag_flags::RAILS)
+    }
+
+    pub fn resets_fall_damage(self) -> bool {
+        self.tag_flag(tag_flags::FALL_DAMAGE_RESETTING)
     }
 
     pub fn in_fences(self) -> bool {

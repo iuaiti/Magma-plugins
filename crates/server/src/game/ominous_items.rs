@@ -1,8 +1,11 @@
-use calcite_data::GameEvent;
+use calcite_data::{DispenseBehavior, GameEvent, ShootProjectile};
 use calcite_items::{ItemStack, Patch};
 
 use super::Game;
 use super::entities::{Behavior, Entity, vibration_source};
+use super::play::body::Footstep;
+use super::sounds::NEUTRAL;
+use crate::world::dispensing::item_dispense_behaviors;
 use crate::world::game_events::Context;
 
 const DOWN: [f64; 3] = [0.0, -1.0, 0.0];
@@ -37,12 +40,22 @@ impl Game {
             return;
         }
         let spawned = match self.dispensed_projectile(&stack) {
-            Some((projectile, shot)) => {
-                if shot.overrides_event() {
-                    self.shared.world.levels[level].level_event(shot.event, block, 0);
-                    self.send_level_events(level);
+            Some(projectile) => {
+                let shot = item_dispense_behaviors(&stack)
+                    .iter()
+                    .find_map(|behavior| match behavior {
+                        DispenseBehavior::ShootProjectile(shot) => Some(*shot),
+                        _ => None,
+                    })
+                    .unwrap_or(ShootProjectile::DEFAULT);
+                let sampled = shot.sound.zip(self.entities[level].get_mut(id)).map(|(sound, spawner)| {
+                    let volume = sound.volume.sample(&mut spawner.random);
+                    (sound.sound, volume, sound.pitch.sample(&mut spawner.random))
+                });
+                if let Some((sound, volume, pitch)) = sampled {
+                    self.play_footstep(level, &Footstep { sound, volume, pitch, position }, NEUTRAL, None);
                 }
-                let spawned = projectile.id;
+                let spawned = projectile.entity.id;
                 self.launch_projectile(level, projectile, &shot, (position, DOWN), &stack);
                 if let Some(projectile) = self.entities[level].get_mut(spawned) {
                     own(projectile, (uuid, id));

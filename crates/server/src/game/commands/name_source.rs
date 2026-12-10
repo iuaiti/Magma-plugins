@@ -1,6 +1,6 @@
 use super::super::Shared;
 use super::execution::Callback;
-use super::source::{Anchor, CommandSource, Names, Origin, SELECTOR_LEVEL};
+use super::source::{Anchor, CommandSource, Names, Origin, SELECTOR_LEVEL, Validation};
 use super::target::{Target, View};
 use calcite_nbt::Tag;
 
@@ -21,6 +21,7 @@ impl CommandSource {
             anchor: Anchor::Feet,
             callback: Callback::empty(),
             signed_arguments: Vec::new(),
+            validation: Validation::Immediate,
         }
     }
 
@@ -38,6 +39,7 @@ impl CommandSource {
             anchor: Anchor::Feet,
             callback: Callback::empty(),
             signed_arguments: Vec::new(),
+            validation: Validation::Immediate,
         }
     }
 }

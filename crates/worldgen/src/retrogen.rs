@@ -2,14 +2,16 @@ use std::sync::OnceLock;
 
 use calcite_data::{Block, BlockState};
 
-use crate::biome::{Biome, biome_names};
+use crate::biome::Biome;
 use crate::blending::OldArea;
-use crate::chunk::ProtoChunk;
+use crate::chunk::{ChunkBiomes, ProtoChunk};
+use crate::tags::LiveIds;
 
 pub const UPGRADE_MIN_Y: i32 = -64;
 pub const UPGRADE_HEIGHT: i32 = 64;
 const MAX_GENERATED_BEDROCK_Y: i32 = 4;
-const RETAINED_BIOMES: [&str; 3] = ["minecraft:lush_caves", "minecraft:dripstone_caves", "minecraft:deep_dark"];
+const BIOME_REGISTRY: &str = "minecraft:worldgen/biome";
+const RETAINED_BIOMES: &str = "minecraft:generated_in_below_zero_retrogen";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Retrogen {
@@ -31,22 +33,15 @@ impl Retrogen {
     }
 }
 
-fn retained_biomes() -> &'static [Biome] {
-    static RETAINED: OnceLock<Vec<Biome>> = OnceLock::new();
-    RETAINED.get_or_init(|| {
-        RETAINED_BIOMES
-            .iter()
-            .filter_map(|name| biome_names().iter().position(|entry| entry == name))
-            .map(|index| index as Biome)
-            .collect()
-    })
+fn retained(biome: Biome) -> bool {
+    static RETAINED: OnceLock<LiveIds> = OnceLock::new();
+    RETAINED.get_or_init(|| LiveIds::load(BIOME_REGISTRY, RETAINED_BIOMES)).ids().contains(&u32::from(biome))
 }
 
-pub fn retrogen_biome(chunk: &ProtoChunk, [x, _, z]: [i32; 3], noise_biome: Biome) -> Biome {
-    if retained_biomes().contains(&noise_biome) {
-        noise_biome
-    } else {
-        chunk.noise_biome([x, 0, z])
+pub fn retrogen_biome(old: Option<&ChunkBiomes>, [x, _, z]: [i32; 3], noise_biome: Biome) -> Biome {
+    match old {
+        Some(old) if !retained(noise_biome) => old.noise_biome([x, 0, z]),
+        _ => noise_biome,
     }
 }
 

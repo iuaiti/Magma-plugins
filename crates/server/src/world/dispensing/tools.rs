@@ -2,84 +2,66 @@ use crate::world::block_entities::ReleaseStatus;
 use std::sync::LazyLock;
 
 use super::super::game_events::Context;
-use calcite_data::waxed_block;
 use calcite_items::ItemStack;
 
 use super::super::Level;
-use crate::game::enchanted_conditions::tool_checks;
-use super::super::blocks::{UPDATE_ALL, named, sound_event};
+use super::super::blocks::{named, sound_event};
 use super::super::interaction::value;
-use super::Source;
-use super::behaviors::Done;
 use super::fluids::full_hive;
+use super::{Outcome, Source};
 
 const HARVEST: &str = "minecraft:harvest/beehive";
 const CHARGES: &str = "charges";
 const MAX_CHARGES: &str = "4";
-const WAX_ON_EVENT: i32 = 3003;
+const GROWTH_EVENT: i32 = 1505;
+const GROWTH_PARTICLES: i32 = 15;
 
 const SHEAR: &str = "minecraft:shear";
 static RESPAWN_ANCHOR: LazyLock<calcite_data::Block> = LazyLock::new(|| named("minecraft:respawn_anchor"));
 static SHEAR_SOUND: LazyLock<u32> = LazyLock::new(|| sound_event("minecraft:block.beehive.shear"));
-static WAX_ON_SOUND: LazyLock<u32> = LazyLock::new(|| sound_event("minecraft:item.honeycomb.wax_on"));
-
-pub(super) enum Sheared {
-    Hive(Done),
-    Elsewhere(ItemStack),
-}
 
 impl Level {
-    pub(super) fn dispense_glowstone(&mut self, source: Source, mut stack: ItemStack) -> Done {
+    pub fn charge_anchor_from_dispenser(&mut self, source: Source, stack: &mut ItemStack) -> Outcome {
         let target = source.target();
         let state = self.block(target);
         if state.block() != *RESPAWN_ANCHOR {
-            return Done::ok(self.spit(source, stack));
+            return Outcome::Failure;
         }
         if value(state, CHARGES) == Some(MAX_CHARGES) {
-            return Done::failed(stack);
+            return Outcome::Stopped;
         }
         self.charge_anchor(state, target, None);
         stack.count -= 1;
-        Done::ok(stack)
+        Outcome::Success
     }
 
-    pub(super) fn dispense_shears(&mut self, source: Source, mut stack: ItemStack) -> Sheared {
+    pub fn shear_hive(&mut self, source: Source, tool: &ItemStack) -> bool {
         let target = source.target();
         let state = self.block(target);
         if !full_hive(state) {
-            return Sheared::Elsewhere(stack);
+            return false;
         }
         self.play_sound(*SHEAR_SOUND, target, 1.0, 1.0);
-        for drop in self.interact_loot(HARVEST, state, target, &stack) {
+        for drop in self.interact_loot(HARVEST, state, target, tool) {
             self.pop_resource(target, drop);
         }
         self.reset_honey(state, target);
         self.release_hive(target, state, ReleaseStatus::Released, None);
         self.block_game_event(SHEAR, target, Context::default());
-        let tool = stack.clone();
-        stack.hurt_and_break_unowned(1, &mut tool_checks(self, &tool));
-        Sheared::Hive(Done::ok(stack))
+        true
     }
 
-    pub(super) fn dispense_bone_meal(&mut self, source: Source, mut stack: ItemStack) -> Option<Done> {
+    pub fn grow_plant(&mut self, source: Source, stack: &mut ItemStack) -> Outcome {
         let target = source.target();
-        if self.fertilize(target).ok()? || self.fertilize_water(target, None) {
-            stack.count -= 1;
-            return Some(Done::ok(stack));
-        }
-        Some(Done::failed(stack))
-    }
-
-    pub(super) fn dispense_honeycomb(&mut self, source: Source, mut stack: ItemStack) -> Done {
-        let target = source.target();
-        let state = self.block(target);
-        let Some(waxed) = waxed_block(state.block()).map(|block| block.default_state().with_properties_of(state)) else {
-            return Done::ok(self.spit(source, stack));
+        let grown = match self.grow_crop(target) {
+            Ok(grown) => grown,
+            Err(_) => return Outcome::Failure,
         };
-        self.set_block(target, waxed, UPDATE_ALL);
-        self.level_event(WAX_ON_EVENT, target, 0);
-        self.play_sound(*WAX_ON_SOUND, target, 1.0, 1.0);
+        if !grown && !self.grow_water_plant(target, None) {
+            return Outcome::Failure;
+        }
         stack.count -= 1;
-        Done::ok(stack)
+        self.level_event(GROWTH_EVENT, target, GROWTH_PARTICLES);
+        Outcome::Success
     }
 }

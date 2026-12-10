@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_data::BlockState;
 
 use super::track::exits;
@@ -93,7 +94,7 @@ pub fn set_rotation(entity: &mut Entity, mut y_rot: f32, mut x_rot: f32) {
         y_rot -= HALF_TURN;
         x_rot *= -1.0;
     }
-    let x_rot = x_rot.clamp(-MAX_X_ROT, MAX_X_ROT) % FULL_TURN;
+    let x_rot = x_rot.java_clamp(-MAX_X_ROT, MAX_X_ROT) % FULL_TURN;
     let y_rot = y_rot % FULL_TURN;
     if x_rot.is_finite() {
         entity.body.rotation[1] = x_rot;

@@ -14,7 +14,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.control.JumpControl;
-import net.minecraft.world.entity.ai.control.LookControl;
+import net.minecraft.world.entity.ai.control.StandardLookControl;
 import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.entity.ai.goal.GoalSelector;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
@@ -77,7 +77,7 @@ final class HarnessCod extends Cod implements MobShell.Recorded {
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException(error);
         }
-        this.lookControl = new LookControl(this);
+        this.lookControl = new StandardLookControl(this);
         this.jumpControl = new JumpControl(this);
         MobShell.set(this, Mob.class, "navigation", this.navigation);
         MobShell.set(this, Mob.class, "goalSelector", new GoalSelector());
@@ -156,6 +156,11 @@ final class HarnessCod extends Cod implements MobShell.Recorded {
     @Override
     public boolean isInWater() {
         return this.water;
+    }
+
+    @Override
+    public boolean isInLiquid() {
+        return this.isInWater() || this.isInLava();
     }
 
     @Override

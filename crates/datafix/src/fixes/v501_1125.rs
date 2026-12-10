@@ -19,9 +19,9 @@ pub fn register(out: &mut Vec<(u32, FixFn)>) {
                 return;
             }
             if get(zombie, "ZombieType").is_none() {
-                let profession = number_int(get(zombie, "VillagerProfession"), -1);
-                let kind = if (0..6).contains(&profession) { profession } else { random_profession() };
-                set(zombie, "ZombieType", Tag::Int(kind));
+                let profession = number_int(get(zombie, "VillagerProfession"), 0);
+                let profession = if (0..=4).contains(&profession) { profession } else { -1 };
+                set(zombie, "ZombieType", Tag::Int(profession + 1));
             }
             remove(zombie, "IsVillager");
         });
@@ -81,9 +81,16 @@ pub fn register(out: &mut Vec<(u32, FixFn)>) {
                 .filter(|block_entity| typed(input, Ty::BlockEntity, block_entity))
                 .and_then(|block_entity| get(block_entity, "Base"))
                 .filter(|base| is_number(base));
-            if let Some(base) = base {
-                let damage = (number_int(Some(base), 0) & 15) as i16;
-                set(banner, "Damage", Tag::Short(damage));
+            let Some(base) = base else { return };
+            let damage = (number_int(Some(base), 0) & 15) as i16;
+            set(banner, "Damage", Tag::Short(damage));
+            let pick_marker = compound([("Lore", Tag::List(vec![string("(+NBT")]))]);
+            let Some(tag) = get_mut(banner, "tag") else { return };
+            if get(tag, "display") == Some(&pick_marker) {
+                return;
+            }
+            if let Some(block_entity) = get_mut(tag, "BlockEntityTag") {
+                remove(block_entity, "Base");
             }
         });
     }));
@@ -113,11 +120,15 @@ pub fn register(out: &mut Vec<(u32, FixFn)>) {
     out.push((8130, |cx| {
         let input = cx.input();
         cx.items("minecraft:shulker_box", |stack| {
-            let color = get(stack, "tag")
-                .and_then(|tag| get(tag, "BlockEntityTag"))
+            let Some(block_entity) = get_mut(stack, "tag")
+                .and_then(|tag| get_mut(tag, "BlockEntityTag"))
                 .filter(|block_entity| typed(input, Ty::BlockEntity, block_entity))
-                .map(|block_entity| number_int(get(block_entity, "Color"), 0));
-            if let Some(name) = color.and_then(|color| usize::try_from(color % 16).ok()).and_then(|index| SHULKER_BOX_COLORS.get(index)) {
+            else {
+                return;
+            };
+            let Some(color) = remove(block_entity, "Color") else { return };
+            let color = number_int(Some(&color), 0);
+            if let Some(name) = usize::try_from(color % 16).ok().and_then(|index| SHULKER_BOX_COLORS.get(index)) {
                 set(stack, "id", string(name));
             }
         });
@@ -143,10 +154,6 @@ pub fn register(out: &mut Vec<(u32, FixFn)>) {
             }
         });
     }));
-}
-
-fn random_profession() -> i32 {
-    calcite_java::uuid::random_uuid().map_or(0, |random| ((random >> 64) as u64 % 6) as i32)
 }
 
 fn rename_id(cx: &mut crate::fix::Cx, ty: Ty, renames: &'static Lookup) {

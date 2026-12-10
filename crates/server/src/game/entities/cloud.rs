@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_data::entity_data_ids::{AREA_EFFECT_CLOUD_DATA_PARTICLE, AREA_EFFECT_CLOUD_DATA_RADIUS, AREA_EFFECT_CLOUD_DATA_WAITING};
 use calcite_data::data_serializers;
 use calcite_items::{PotionContents, Stored, Value, component_id, decode_component, decode_typed_particle, encode_component, encode_typed_particle, write_particle};
@@ -68,7 +69,7 @@ pub fn radius(data: &SynchedData) -> f32 {
 }
 
 pub fn set_radius(data: &mut SynchedData, radius: f32) {
-    data.set(RADIUS, EntityValue::Float(radius.clamp(0.0, MAX_RADIUS)));
+    data.set(RADIUS, EntityValue::Float(radius.java_clamp(0.0, MAX_RADIUS)));
 }
 
 pub fn dimensions(data: &SynchedData) -> Dimensions {

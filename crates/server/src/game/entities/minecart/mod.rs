@@ -8,6 +8,7 @@ mod tick;
 mod track;
 mod vector;
 
+use calcite_math::JavaFloat;
 use calcite_data::entity_data_ids::{ABSTRACT_MINECART_DATA_ID_CUSTOM_DISPLAY_BLOCK, ABSTRACT_MINECART_DATA_ID_DISPLAY_OFFSET};
 use calcite_data::{BlockState, data_serializers, entity_is};
 use calcite_nbt::Tag;
@@ -149,7 +150,7 @@ pub fn known_movement(entity: &Entity) -> [f64; 3] {
         return [0.0; 3];
     }
     let [x, y, z] = delta;
-    [x.clamp(-KNOWN_SPEED, KNOWN_SPEED), y, z.clamp(-KNOWN_SPEED, KNOWN_SPEED)]
+    [x.java_clamp(-KNOWN_SPEED, KNOWN_SPEED), y, z.java_clamp(-KNOWN_SPEED, KNOWN_SPEED)]
 }
 
 pub fn gravity(entity: &Entity) -> f64 {

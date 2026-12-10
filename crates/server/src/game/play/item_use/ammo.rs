@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use calcite_items::{EquipmentSlot, ItemStack, Value, registry_tag};
+use calcite_items::{EquipmentSlot, ItemStack, Value};
 
 use super::super::PlayListener;
 use crate::game::Shared;
@@ -17,7 +17,6 @@ const FIREWORK_ROCKET: &str = "minecraft:firework_rocket";
 const INTANGIBLE: &str = "minecraft:intangible_projectile";
 const HAND_DROP: f32 = 0.1;
 
-static ARROWS: LazyLock<Vec<u32>> = LazyLock::new(|| registry_tag(ITEMS, ARROW_TAG).expect("vanilla tags arrows"));
 static ROCKET: LazyLock<u32> = LazyLock::new(|| calcite_data::registry(ITEMS).and_then(|items| items.id_of(FIREWORK_ROCKET)).expect("vanilla has rockets") as u32);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -33,7 +32,7 @@ pub enum AmmoSlot {
 }
 
 pub fn is_arrow(stack: &ItemStack) -> bool {
-    !stack.is_empty() && ARROWS.contains(&stack.item)
+    !stack.is_empty() && calcite_data::tagged(ITEMS, ARROW_TAG, stack.item)
 }
 
 pub fn is_rocket(stack: &ItemStack) -> bool {

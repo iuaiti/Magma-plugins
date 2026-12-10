@@ -30,6 +30,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.ClickAction;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.item.BannerItem;
@@ -61,20 +62,16 @@ import net.minecraft.world.level.block.BarrelBlock;
 import net.minecraft.world.level.block.BeaconBeamBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.ChestBlock;
-import net.minecraft.world.level.block.DispenserBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.DropExperienceBlock;
+import net.minecraft.world.level.block.DropExperienceEntityBlock;
 import net.minecraft.world.level.block.RedStoneOreBlock;
 import net.minecraft.world.level.block.EnderChestBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.GrowingPlantHeadBlock;
 import net.minecraft.world.level.block.GameMasterBlock;
 import net.minecraft.world.level.block.InfestedBlock;
-import net.minecraft.world.level.block.SculkCatalystBlock;
-import net.minecraft.world.level.block.SculkSensorBlock;
-import net.minecraft.world.level.block.SculkShriekerBlock;
 import net.minecraft.world.level.block.ShulkerBoxBlock;
-import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.SupportType;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -90,7 +87,7 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.BlockHitResult;
 
 public class BlockInteractions {
-    static final Class<?>[] SPAWN_AFTER_BREAK = {BlockState.class, ServerLevel.class, BlockPos.class, ItemStack.class, boolean.class};
+    static final Class<?>[] SPAWN_AFTER_BREAK = {BlockState.class, ServerLevel.class, BlockPos.class, ItemStack.class, boolean.class, Entity.class};
     static final Object[][] BLOCK_HOOKS = {
         {"getStateForPlacement", new Class<?>[] {BlockPlaceContext.class}},
         {"canBeReplaced", new Class<?>[] {BlockState.class, BlockPlaceContext.class}},
@@ -233,9 +230,9 @@ public class BlockInteractions {
         IntProvider range = null;
         if (block instanceof DropExperienceBlock) {
             range = (IntProvider) field(block, DropExperienceBlock.class, "xpRange");
-        } else if (block instanceof SculkCatalystBlock) {
-            range = (IntProvider) field(block, SculkCatalystBlock.class, "xpRange");
-        } else if (block instanceof SculkSensorBlock || block instanceof SculkShriekerBlock || block instanceof RedStoneOreBlock) {
+        } else if (block instanceof DropExperienceEntityBlock) {
+            range = (IntProvider) field(block, DropExperienceEntityBlock.class, "xpRange");
+        } else if (block instanceof RedStoneOreBlock) {
             Class<?> owner = declaringType(block.getClass(), "spawnAfterBreak", SPAWN_AFTER_BREAK);
             range = inlineExperience(owner);
         }
@@ -279,10 +276,10 @@ public class BlockInteractions {
             return 0;
         }
         int bits = fluid.getAmount();
-        if (fluid.getType().isSame(Fluids.WATER)) {
+        if (fluid.getType() == Fluids.WATER) {
             bits |= 16;
         }
-        if (fluid.getType().isSame(Fluids.LAVA)) {
+        if (fluid.getType() == Fluids.LAVA) {
             bits |= 32;
         }
         if (fluid.isSource()) {
@@ -337,17 +334,12 @@ public class BlockInteractions {
         StringBuilder states = new StringBuilder();
         for (int id = 0; id < Block.BLOCK_STATE_REGISTRY.size(); id++) {
             BlockState state = Block.BLOCK_STATE_REGISTRY.byId(id);
-            SoundType soundType = state.getSoundType();
             if (id > 0) {
                 states.append(',');
             }
-            states.append('[').append(sound(soundType.getPlaceSound()));
-            states.append(',').append(Float.floatToRawIntBits(soundType.getVolume()));
-            states.append(',').append(Float.floatToRawIntBits(soundType.getPitch()));
-            states.append(',').append(supportMask(state, SupportType.CENTER));
+            states.append('[').append(supportMask(state, SupportType.CENTER));
             states.append(',').append(supportMask(state, SupportType.RIGID));
             states.append(',').append(fluid(state.getFluidState()));
-            states.append(',').append(sound(soundType.getFallSound()));
             states.append(']');
         }
         StringBuilder items = new StringBuilder();
@@ -368,7 +360,6 @@ public class BlockInteractions {
             items.append(',').append(wall).append(',').append(attachment);
             items.append(',').append(item.isEnabled(FeatureFlags.DEFAULT_FLAGS));
             items.append(',').append(item instanceof BucketItem bucket && bucket.getContent() != Fluids.EMPTY);
-            items.append(',').append(DispenserBlock.DISPENSER_REGISTRY.containsKey(item));
             for (Object[] hook : ITEM_HOOKS) {
                 items.append(",\"").append(declaringClass(item.getClass(), (String) hook[0], (Class<?>[]) hook[1])).append('"');
             }
@@ -384,7 +375,7 @@ public class BlockInteractions {
                 steerDamage = (Integer) field(stick, FoodOnAStickItem.class, "consumeItemDamage");
             }
             items.append(',').append(steered).append(',').append(steerDamage);
-            int placeSound = item instanceof SolidBucketItem solid ? sound((SoundEvent) field(solid, SolidBucketItem.class, "placeSound")) : -1;
+            int placeSound = item instanceof SolidBucketItem solid ? sound(((Holder<SoundEvent>) field(solid, SolidBucketItem.class, "placeSound")).value()) : -1;
             items.append(',').append(placeSound);
             items.append(",\"").append(declaringClass(item.getClass(), "getName", new Class<?>[] {ItemStack.class})).append('"');
             items.append(",\"").append(item.getDescriptionId()).append('"');

@@ -5,7 +5,7 @@ use calcite_advancements::ADVANCEMENTS;
 use calcite_loot::LootData;
 use calcite_java::json::{JsonElement, parse_strict_all};
 use calcite_loot::decode::{LOOT_REGISTRIES, LootDecoder, registry_folder};
-use calcite_loot::validate::validate;
+use calcite_loot::validate::{tree_report, validate};
 use calcite_recipes::{Decoded, RECIPES};
 
 use crate::game::entities::mob::trading::{Catalog, build_catalog};
@@ -17,7 +17,7 @@ use crate::log;
 const ROOT: &str = "minecraft:root";
 const STATE_EXCEPTION: &str = "java.lang.IllegalStateException";
 const LOADING_FAILED: &str = "java.lang.IllegalStateException: Failed to load registries due to errors";
-const VALIDATION_FAILED: &str = "java.lang.IllegalStateException: Found loot table validation problems";
+const VALIDATION_FAILED: &str = "java.lang.IllegalStateException: Failed to validate loot data, see logs";
 const REPORTED: &str = "net.minecraft.ReportedException: Registry Loading";
 
 type ElementErrors = Vec<(String, Vec<String>)>;
@@ -221,10 +221,10 @@ pub fn load_reloadable(resources: &Resources, thread: &str) -> Result<Reloadable
         return Err(errors);
     }
     let validation = validate(&data);
-    for problem in &validation.problems {
-        log::warn_from(thread, &format!("Found loot table element validation problem in {}: {}", problem.path, problem.description));
+    if !validation.problems.is_empty() {
+        log::warn_from(thread, &format!("Found validation problems in loot data: {}", tree_report(&validation.problems)));
     }
-    if validation.fatal {
+    if validation.has_errors() {
         return Err(RegistryErrors { invalid_loot: true, ..RegistryErrors::default() });
     }
     for (id, advancement) in &advancements {

@@ -1,6 +1,6 @@
 use calcite_data::BlockState;
 use calcite_random::RandomSource;
-use calcite_worldgen::feature::survive::can_survive;
+use calcite_worldgen::feature::survive::mushroom_can_spread_to;
 
 use super::super::Level;
 use super::super::blocks::{Pos, UPDATE_CLIENTS};
@@ -18,12 +18,12 @@ impl Level {
         let mut origin = pos;
         let mut target = self.mushroom_hop(origin);
         for _ in 0..HOPS {
-            if self.is_empty_block(target) && can_survive(state, &*self, target) {
+            if mushroom_can_spread_to(&*self, target) {
                 origin = target;
             }
             target = self.mushroom_hop(origin);
         }
-        if self.is_empty_block(target) && can_survive(state, &*self, target) {
+        if mushroom_can_spread_to(&*self, target) {
             self.set_block(target, state, UPDATE_CLIENTS);
         }
     }

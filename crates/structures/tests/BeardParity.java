@@ -4,33 +4,36 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.function.Supplier;
+import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.UpgradeData;
-import net.minecraft.world.level.levelgen.Aquifer;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Beardifier;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
-import net.minecraft.world.level.levelgen.NoiseChunk;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.NoiseSettings;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.blending.Blender;
-import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
@@ -39,20 +42,25 @@ import net.minecraft.world.level.levelgen.structure.TerrainAdjustment;
 final class BeardParity {
     static final int STARTS_PER_FAMILY = 2;
 
-    static Method doFill;
-    static Field fluidPicker;
+    static Method doCreateNoiseBiomes;
+    static Method buildTerrain;
     static Field kernel;
     static Field rigids;
     static Field junctions;
 
     static void setup() throws Exception {
-        doFill = NoiseBasedChunkGenerator.class.getDeclaredMethod("doFill", NoiseChunk.class, net.minecraft.world.level.chunk.ChunkAccess.class);
-        fluidPicker = NoiseBasedChunkGenerator.class.getDeclaredField("globalFluidPicker");
+        doCreateNoiseBiomes = ChunkGenerator.class.getDeclaredMethod(
+            "doCreateNoiseBiomes", Blender.class, RandomState.class, ProtoChunk.class, PalettedContainerFactory.class
+        );
+        doCreateNoiseBiomes.setAccessible(true);
+        buildTerrain = NoiseBasedChunkGenerator.class.getDeclaredMethod(
+            "buildTerrain", ChunkAccess.class, Blender.class, RandomState.class, StructureManager.class, WorldGenRegion.class, Set.class, NoiseSettings.class
+        );
         kernel = Beardifier.class.getDeclaredField("BEARD_KERNEL");
         rigids = Beardifier.class.getDeclaredField("pieces");
         junctions = Beardifier.class.getDeclaredField("junctions");
-        doFill.setAccessible(true);
-        for (Field field : new Field[] {fluidPicker, kernel, rigids, junctions}) {
+        buildTerrain.setAccessible(true);
+        for (Field field : new Field[] {kernel, rigids, junctions}) {
             field.setAccessible(true);
         }
     }
@@ -140,6 +148,7 @@ final class BeardParity {
     static void run(
         PrintStream out,
         String prefix,
+        long seed,
         StructureParity.Dimension dimension,
         RandomState state,
         Map<Long, ProtoChunk> generated,
@@ -172,11 +181,19 @@ final class BeardParity {
                 }
             }
             out.println(line + " density=" + hash);
-            DensityVolume volume = new DensityVolume(16, noise.height(), 16, pos.getMinBlockX(), noise.minY(), pos.getMinBlockZ());
-            Aquifer.FluidPicker picker = ((Supplier<Aquifer.FluidPicker>) fluidPicker.get(dimension.noise())).get();
-            try (NoiseChunk noiseChunk = new NoiseChunk(state, beardifier, settings, picker, Blender.empty(), volume)) {
-                doFill.invoke(dimension.noise(), noiseChunk, chunk);
+            ProtoChunk[] around = new ProtoChunk[9];
+            for (int i = 0; i < 9; i++) {
+                around[i] = i == 4 ? chunk : target(new ChunkPos(pos.x() + i % 3 - 1, pos.z() + i / 3 - 1), dimension.minY(), dimension.height(), containers, structures);
+                doCreateNoiseBiomes.invoke(dimension.generator(), Blender.empty(), state, around[i], containers);
             }
+            PlacementRegion.upscale(seed, around);
+            if (noise.height() > 0) {
+                Set<Holder<Biome>> possible = chunk.collectBiomesInPalette(new HashSet<>());
+                buildTerrain.invoke(dimension.noise(), chunk, Blender.empty(), state, new StructureManager(level, null, null), null, possible, noise);
+            }
+            Heightmap.primeHeightmaps(chunk, ChunkStatus.FINAL_HEIGHTMAPS);
+            Heightmap.copyHeightmap(chunk, Heightmap.Types.WORLD_SURFACE, Heightmap.Types.WORLD_SURFACE_WG);
+            Heightmap.copyHeightmap(chunk, Heightmap.Types.OCEAN_FLOOR, Heightmap.Types.OCEAN_FLOOR_WG);
             print(out, line, chunk);
         }
     }

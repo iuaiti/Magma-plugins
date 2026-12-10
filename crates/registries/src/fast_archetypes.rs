@@ -1,20 +1,29 @@
-use calcite_data::{ArchetypeExplosion, ArchetypeModifier, ArchetypeSounds, ContactDamage, FloatProvider, HolderSet, SulfurCubeArchetype, attribute_id, entry_id};
+use calcite_data::{ArchetypeExplosion, ArchetypeModifier, ArchetypeSounds, ContactDamage, FloatProvider, HolderSet, LocationEffect, SulfurCubeArchetype, attribute_id, entry_id};
 
+use crate::codecs::enchantment::PLACED_LOCATIONS;
+use crate::encode::encode;
+use crate::fast_items::sound_event;
+use crate::fast_enchantments::json::{Json, list};
+use crate::fast_enchantments::locations::{effect_of, located_among};
+use crate::inline;
 use crate::load::LoadedRegistry;
 use crate::value::Value;
 
 const ITEMS: &str = "minecraft:item";
 const DAMAGE_TYPES: &str = "minecraft:damage_type";
-const SOUND_EVENTS: &str = "minecraft:sound_event";
 const OPERATIONS: [&str; 3] = ["add_value", "add_multiplied_base", "add_multiplied_total"];
 const CONSTANT: u16 = 0;
 const UNIFORM: u16 = 1;
 
+const LOCATION_EFFECTS: usize = 7;
+
 pub fn archetypes(registry: &LoadedRegistry) -> Vec<SulfurCubeArchetype> {
-    registry.entries.iter().map(|entry| archetype(&entry.value)).collect()
+    let files: Vec<Json> = registry.entries.iter().map(|entry| inline::json(&encode(&PLACED_LOCATIONS, entry.value.at(LOCATION_EFFECTS)))).collect();
+    let effects: Vec<&Json> = files.iter().flat_map(|file| list(file).iter().map(effect_of)).collect();
+    registry.entries.iter().zip(&files).map(|(entry, file)| archetype(&entry.value, located_among(list(file), &effects))).collect()
 }
 
-fn archetype(value: &Value) -> SulfurCubeArchetype {
+fn archetype(value: &Value, location_effects: &'static [LocationEffect]) -> SulfurCubeArchetype {
     let modifiers: Vec<ArchetypeModifier> = value.at(1).items().iter().filter_map(modifier).collect();
     let knockback = value.at(5);
     SulfurCubeArchetype {
@@ -25,6 +34,7 @@ fn archetype(value: &Value) -> SulfurCubeArchetype {
         contact_damage: value.field(4).and_then(contact_damage),
         knockback: [knockback.at(0).float(), knockback.at(1).float()],
         sounds: sounds(value.at(6)),
+        location_effects,
     }
 }
 
@@ -60,14 +70,6 @@ fn float_provider(value: &Value) -> Option<FloatProvider> {
     }
 }
 
-fn sound(value: &Value) -> Option<u32> {
-    let name = match value {
-        Value::Inline(direct) => direct.at(0).text(),
-        other => other.text(),
-    };
-    entry_id(SOUND_EVENTS, name)
-}
-
 fn sounds(value: &Value) -> ArchetypeSounds {
-    ArchetypeSounds { hit: sound(value.at(0)), push: sound(value.at(1)), push_threshold: value.at(2).float(), push_cooldown: value.at(3).float() }
+    ArchetypeSounds { hit: value.field(0).map(sound_event), push: value.field(1).map(sound_event), push_threshold: value.at(2).float(), push_cooldown: value.at(3).float() }
 }

@@ -1,10 +1,11 @@
 mod bobbing;
 mod reeling;
 
+use calcite_math::JavaFloat;
 use calcite_data::entity_data_ids::{FISHING_HOOK_DATA_BITING, FISHING_HOOK_DATA_HOOKED_ENTITY};
 use calcite_java::mth;
 use calcite_protocol::play::EntityValue;
-use calcite_random::{LegacyRandom, RandomSource, unique_seed};
+use calcite_random::{LegacyRandom, RandomSource};
 
 use super::data::SynchedData;
 use super::entity::{Behavior, Entity};
@@ -71,7 +72,7 @@ impl HookState {
             biting: false,
             left_owner: false,
             has_been_shot: false,
-            synchronized: LegacyRandom::new(unique_seed()),
+            synchronized: LegacyRandom::new(SYNCHRONIZED_SEED),
         };
         Some((state, data))
     }
@@ -115,7 +116,7 @@ pub fn cast(entity: &mut Entity, caster: &Caster, luck: i32, lure: i32) {
     let [x, _, z] = caster.position;
     entity.body.position = [x - f64::from(y_sin) * SPAWN_OFFSET, caster.eye_y, z - f64::from(y_cos) * SPAWN_OFFSET];
     entity.body.rotation = [y_rot, x_rot];
-    let movement = [f64::from(-y_sin), f64::from((-(x_sin / x_cos)).clamp(-MAX_VERTICAL, MAX_VERTICAL)), f64::from(-y_cos)];
+    let movement = [f64::from(-y_sin), f64::from((-(x_sin / x_cos)).java_clamp(-MAX_VERTICAL, MAX_VERTICAL)), f64::from(-y_cos)];
     let length = movement.iter().map(|axis| axis * axis).sum::<f64>().sqrt();
     let random = &mut entity.random;
     let scale = [0, 1, 2].map(|_| SPEED / length + random.triangle(SPREAD_MEAN, SPREAD));
@@ -131,6 +132,7 @@ fn set_hooked(entity: &mut Entity, hooked: Option<(Member, i32)>) {
 }
 
 const BITE_DIP: f32 = -0.4;
+const SYNCHRONIZED_SEED: i64 = 0;
 const BITE_MIN: f32 = 0.6;
 const BITE_MAX: f32 = 1.0;
 

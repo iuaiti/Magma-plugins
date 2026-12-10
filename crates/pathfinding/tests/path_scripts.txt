@@ -590,7 +590,7 @@ path cautious 32 0 512 1 14,0,0
 path cautious 32 0 512 1 3,0,8
 path cautious 32 0 512 1 8,0,-8
 types cautious -7 -1 -9 10 1 7
-mob brave walk 0.6 1.95 ground malus.damaging=0 malus.sticky_honey=0 malus.powder_snow=0
+mob brave walk 0.6 1.95 ground malus.damaging=0 malus.sticky=0 malus.powder_snow=0
 at brave -10.5 0 0.5
 path brave 32 0 512 1 14,0,0
 path brave 32 0 512 1 3,0,8

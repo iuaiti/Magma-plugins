@@ -3,7 +3,7 @@ use calcite_random::RandomSource;
 
 use super::super::fauna::{feed_pet, is_tame, set_pet_owner, set_tame_flag, taming_event};
 use super::super::interact::{Interacted, Interactor, Swing, equip_on_target};
-use super::super::living::health;
+use super::super::living::can_heal_naturally;
 use super::super::voice::Voice;
 use super::super::{mob_mut, state};
 use super::{eats, used_food};
@@ -39,8 +39,7 @@ pub fn interact(entity: &mut Entity, player: &Interactor) -> Option<Interacted> 
             let effects = try_to_tame(entity, player);
             return done(Swing::Server, held, effects);
         }
-        let max_health = state(entity)?.living.max_health();
-        if food && health(&entity.data) < max_health {
+        if food && can_heal_naturally(&entity.data, &state(entity)?.living) {
             let held = used_food(player.held);
             feed_pet(entity, player.held, HEALING_FACTOR, DEFAULT_HEAL);
             return done(Swing::Predicted, held, eating_sound(entity).into_iter().collect());

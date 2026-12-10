@@ -4,18 +4,8 @@
 #   its pitch is 0.4 / (level random * 0.4 + 0.8), the same for every throw.
 # power and uncertainty: what `shootFromRotation` gets; pitch-offset is added to the thrower's pitch.
 
-# How a dispenser shoots any of these, from `ProjectileItem.DispenseConfig.DEFAULT`:
-# the projectile starts reach blocks toward the facing and lift blocks up from the dispenser's center,
-# power and uncertainty go to `shoot`, and event is the level event played in place of the click;
-# a throw's dispense-power, dispense-uncertainty, dispense-reach, dispense-lift and dispense-event replace them,
-# from its item's `createDispenseConfig`; dispense-spread is the triangle spread of the three level random draws
-# its item's `asProjectile` makes for a direction that `shoot` then replaces.
-[dispense]
-reach = 0.7
-lift = 0.1
-power = 1.1
-uncertainty = 6.0
-event = 1002
+# dispense-spread: the triangle spread of the three level random draws a dispensed item's `asProjectile`
+#   makes for a direction that `shoot` then replaces; the dispense behavior gives the rest.
 
 # A firework rocket, from `FireworkRocketEntity` and `FireworkRocketItem`.
 # flight-ticks: the ticks of life for each level of its item's flight duration, plus one level,
@@ -24,7 +14,6 @@ event = 1002
 # blast-radius: how far its explosion reaches living entities; it deals base-damage plus damage-per-star
 #   for each explosion of its item, less with distance, and nothing when its item has no explosion.
 # placement-offset: how far out of the clicked face a rocket used on a block starts.
-# dispense-reach, dispense-power, dispense-uncertainty and dispense-event: its `createDispenseConfig`.
 # boost-speed, boost-push and boost-blend: each tick a rocket attached to a gliding player pulls the player's motion
 #   boost-blend of the way toward its look times boost-speed and adds its look times boost-push.
 # hand-reach and hand-yaw: an attached rocket sits hand-reach blocks out, hand-yaw degrees from the gliding player's
@@ -37,10 +26,6 @@ blast-radius = 5.0
 base-damage = 5.0
 damage-per-star = 2.0
 placement-offset = 0.15
-dispense-reach = 0.5000099999997474
-dispense-power = 0.5
-dispense-uncertainty = 1.0
-dispense-event = 1004
 boost-speed = 1.5
 boost-push = 0.1
 boost-blend = 0.5
@@ -51,6 +36,15 @@ hand-yaw = 80.0
 entity = "minecraft:snowball"
 sound = "minecraft:entity.snowball.throw"
 source = "neutral"
+volume = 0.5
+pitch-offset = 0.0
+power = 1.5
+uncertainty = 1.0
+
+[throws."minecraft:ice_ball"]
+entity = "minecraft:ice_ball"
+sound = "minecraft:entity.ice_ball.throw"
+source = "player"
 volume = 0.5
 pitch-offset = 0.0
 power = 1.5
@@ -100,8 +94,6 @@ volume = 0.5
 pitch-offset = -20.0
 power = 0.7
 uncertainty = 1.0
-dispense-power = 1.375
-dispense-uncertainty = 3.0
 
 [throws."minecraft:splash_potion"]
 entity = "minecraft:splash_potion"
@@ -111,8 +103,6 @@ volume = 0.5
 pitch-offset = -20.0
 power = 0.5
 uncertainty = 1.0
-dispense-power = 1.375
-dispense-uncertainty = 3.0
 
 [throws."minecraft:lingering_potion"]
 entity = "minecraft:lingering_potion"
@@ -122,8 +112,6 @@ volume = 0.5
 pitch-offset = -20.0
 power = 0.5
 uncertainty = 1.0
-dispense-power = 1.375
-dispense-uncertainty = 3.0
 
 [throws."minecraft:wind_charge"]
 entity = "minecraft:wind_charge"
@@ -133,25 +121,13 @@ volume = 0.5
 pitch-offset = 0.0
 power = 1.5
 uncertainty = 1.0
-dispense-power = 1.0
-dispense-uncertainty = 6.6666665
-dispense-reach = 1.0
-dispense-lift = 0.0
-dispense-event = 1051
 dispense-spread = 0.11485000000000001
 
-# Projectiles a dispenser shoots from items no player throws, from the item's `asProjectile` and `createDispenseConfig`:
-# the projectile starts dispense-reach blocks toward the facing and dispense-lift blocks up, dispense-event replaces the click,
-# dispense-spread is the triangle spread of the three level random draws `asProjectile` makes for a direction that
-# `Projectile.shoot` then replaces with dispense-power and dispense-uncertainty.
+# Projectiles a dispenser shoots from items no player throws, from the item's `asProjectile`,
+# with dispense-spread as for the throws above.
 [dispensed."minecraft:fire_charge"]
 entity = "minecraft:small_fireball"
-dispense-reach = 1.0
-dispense-lift = 0.0
-dispense-event = 1018
 dispense-spread = 0.11485000000000001
-dispense-power = 1.0
-dispense-uncertainty = 6.6666665
 
 # How each wind charge bursts, from its `explode` and the `SimpleExplosionDamageCalculator` it uses:
 # the explosion radius, the knockback multiplier every entity but a flying player gets,

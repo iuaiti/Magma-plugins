@@ -56,7 +56,7 @@ pub enum StepSound {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Footstep {
-    pub sound: u32,
+    pub sound: calcite_data::SoundEvent,
     pub volume: f32,
     pub pitch: f32,
     pub position: [f64; 3],
@@ -76,14 +76,6 @@ pub struct Stride {
     next_flap: f32,
     chime_intensity: f32,
     last_chime: i32,
-    unsettled_swim: Option<UnsettledSwim>,
-}
-
-#[derive(Clone, Copy)]
-struct UnsettledSwim {
-    next_step: f32,
-    sounds: bool,
-    position: [f64; 3],
 }
 
 impl Default for Stride {
@@ -95,7 +87,6 @@ impl Default for Stride {
             next_flap: FIRST_FLAP,
             chime_intensity: 0.0,
             last_chime: 0,
-            unsettled_swim: None,
         }
     }
 }
@@ -108,7 +99,6 @@ impl Body {
         movement: [f64; 3],
         effect: ([i32; 3], BlockState),
     ) {
-        self.stride.unsettled_swim = None;
         let emission = physique.emission(self.on_ground);
         if !emission.anything() {
             return;
@@ -158,26 +148,13 @@ impl Body {
         }
         if produced {
             self.stride.next_step = physique.next_step(self.stride.move_dist);
-        } else if self.wet(physique) {
+        } else if physique.immersion.in_water {
             self.stride.next_step = physique.next_step(self.stride.move_dist);
             if emission.sounds() {
                 self.swim_sound();
             }
             self.vibrate(SWIM, None);
-        } else {
-            self.stride.unsettled_swim = Some(UnsettledSwim { next_step: physique.next_step(self.stride.move_dist), sounds: emission.sounds(), position: self.position });
         }
-    }
-
-    pub fn settle_swim(&mut self, in_water: bool) {
-        let Some(swim) = self.stride.unsettled_swim.take().filter(|_| in_water) else {
-            return;
-        };
-        self.stride.next_step = swim.next_step;
-        if swim.sounds {
-            self.motions.push(Motion::Swam { volume: self.swim_volume(), position: swim.position });
-        }
-        self.motions.push(Motion::Vibrated { event: GameEvent::named(SWIM), position: swim.position, affected: None });
     }
 
     fn step_effects(
@@ -239,8 +216,10 @@ impl Body {
     }
 
     fn muffled_step(&mut self, state: BlockState) {
-        let muffled = state.sound_type();
-        self.play_step(muffled.step_sound, muffled.volume * MUFFLED_VOLUME, muffled.pitch * MUFFLED_PITCH);
+        let muffled = state.sounds();
+        if let Some(sound) = muffled.step_sound {
+            self.play_step(sound, muffled.volume * MUFFLED_VOLUME, muffled.pitch * MUFFLED_PITCH);
+        }
     }
 
     fn swim_sound(&mut self) {
@@ -255,12 +234,10 @@ impl Body {
     }
 
     fn block_step_sound(&mut self, state: BlockState) {
-        let sound_type = state.sound_type();
-        self.play_step(
-            sound_type.step_sound,
-            sound_type.volume * STEP_VOLUME,
-            sound_type.pitch,
-        );
+        let sounds = state.sounds();
+        if let Some(sound) = sounds.step_sound {
+            self.play_step(sound, sounds.volume * STEP_VOLUME, sounds.pitch);
+        }
     }
 
     pub fn chime(&mut self, tick_count: i32, position: [f64; 3], draw: impl FnOnce() -> f32) -> Option<Footstep> {
@@ -273,7 +250,7 @@ impl Body {
         let pitch = CHIME_PITCH + stride.chime_intensity * draw() * CHIME_SPREAD;
         let volume = CHIME_VOLUME + stride.chime_intensity * CHIME_SPREAD;
         stride.last_chime = tick_count;
-        Some(Footstep { sound: *CHIME, volume, pitch, position })
+        Some(Footstep { sound: (*CHIME).into(), volume, pitch, position })
     }
 
     fn beat_wings(&mut self, beat: WingBeat) -> bool {
@@ -291,9 +268,9 @@ impl Body {
         self.motions.push(Motion::Vibrated { event: GameEvent::named(event), position: self.position, affected });
     }
 
-    fn play_step(&mut self, sound: u32, volume: f32, pitch: f32) {
+    fn play_step(&mut self, sound: impl Into<calcite_data::SoundEvent>, volume: f32, pitch: f32) {
         self.motions.push(Motion::Stepped(Footstep {
-            sound,
+            sound: sound.into(),
             volume,
             pitch,
             position: self.position,

@@ -17,6 +17,7 @@ pub enum EffectKind {
     Weaving,
     Oozing,
     Infested,
+    Freezing,
 }
 
 pub struct EffectModifier {

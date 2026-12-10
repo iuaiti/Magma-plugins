@@ -4,10 +4,11 @@ use std::rc::Rc;
 use calcite_java::{format_decimal, string_hash};
 use calcite_nbt::{Compound, Tag};
 
-use super::super::commands::{Chain, Commands, Source, exception_text, parse_line};
+use super::super::commands::{Chain, Commands, Source, exception_text, parse_line, validate_deferred};
 use super::super::text::Text;
 use super::template::StringTemplate;
 use super::{Instantiated, Instantiation};
+use crate::log::SERVER_THREAD;
 
 const MAX_CACHE_ENTRIES: usize = 64;
 const MAX_FRACTION_DIGITS: usize = 15;
@@ -42,13 +43,13 @@ impl Macro {
     pub fn instantiate(&self, commands: &Commands, id: &str, arguments: Option<&Compound>) -> Result<Rc<Instantiated>, Instantiation> {
         let id_tag = || Tag::String(id.to_owned());
         let Some(arguments) = arguments else {
-            return Err(Instantiation::Failed(Text::translatable("commands.function.error.missing_arguments", vec![id_tag()]).into_tag()));
+            return Err(Instantiation(Text::translatable("commands.function.error.missing_arguments", vec![id_tag()]).into_tag()));
         };
         let mut values = Vec::with_capacity(self.parameters.len());
         for parameter in &self.parameters {
             let Some(value) = arguments.get(parameter) else {
                 let message = vec![id_tag(), Tag::String(parameter.clone())];
-                return Err(Instantiation::Failed(Text::translatable("commands.function.error.missing_argument", message).into_tag()));
+                return Err(Instantiation(Text::translatable("commands.function.error.missing_argument", message).into_tag()));
             };
             values.push(stringify(value));
         }
@@ -69,6 +70,7 @@ impl Macro {
 
     fn substitute_and_parse(&self, commands: &Commands, id: &str, values: &[String]) -> Result<Instantiated, Instantiation> {
         let mut lines = Vec::with_capacity(self.entries.len());
+        let mut parsed = Vec::new();
         for entry in &self.entries {
             match entry {
                 MacroEntry::Plain(line) => lines.push(Rc::clone(line)),
@@ -78,21 +80,28 @@ impl Macro {
                     compilation,
                 } => {
                     let arguments: Vec<&str> = indices.iter().map(|&index| values[index].as_str()).collect();
-                    let command = template.substitute(&arguments).map_err(Instantiation::Thrown)?;
+                    let command = template.substitute(&arguments).map_err(|thrown| validation_failed(id, thrown.message))?;
                     let line = parse_line(commands, &command, compilation).map_err(|error| {
                         let arguments = vec![
                             Tag::String(id.to_owned()),
                             Tag::String(command.clone()),
                             Tag::String(exception_text(&error)),
                         ];
-                        Instantiation::Failed(Text::translatable("commands.function.error.parse", arguments).into_tag())
+                        Instantiation(Text::translatable("commands.function.error.parse", arguments).into_tag())
                     })?;
-                    lines.push(Rc::new(line));
+                    let line = Rc::new(line);
+                    parsed.push(Rc::clone(&line));
+                    lines.push(line);
                 }
             }
         }
+        validate_deferred(id, parsed.iter().map(|line| &**line), SERVER_THREAD).map_err(|message| validation_failed(id, message))?;
         Ok(Instantiated { id: Rc::from(format!("{id}/{}", self.instance_suffix)), lines })
     }
+}
+
+fn validation_failed(id: &str, message: String) -> Instantiation {
+    Instantiation(Text::translatable("commands.function.error.validation", vec![Tag::String(id.to_owned()), Tag::String(message)]).into_tag())
 }
 
 fn stringify(tag: &Tag) -> String {

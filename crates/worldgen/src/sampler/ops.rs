@@ -1,6 +1,7 @@
 use crate::definition::{Axis, Metric, Rounding, Tiling};
 use crate::interval_pow::signum;
-use crate::mth::{max, sqrt};
+use crate::mth::sqrt;
+use calcite_math::java_max;
 
 #[derive(Clone, Copy, Debug)]
 pub enum MapOp {
@@ -69,7 +70,7 @@ pub fn distance(metric: Metric, [dx, dy, dz]: [f32; 3]) -> f32 {
         Metric::Euclidean => sqrt(dx * dx + dy * dy + dz * dz),
         Metric::EuclideanSquared => dx * dx + dy * dy + dz * dz,
         Metric::Manhattan => dx.abs() + dy.abs() + dz.abs(),
-        Metric::Chebyshev => max(max(dx.abs(), dy.abs()), dz.abs()),
+        Metric::Chebyshev => java_max(java_max(dx.abs(), dy.abs()), dz.abs()),
     }
 }
 

@@ -15,7 +15,7 @@ use std::sync::LazyLock;
 
 use calcite_data::{Block, BlockState, Direction};
 
-use crate::feature::blocks::{block, flag, with_flag};
+use crate::feature::blocks::{block, flag, property, with_flag};
 use crate::feature::level::LevelReader;
 use crate::feature::survive::can_survive;
 use crate::feature::traits::{FluidKind, fluid};
@@ -40,6 +40,7 @@ static BUBBLE_DRAG_DOWN: LazyLock<BlockTag> = LazyLock::new(|| BlockTag::load("m
 static BUBBLE_PUSH_UP: LazyLock<BlockTag> = LazyLock::new(|| BlockTag::load("minecraft:enables_bubble_column_push_up"));
 static FIRE: LazyLock<Block> = LazyLock::new(|| block("minecraft:fire"));
 static HAY: LazyLock<Block> = LazyLock::new(|| block("minecraft:hay_block"));
+static JUKEBOX_CONTAINERS: LazyLock<BlockTag> = LazyLock::new(|| BlockTag::load("minecraft:jukebox_containers"));
 
 pub trait ShapeLevel: LevelReader {
     fn schedule_block_tick(&mut self, position: [i32; 3], block: Block, delay: i32);
@@ -49,6 +50,13 @@ pub trait ShapeLevel: LevelReader {
     fn next_int(&mut self, bound: i32) -> i32;
     fn control_input_signal(&self, position: [i32; 3], direction: Direction, only_diodes: bool) -> i32;
     fn release_bees(&mut self, position: [i32; 3]);
+    fn jukebox_playlist_mode(&mut self, position: [i32; 3]) -> bool;
+}
+
+pub fn holds_jukebox_playlist(above: BlockState, container: bool) -> bool {
+    container
+        && JUKEBOX_CONTAINERS.contains(above.block())
+        && (!shape_classes(above.block()).contains(&ShapeClass::Chest) || property(above, "type") == Some("single"))
 }
 
 pub fn is_smoke_source(state: BlockState) -> bool {
@@ -113,6 +121,7 @@ impl Update {
                 }
                 None
             }
+            ShapeClass::Jukebox => Some(with_flag(state, "playlist_mode", level.jukebox_playlist_mode(position))),
             ShapeClass::Path => {
                 if direction == Direction::Up && neighbor.is_solid() && !neighbor.is_fence_gate() {
                     level.schedule_block_tick(position, state.block(), 1);

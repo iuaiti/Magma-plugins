@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Supplier;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -39,9 +38,10 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeManager;
-import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.biome.NoiseBiomeChunk;
+import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterList;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
@@ -58,19 +58,14 @@ import net.minecraft.world.level.chunk.Strategy;
 import net.minecraft.world.level.chunk.UpgradeData;
 import net.minecraft.world.level.chunk.status.ChunkPyramid;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
-import net.minecraft.world.level.levelgen.Aquifer;
-import net.minecraft.world.level.levelgen.Beardifier;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
-import net.minecraft.world.level.levelgen.NoiseChunk;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.NoiseSettings;
 import net.minecraft.world.level.levelgen.RandomState;
-import net.minecraft.world.level.levelgen.WorldGenerationContext;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.blending.BlendingData;
 import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
-import net.minecraft.world.level.levelgen.material.rule.MaterialRule;
 import net.minecraft.world.level.levelgen.synth.NormalNoise;
 
 public class BlendParity {
@@ -91,13 +86,11 @@ public class BlendParity {
         };
     }
     static PrintStream out;
-    static Method doCreateBiomes;
-    static Method doFill;
-    static Method generateCarvers;
+    static Method doCreateNoiseBiomes;
+    static Method buildTerrain;
     static Method carvingFilter;
     static Method calculateData;
     static Constructor<Blender> blenderConstructor;
-    static Field fluidPicker;
     static PalettedContainerFactory containers;
     static HolderLookup.RegistryLookup<Biome> biomes;
     static final Map<Long, ProtoChunk> world = new HashMap<>();
@@ -182,7 +175,7 @@ public class BlendParity {
                 }
             }
         }
-        chunk.fillBiomesFromNoise((quartX, quartY, quartZ) -> quartY >= 0 && quartY < 64 ? oldBiome(quartX, quartY, quartZ) : biomes.getOrThrow(Biomes.PLAINS));
+        chunk.fillBiomes((x, y, z) -> y >= 0 && y < 256 ? oldBiome(x >> 2, y >> 2, z >> 2) : biomes.getOrThrow(Biomes.PLAINS));
         if (Math.floorMod(chunkX * 3 + chunkZ, 4) != 0) {
             Heightmap.primeHeightmaps(chunk, EnumSet.of(Heightmap.Types.WORLD_SURFACE_WG));
         }
@@ -294,7 +287,7 @@ public class BlendParity {
             }
             out.println(prefix + " density " + y + "=" + hash);
         }
-        BiomeResolver resolver = blender.getBiomeResolver((x, y, z) -> null);
+        NoiseBiomeResolver resolver = blender.getBiomeResolver((x, y, z) -> null);
         for (int quartY = MIN_Y >> 2; quartY < (MIN_Y + HEIGHT) >> 2; quartY += 3) {
             StringBuilder biomesLine = new StringBuilder(prefix + " biomes " + quartY + "=");
             for (int quartZ = 0; quartZ < 4; quartZ++) {
@@ -334,11 +327,22 @@ public class BlendParity {
                     }
                 }
             }
+            NoiseBiomeChunk noiseBiomes = chunk.getNoiseBiomeChunk();
             StringBuilder names = new StringBuilder();
             for (int y = 0; y < 4; y++) {
                 for (int z = 0; z < 4; z++) {
                     for (int x = 0; x < 4; x++) {
-                        names.append(biomeName(section.getNoiseBiome(x, y, z))).append(' ');
+                        int quartX = chunk.getPos().x() << 2 | x;
+                        int quartZ = chunk.getPos().z() << 2 | z;
+                        names.append(biomeName(noiseBiomes.getNoiseBiome(quartX, (sectionY << 2) + y, quartZ))).append(' ');
+                    }
+                }
+            }
+            List<String> blockBiomes = new ArrayList<>();
+            for (int y = 0; y < 16; y++) {
+                for (int z = 0; z < 16; z++) {
+                    for (int x = 0; x < 16; x++) {
+                        blockBiomes.add(biomeName(section.getBiome(x, y, z)));
                     }
                 }
             }
@@ -352,9 +356,9 @@ public class BlendParity {
                 count = marks.size();
             }
             out.println(prefix + " section " + sectionY + " blocks=" + hash + " post=" + count + ":" + postHash);
-            out.println(prefix + " section " + sectionY + " biomes=" + names.toString().trim());
+            out.println(prefix + " section " + sectionY + " noise_biomes=" + names.toString().trim());
+            out.println(prefix + " section " + sectionY + " biomes=" + ChunkParity.runLength(blockBiomes));
         }
-        Heightmap.primeHeightmaps(chunk, EnumSet.of(Heightmap.Types.MOTION_BLOCKING, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Heightmap.Types.OCEAN_FLOOR, Heightmap.Types.WORLD_SURFACE));
         for (Heightmap.Types type : new Heightmap.Types[] {
             Heightmap.Types.WORLD_SURFACE_WG, Heightmap.Types.OCEAN_FLOOR_WG, Heightmap.Types.WORLD_SURFACE,
             Heightmap.Types.OCEAN_FLOOR, Heightmap.Types.MOTION_BLOCKING, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES
@@ -377,12 +381,6 @@ public class BlendParity {
         }
     }
 
-    static BiomeManager biomeManager(long seed, ProtoChunk[] chunks) {
-        ChunkPos pos = chunks[4].getPos();
-        return new BiomeManager((quartX, quartY, quartZ) -> chunks[((quartZ >> 2) - pos.z() + 1) * 3 + (quartX >> 2) - pos.x() + 1].getNoiseBiome(quartX, quartY, quartZ), BiomeManager.obfuscateSeed(seed));
-    }
-
-    @SuppressWarnings("unchecked")
     static void terrain(long seed, RandomState state, NoiseBasedChunkGenerator generator, NoiseGeneratorSettings settings, int[] target) throws Exception {
         String prefix = seed + " " + target[0] + "," + target[1];
         ProtoChunk[] chunks = new ProtoChunk[9];
@@ -395,29 +393,21 @@ public class BlendParity {
             }
             chunks[i] = new ProtoChunk(pos, UpgradeData.EMPTY, LevelHeightAccessor.create(MIN_Y, HEIGHT), containers, null);
             Blender blender = blender(chunks[i]);
-            doCreateBiomes.invoke(generator, blender, state, chunks[i]);
-            chunks[i].setPersistedStatus(ChunkStatus.BIOMES);
+            doCreateNoiseBiomes.invoke(generator, blender, state, chunks[i], containers);
+            chunks[i].setPersistedStatus(ChunkStatus.NOISE_BIOMES);
             if (i == 4) {
                 center = blender;
             }
         }
         ProtoChunk chunk = chunks[4];
         printBlender(prefix, center, chunk.getPos());
+        ChunkParity.upscale(seed, chunks);
         NoiseSettings noise = settings.noiseSettings().clampToHeightAccessor(chunk.getHeightAccessorForGeneration());
-        ChunkPos pos = chunk.getPos();
-        DensityVolume volume = new DensityVolume(16, noise.height(), 16, pos.getMinBlockX(), noise.minY(), pos.getMinBlockZ());
-        Aquifer.FluidPicker picker = ((Supplier<Aquifer.FluidPicker>) fluidPicker.get(generator)).get();
-        try (NoiseChunk noiseChunk = new NoiseChunk(state, Beardifier.EMPTY, settings, picker, center, volume)) {
-            doFill.invoke(generator, noiseChunk, chunk);
-            Set<Holder<Biome>> possible = new HashSet<>();
-            for (ProtoChunk neighbour : chunks) {
-                neighbour.collectBiomesInPalette(possible);
-            }
-            WorldGenerationContext context = new WorldGenerationContext(generator, chunk.getHeightAccessorForGeneration());
-            BiomeManager manager = biomeManager(seed, chunks);
-            state.surfaceSystem().buildSurface(state, manager, context, chunk, noiseChunk, settings.materialRule().value(), possible);
-            generateCarvers.invoke(generator, chunk, center, noiseChunk, state, manager, region(chunk), settings.materialRule().value());
-        }
+        Set<Holder<Biome>> possible = chunk.collectBiomesInPalette(new HashSet<>());
+        buildTerrain.invoke(generator, chunk, center, state, ChunkParity.NO_STRUCTURES, region(chunk), possible, noise);
+        Heightmap.primeHeightmaps(chunk, ChunkStatus.FINAL_HEIGHTMAPS);
+        Heightmap.copyHeightmap(chunk, Heightmap.Types.WORLD_SURFACE, Heightmap.Types.WORLD_SURFACE_WG);
+        Heightmap.copyHeightmap(chunk, Heightmap.Types.OCEAN_FLOOR, Heightmap.Types.OCEAN_FLOOR_WG);
         print(prefix, chunk);
     }
 
@@ -452,28 +442,28 @@ public class BlendParity {
         Bootstrap.bootStrap();
         out = new PrintStream(new BufferedOutputStream(System.out, 1 << 16), false);
         SURFACES = surfaces();
-        doCreateBiomes = ChunkGenerator.class.getDeclaredMethod("doCreateBiomes", Blender.class, RandomState.class, ChunkAccess.class);
-        doCreateBiomes.setAccessible(true);
-        doFill = NoiseBasedChunkGenerator.class.getDeclaredMethod("doFill", NoiseChunk.class, ChunkAccess.class);
-        doFill.setAccessible(true);
-        generateCarvers = NoiseBasedChunkGenerator.class.getDeclaredMethod(
-            "generateCarvers", ChunkAccess.class, Blender.class, NoiseChunk.class, RandomState.class, BiomeManager.class, WorldGenRegion.class, MaterialRule.class
+        doCreateNoiseBiomes = ChunkGenerator.class.getDeclaredMethod(
+            "doCreateNoiseBiomes", Blender.class, RandomState.class, ProtoChunk.class, PalettedContainerFactory.class
         );
-        generateCarvers.setAccessible(true);
+        doCreateNoiseBiomes.setAccessible(true);
+        buildTerrain = NoiseBasedChunkGenerator.class.getDeclaredMethod(
+            "buildTerrain", ChunkAccess.class, Blender.class, RandomState.class, StructureManager.class, WorldGenRegion.class, Set.class, NoiseSettings.class
+        );
+        buildTerrain.setAccessible(true);
         carvingFilter = Blender.class.getDeclaredMethod("createAroundOldChunksCarvingMaskFilter", WorldGenLevel.class, ChunkAccess.class);
         carvingFilter.setAccessible(true);
         blenderConstructor = Blender.class.getDeclaredConstructor(Long2ObjectOpenHashMap.class, Long2ObjectOpenHashMap.class, CarvingMask.Filter.class);
         blenderConstructor.setAccessible(true);
-        fluidPicker = NoiseBasedChunkGenerator.class.getDeclaredField("globalFluidPicker");
-        fluidPicker.setAccessible(true);
         MultiPackResourceManager resources = new MultiPackResourceManager(PackType.SERVER_DATA, List.of(ServerPacksSource.createVanillaPackSource().fullResources()));
         TagLoader.loadTagsForExistingRegistries(resources, new RegistryAccess.ImmutableRegistryAccess(List.<Registry<?>>of(BuiltInRegistries.BLOCK))).forEach(Registry.PendingTags::apply);
         HolderLookup.Provider lookup = VanillaRegistries.createWorldLookup();
         biomes = lookup.lookupOrThrow(Registries.BIOME);
+        IdMap<Holder<Biome>> ids = biomeIds();
         containers = new PalettedContainerFactory(
             Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY), Blocks.AIR.defaultBlockState(), null,
-            Strategy.createForBiomes(biomeIds()), biomes.getOrThrow(Biomes.PLAINS), null
+            biomes.getOrThrow(Biomes.PLAINS), Strategy.createForNoiseBiomes(ids), null, Strategy.createForBiomes(ids), null
         );
+        ChunkParity.containers = containers;
         return lookup;
     }
 
@@ -486,7 +476,7 @@ public class BlendParity {
             MultiNoiseBiomeSource.createFromPreset(presets.getOrThrow(MultiNoiseBiomeSourceParameterLists.OVERWORLD)), settings
         );
         for (long seed : SEEDS) {
-            RandomState state = RandomState.create(noises, seed, settings.value());
+            RandomState state = RandomState.createForTesting(noises, seed, settings.value());
             for (int[] target : TARGETS) {
                 terrain(seed, state, generator, settings.value(), target);
             }

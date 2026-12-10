@@ -32,6 +32,7 @@ pub static FEATURE_DIRECT: Schema = Schema::Dispatch(Dispatch {
         case("minecraft:chorus_plant", &Schema::Unit),
         case("minecraft:coral_claw", &PLACED_ONE),
         case("minecraft:coral_tree", &PLACED_ONE),
+        case("minecraft:crevasse", &CREVASSE),
         case(
             "minecraft:delta_feature",
             &Schema::Record(&[
@@ -84,7 +85,7 @@ pub static FEATURE_DIRECT: Schema = Schema::Dispatch(Dispatch {
                 required("can_replace_with_barrier", &BLOCK_PREDICATE),
             ]),
         ),
-        case("minecraft:large_dripstone", &LARGE_DRIPSTONE),
+        case("minecraft:large_speleothem", &LARGE_SPELEOTHEM),
         case("minecraft:monster_room", &Schema::Unit),
         case("minecraft:multiface_growth", &MULTIFACE_GROWTH),
         case(

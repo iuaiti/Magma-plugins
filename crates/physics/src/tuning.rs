@@ -10,7 +10,6 @@ const FILE: &str = include_str!("../data/physics.toml");
 struct TuningFile {
     powder_snow: PowderSnowTuning,
     piston: PistonNames,
-    clip: ClipNames,
     fluids: FluidNames,
 }
 
@@ -36,23 +35,12 @@ struct PistonNames {
     short_progress: f32,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ClipNames {
-    fall_damage_resetting: String,
-    end_portals: Vec<String>,
-    nether_portal: String,
-}
-
 pub struct Tuning {
     pub powder_snow_falling_distance: f64,
     pub piston_bases: Vec<Block>,
     pub piston_head: Block,
     pub moving_piston: Block,
     pub short_progress: f32,
-    pub fall_damage_resetting: String,
-    pub end_portals: Vec<Block>,
-    pub nether_portal: Block,
     pub water: String,
     pub lava: String,
 }
@@ -71,9 +59,6 @@ pub fn tuning() -> &'static Tuning {
             piston_head: block(&file.piston.head),
             moving_piston: block(&file.piston.moving),
             short_progress: file.piston.short_progress,
-            fall_damage_resetting: file.clip.fall_damage_resetting,
-            end_portals: file.clip.end_portals.iter().map(|name| block(name)).collect(),
-            nether_portal: block(&file.clip.nether_portal),
             water: file.fluids.water,
             lava: file.fluids.lava,
         }

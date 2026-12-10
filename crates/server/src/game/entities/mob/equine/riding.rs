@@ -27,7 +27,7 @@ pub fn handle_start_jump(entity: &mut Entity, amount: i32, game_time: i64) -> Ve
         return Vec::new();
     }
     let source = super::super::mob_mut(&mut entity.behavior).sound_source();
-    let step = Footstep { sound: breed_of(entity).jump_sound(entity.in_water()), volume: JUMP_VOLUME, pitch: JUMP_PITCH, position: entity.body.position };
+    let step = Footstep { sound: (breed_of(entity).jump_sound(entity.in_water())).into(), volume: JUMP_VOLUME, pitch: JUMP_PITCH, position: entity.body.position };
     vec![Effect::Sound(step, source)]
 }
 

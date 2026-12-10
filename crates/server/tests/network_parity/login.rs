@@ -241,24 +241,27 @@ fn converse((address, services): Target, scenario: &Scenario) -> Vec<String> {
         let mut reader = Reader::new(&packet);
         let id = reader.varint().expect("packet id");
         let shown = match (state, id) {
-            (State::Login, login_out::HELLO) => {
+            (State::Login, login_out::KEY) => {
                 online::answer(&mut client, &packet, scenario.key, services)
             }
-            (State::Login, login_out::LOGIN_COMPRESSION) => {
+            (State::Login, login_out::APPLY_OPTIONS) => {
+                client.apply_encryption().expect("options applied sent");
+                hex(&packet)
+            }
+            (State::Login, login_out::SETUP_COMPRESSION) => {
                 let threshold = reader.varint().expect("threshold");
-                client.enable_compression(usize::try_from(threshold).expect("threshold"));
+                client.setup_compression(usize::try_from(threshold).expect("threshold"));
                 hex(&packet)
             }
             (State::Login, login_out::LOGIN_FINISHED) => {
                 send_all(&mut client, &scenario.before_acknowledging);
                 if scenario.acknowledge {
-                    client
-                        .send(&login::login_acknowledged())
-                        .expect("acknowledgement sent");
+                    client.finish_login(&packet).expect("acknowledgement sent");
                     state = State::Configuration;
                     send_all(&mut client, &scenario.configuration);
                 }
-                hex(&packet[..packet.len() - SESSION_ID_LENGTH])
+                let options = packet.len() - 1;
+                hex(&[&packet[..options - SESSION_ID_LENGTH], &packet[options..]].concat())
             }
             (State::Configuration, configuration_out::KEEP_ALIVE) => continue,
             (State::Configuration, configuration_out::SELECT_KNOWN_PACKS) => {

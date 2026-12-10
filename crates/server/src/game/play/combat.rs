@@ -20,13 +20,15 @@ use crate::game::commands::profile_tag;
 use crate::world::block_entities::components::read;
 use crate::game::item_display::display_name;
 
+const ITEM_REGISTRY: &str = "minecraft:item";
+const KNOCKS_BACK_AT_ZERO_DAMAGE: &str = "minecraft:knocks_back_players_even_with_zero_damage";
 const LAST_HURT_BY_PLAYER: &str = "last_hurt_by_player";
 const LAST_HURT_BY_PLAYER_TIME: &str = "last_hurt_by_player_memory_time";
 const LAST_HURT_BY_MOB: &str = "last_hurt_by_mob";
 const TICKS_SINCE_HURT_BY_MOB: &str = "ticks_since_last_hurt_by_mob";
 const LAST_DEATH_LOCATION: &str = "LastDeathLocation";
 const PLAYER_TYPE: &str = "minecraft:player";
-pub const WORN_SLOTS: [EquipmentSlot; 5] = [EquipmentSlot::Chest, EquipmentSlot::Legs, EquipmentSlot::Feet, EquipmentSlot::Body, EquipmentSlot::OffHand];
+pub const WORN_SLOTS: [EquipmentSlot; 6] = [EquipmentSlot::Chest, EquipmentSlot::Legs, EquipmentSlot::Feet, EquipmentSlot::Body, EquipmentSlot::Saddle, EquipmentSlot::OffHand];
 const PROFILE: &str = "minecraft:profile";
 const ENTITY_TYPES: &str = "minecraft:entity_type";
 const NO_ANGER_FROM_WIND_CHARGE: &str = "minecraft:no_anger_from_wind_charge";
@@ -208,8 +210,13 @@ impl DamageSource {
         &damage_types()[self.kind]
     }
 
-    pub fn is(&self, tag: u32) -> bool {
+    pub fn is(&self, tag: calcite_data::DamageTag) -> bool {
         self.data().is(tag)
+    }
+
+    pub fn knocks_back_at_zero_damage(&self) -> bool {
+        let weapon = self.direct.as_ref().and_then(|direct| direct.weapon.as_ref());
+        weapon.is_some_and(|weapon| calcite_data::tagged(ITEM_REGISTRY, KNOCKS_BACK_AT_ZERO_DAMAGE, weapon.item))
     }
 
     pub fn hurt(&self, (dealt, taken, blocked): (f32, f32, bool)) -> Hurt {

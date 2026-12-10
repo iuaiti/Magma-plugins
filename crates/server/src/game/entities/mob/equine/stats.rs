@@ -1,4 +1,5 @@
 use calcite_data::attribute_ids::{JUMP_STRENGTH, MAX_HEALTH, MOVEMENT_SPEED};
+use calcite_math::java_clamp;
 use calcite_random::RandomSource;
 
 const BASE_HEALTH: f32 = 15.0;
@@ -49,10 +50,6 @@ pub fn zombie_speed(mut chance: impl FnMut() -> f64) -> f64 {
     (base + chance() * ZOMBIE_SPEED_STEP) / f64::from(ZOMBIE_SPEED_FACTOR)
 }
 
-fn clamp_double(value: f64, min: f64, max: f64) -> f64 {
-    if value < min { min } else { value.min(max) }
-}
-
 fn bounds(attribute: usize) -> (f64, f64) {
     match attribute {
         MAX_HEALTH => (f64::from(max_health(|_| 0)), f64::from(max_health(|bound| bound - 1))),
@@ -63,8 +60,8 @@ fn bounds(attribute: usize) -> (f64, f64) {
 
 pub fn offspring_stat(attribute: usize, parents: (f64, f64), random: &mut impl RandomSource) -> f64 {
     let (min, max) = bounds(attribute);
-    let first = clamp_double(parents.0, min, max);
-    let second = clamp_double(parents.1, min, max);
+    let first = java_clamp(parents.0, min, max);
+    let second = java_clamp(parents.1, min, max);
     let margin = MARGIN * (max - min);
     let range = (first - second).abs() + margin * 2.0;
     let average = (first + second) / 2.0;

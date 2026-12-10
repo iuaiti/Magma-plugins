@@ -1,6 +1,7 @@
 mod blending;
 mod flat;
 mod multi_noise;
+mod noise_source;
 mod run;
 mod spawn;
 mod worldgen;

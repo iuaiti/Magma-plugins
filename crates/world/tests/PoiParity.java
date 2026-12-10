@@ -1,4 +1,5 @@
 import java.io.PrintStream;
+import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,6 +13,7 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
@@ -21,6 +23,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.chunk.storage.ChunkIOErrorReporter;
 import net.minecraft.world.level.chunk.storage.RegionStorageInfo;
+import net.minecraft.world.level.chunk.storage.SectionStorage;
 
 public class PoiParity {
     static final PrintStream OUT = System.out;
@@ -72,15 +75,38 @@ public class PoiParity {
                 OUT.println("save failure " + pos);
             }
         };
-        return new PoiManager(
+        PoiManager manager = new PoiManager(
             new RegionStorageInfo("world", Level.OVERWORLD, "poi"),
             folder,
             DataFixers.getDataFixer(),
             true,
             RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY),
-            reporter,
-            LevelHeightAccessor.create(-64, 384)
+            bareLevel()
         );
+        replace(manager, "errorReporter", reporter);
+        replace(manager, "levelHeightAccessor", LevelHeightAccessor.create(-64, 384));
+        return manager;
+    }
+
+    static ServerLevel bareLevel() {
+        try {
+            Field field = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe");
+            field.setAccessible(true);
+            Object unsafe = field.get(null);
+            return (ServerLevel) unsafe.getClass().getMethod("allocateInstance", Class.class).invoke(unsafe, ServerLevel.class);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static void replace(PoiManager manager, String name, Object value) {
+        try {
+            Field field = SectionStorage.class.getDeclaredField(name);
+            field.setAccessible(true);
+            field.set(manager, value);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     static void step(PoiManager manager, int index) {

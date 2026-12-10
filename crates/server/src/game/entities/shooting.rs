@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_data::damage_type_ids::ARROW;
 use calcite_data::game_rule_ids::PVP;
 use calcite_data::entity_data_ids::LIVING_ENTITY_DATA_ARROW_COUNT_ID;
@@ -123,7 +124,7 @@ fn resume(entity: &mut Entity, store: &Entities, (world, index): (&mut World, us
 
 fn arrow_damage(entity: &Entity, base: f64) -> i32 {
     let speed = f64::from(entity.body.delta.iter().map(|axis| axis * axis).sum::<f64>().sqrt() as f32);
-    calcite_java::mth::ceil_double((speed * base).clamp(0.0, MAX_DAMAGE))
+    calcite_java::mth::ceil_double((speed * base).java_clamp(0.0, MAX_DAMAGE))
 }
 
 fn scaled(mut effect: EffectInstance, scale: f32) -> EffectInstance {

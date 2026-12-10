@@ -27,7 +27,7 @@ pub fn distance_squared(first: [f64; 3], second: [f64; 3]) -> f64 {
 pub fn approximate_nearest([x, y, z]: [f64; 3]) -> Direction {
     let (x, y, z) = (x as f32, y as f32, z as f32);
     let mut nearest = Direction::North;
-    let mut highest = f32::from_bits(1);
+    let mut highest = f32::NEG_INFINITY;
     for direction in Direction::ALL {
         let [nx, ny, nz] = direction.offset().map(|step| step as f32);
         let dot = x * nx + y * ny + z * nz;

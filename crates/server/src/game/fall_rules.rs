@@ -1,5 +1,5 @@
 use calcite_data::damage_type_ids::{FALL, STALAGMITE};
-use calcite_data::{BlockState, FallRule, PlaceSound};
+use calcite_data::{BlockState, FallRule, SoundEvent};
 use calcite_java::mth::floor;
 use calcite_protocol::play::{self, BlockParticles};
 
@@ -77,11 +77,11 @@ pub fn fall_on(state: BlockState, distance: f64, suppressing_bounce: bool) -> Fa
         FallRule::Honey => FallOn::Honey(plain(HONEY_MODIFIER)),
         FallRule::Farmland => FallOn::Trample(reduced(state, distance)),
         FallRule::TurtleEgg => FallOn::Egg(reduced(state, distance)),
-        FallRule::PointedDripstone if is_stalagmite_tip(state) => {
+        FallRule::Stalagmite if is_stalagmite_tip(state) => {
             FallOn::Damage(Impact { distance: distance + STALAGMITE_EXTRA, modifier: STALAGMITE_MODIFIER, source: STALAGMITE.get() })
         }
         FallRule::PowderSnow => FallOn::PowderSnow(distance),
-        FallRule::PointedDripstone | FallRule::Default => FallOn::Damage(reduced(state, distance)),
+        FallRule::Stalagmite | FallRule::Default => FallOn::Damage(reduced(state, distance)),
     }
 }
 
@@ -135,10 +135,17 @@ pub fn block_fall_sound_pos([x, y, z]: [f64; 3]) -> [i32; 3] {
     [floor(x), floor(y - f64::from(BLOCK_SOUND_DEPTH)), floor(z)]
 }
 
-pub fn block_fall_sound(state: BlockState) -> Option<PlaceSound> {
+pub struct BlockFallSound {
+    pub event: SoundEvent,
+    pub volume: f32,
+    pub pitch: f32,
+}
+
+pub fn block_fall_sound(state: BlockState) -> Option<BlockFallSound> {
     if state.is_air() {
         return None;
     }
-    let sound = state.fall_sound();
-    Some(PlaceSound { event: sound.event, volume: sound.volume * BLOCK_SOUND_VOLUME, pitch: sound.pitch * BLOCK_SOUND_PITCH })
+    let sounds = state.sounds();
+    let event = sounds.fall_sound?;
+    Some(BlockFallSound { event, volume: sounds.volume * BLOCK_SOUND_VOLUME, pitch: sounds.pitch * BLOCK_SOUND_PITCH })
 }

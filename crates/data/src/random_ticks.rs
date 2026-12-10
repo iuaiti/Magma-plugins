@@ -36,6 +36,7 @@ pub enum RandomTickRule {
     WeatheringChest,
     Speleothem,
     PointedDripstone,
+    Icicle,
     RedstoneOre,
     BuddingAmethyst,
     ChorusFlower,
@@ -201,6 +202,14 @@ impl Block {
             return None;
         }
         Some((self.numbered_block(0)?, *ticks.numbers.get(1)?))
+    }
+
+    pub fn speleothem_landing_event(self) -> Option<i32> {
+        let ticks = self.random_ticks();
+        if ticks.name != SPELEOTHEM {
+            return None;
+        }
+        ticks.numbers.get(2).copied()
     }
 
     fn numbered_block(self, index: usize) -> Option<Block> {

@@ -72,7 +72,7 @@ pub fn throw_item(mob: &mut MobCtx, target: [f64; 3]) {
     }
     if BrainView::game_time(mob) % THROW_SOUND_PERIOD == 0 && mob.level_random.next_double() < THROW_SOUND_CHANCE {
         let pitch = THROW_SOUND_PITCHES[mob.level_random.next_int_bounded(THROW_SOUND_PITCHES.len() as i32) as usize];
-        let sound = Footstep { sound: super::voice::sound_id(THROW_SOUND), volume: 1.0, pitch, position: [x, y, z] };
+        let sound = Footstep { sound: super::voice::sound_id(THROW_SOUND).into(), volume: 1.0, pitch, position: [x, y, z] };
         mob.effects.push(Effect::Heard(Heard { sound, source: NEUTRAL, entity: true, except: None }));
     }
 }

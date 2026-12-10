@@ -1,15 +1,15 @@
+use calcite_data::FluidType;
 use calcite_random::RandomSource;
 
 use super::data::{SILENT, SWIMMING_FLAG};
 use super::entity::{Behavior, Entity};
 use super::tick::Effect;
 pub use crate::game::play::body::Pushing;
-use crate::game::play::body::{Body, Footstep, Immersion, Waded, Wading};
+use crate::game::play::body::{Body, Footstep, Immersion, Wading};
 use crate::physics::{Aabb, Dimensions};
 use crate::world::Level;
-use crate::world::fluids::FluidContact;
+use crate::world::fluids::{FluidContact, FluidTag, lava, water};
 
-const LAVA_FALL_DAMPING: f64 = 0.5;
 const SPLASH_SOUND: &str = "minecraft:entity.generic.splash";
 const SPLASH_VOLUME: f32 = 0.2;
 const CONTROLLED_SPLASH_VOLUME: f32 = 0.9;
@@ -28,8 +28,6 @@ const FLUID_JUMP_THRESHOLD: f64 = 0.4;
 #[derive(Clone, Default)]
 #[repr(C)]
 pub struct Wetness {
-    pub touching_water: bool,
-    pub eyes_were_in_water: bool,
     pub contact: FluidContact,
     pub controller_motion: Option<[f64; 3]>,
     pub vehicle_cover: Option<Aabb>,
@@ -48,86 +46,69 @@ pub fn fluid_jump_threshold(eye_height: f32) -> f64 {
 }
 
 impl Wetness {
-    pub fn in_lava(&self, first_tick: bool) -> bool {
-        !first_tick && self.contact.is_in(false)
+    pub fn in_water(&self) -> bool {
+        self.contact.is_in_kind(water())
     }
 
-    pub fn immersion(&self, first_tick: bool, jump_threshold: f64) -> Immersion {
+    pub fn in_lava(&self) -> bool {
+        self.contact.is_in_kind(lava())
+    }
+
+    pub fn under_water(&self) -> bool {
+        self.contact.eyes_in_kind(water())
+    }
+
+    pub fn swimming(&self, swimming: bool, free: bool, feet: impl FnOnce() -> FluidType) -> bool {
+        if swimming {
+            free && self.contact.is_in(FluidType::is_swimmable)
+        } else {
+            free && self.contact.eyes_in(FluidType::is_swimmable) && feet().is_swimmable()
+        }
+    }
+
+    pub fn immersion(&self, jump_threshold: f64) -> Immersion {
         Immersion {
-            in_water: self.touching_water,
-            in_lava: self.in_lava(first_tick),
-            shallow_lava: self.contact.height(false) <= jump_threshold,
+            in_water: self.in_water(),
+            in_lava: self.in_lava(),
+            shallow_lava: self.contact.height(FluidType::is_lava) <= jump_threshold,
         }
     }
 
     pub fn update(&mut self, body: &mut Body, place: &Level, (area, size): (Aabb, Dimensions), first_tick: bool, pushing: Pushing) -> Option<[f64; 3]> {
-        let wading = Wading { cover: self.vehicle_cover, pushing, first_tick, in_water: self.touching_water };
-        let waded = body.wade(place, area, size.eye_height, &wading);
-        self.settle(waded)
-    }
-
-    fn settle(&mut self, waded: Waded) -> Option<[f64; 3]> {
-        self.contact = waded.contact;
-        self.touching_water = waded.in_water;
-        waded.splashed
+        let wading = Wading { cover: self.vehicle_cover, pushing, first_tick };
+        body.wade(place, &mut self.contact, (area, size.eye_height), &wading)
     }
 }
 
 impl Entity {
     pub fn in_water(&self) -> bool {
-        self.wetness.touching_water
+        self.wetness.in_water()
     }
 
     pub fn in_lava(&self) -> bool {
-        self.wetness.in_lava(self.first_tick)
+        self.wetness.in_lava()
     }
 
-    pub fn fluid_height(&self, water: bool) -> f64 {
-        self.wetness.contact.height(water)
+    pub fn fluid_height(&self, tag: FluidTag) -> f64 {
+        self.wetness.contact.height(tag)
     }
 
     pub fn in_any_fluid(&self) -> bool {
-        self.wetness.contact.touches_any()
+        self.wetness.contact.is_in_any()
     }
 
     pub fn eye_in_water(&self) -> bool {
-        self.wetness.contact.eyes_in(true)
+        self.wetness.contact.eyes_in(FluidType::is_water)
     }
 
     pub fn under_water(&self) -> bool {
-        self.wetness.eyes_were_in_water && self.in_water()
+        self.wetness.under_water()
     }
 
     pub fn update_swimming(&mut self, place: &Level) {
         let free = self.data.sprinting() && self.vehicle.is_none();
-        let swimming = if self.data.swimming() {
-            free && self.in_water()
-        } else {
-            free && self.under_water() && place.fluid(self.body.block_position()).kind().is_water()
-        };
+        let swimming = self.wetness.swimming(self.data.swimming(), free, || place.fluid(self.body.block_position()).kind());
         self.data.set_flag(SWIMMING_FLAG, swimming);
-    }
-
-    pub fn start_wading(&mut self) {
-        if !matches!(self.behavior, Behavior::Mob(_)) || super::mob::shulker_box(self).is_some() {
-            return;
-        }
-        let pushing = if self.pushed_by_fluid() { Pushing::Entity } else { Pushing::None };
-        let wading = Wading { cover: self.wetness.vehicle_cover, pushing, first_tick: self.first_tick, in_water: self.wetness.touching_water };
-        self.body.start_wading(wading);
-    }
-
-    pub fn finish_wading(&mut self, place: &Level, effects: &mut Vec<Effect>) {
-        match self.body.finish_wading() {
-            Some(Some(waded)) => {
-                if let Some(delta) = self.wetness.settle(waded) {
-                    self.splash(delta, effects);
-                }
-            }
-            Some(None) => {}
-            None if !self.in_water() => self.update_fluid_interaction(place, effects),
-            None => {}
-        }
     }
 
     pub fn update_fluid_interaction(&mut self, place: &Level, effects: &mut Vec<Effect>) {
@@ -143,12 +124,6 @@ impl Entity {
         match self.behavior {
             Behavior::Arrow(_) => !super::arrow::in_ground(&self.data),
             _ => super::mob::pushed_by_fluid(self),
-        }
-    }
-
-    pub fn damp_lava_fall(&mut self) {
-        if self.in_lava() {
-            self.body.fall_distance *= LAVA_FALL_DAMPING;
         }
     }
 
@@ -189,7 +164,7 @@ impl Entity {
             Behavior::Item(_) => AMBIENT,
             _ => NEUTRAL,
         };
-        let step = Footstep { sound, volume: speed, pitch, position: self.body.position };
+        let step = Footstep { sound: sound.into(), volume: speed, pitch, position: self.body.position };
         effects.push(Effect::Sound(step, source));
     }
 }

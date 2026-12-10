@@ -97,7 +97,7 @@ pub(super) fn named_range<'a>(name: &str) -> DataResult<'a, &'static [i32]> {
         Some(range) => DataResult::Success(range.slots),
         None => {
             let name = name.to_owned();
-            DataResult::error(move || format!("Unknown element name:{name}"))
+            DataResult::error(move || format!("Unknown element name: {name}"))
         }
     }
 }

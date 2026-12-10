@@ -39,15 +39,13 @@ impl Level {
     pub fn fill_template(&mut self, capture: &TemplateCapture) -> Option<(Pos, Pos)> {
         let captured = self.capture_template_blocks(capture.position, capture.size, capture.ignored);
         let templates = self.templates.clone();
-        let mut manager = templates.lock();
-        let template = manager.get_or_create(capture.id);
+        let mut template = StructureTemplate { author: capture.author.to_owned(), ..StructureTemplate::default() };
         let bounds = captured.map(|captured| {
             template.size = capture.size;
             template.palettes = vec![captured.blocks];
-            template.entities.clear();
             (captured.min, captured.max)
         });
-        template.author = capture.author.to_owned();
+        templates.lock().store(capture.id, template);
         bounds
     }
 }

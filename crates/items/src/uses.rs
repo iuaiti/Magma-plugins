@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use crate::components::id_of;
 use crate::stack::ItemStack;
 use crate::value::Value;
@@ -55,7 +56,7 @@ pub enum SoundRef<'a> {
 pub struct Consumable<'a> {
     pub consume_seconds: f32,
     pub animation: u16,
-    pub sound: SoundRef<'a>,
+    pub sound: Option<SoundRef<'a>>,
     pub has_consume_particles: bool,
     pub effects: &'a [Value],
 }
@@ -97,9 +98,9 @@ impl BlocksAttacks<'_> {
         damage_types_contain(self.bypassed_by, damage_type).unwrap_or(false)
     }
 
-    pub fn blocked_damage(&self, damage_type: u32, dealt: f32, angle: f64) -> f32 {
+    pub fn blocked_damage(&self, damage_type: u32, dealt: f32, angle: f64) -> Option<f32> {
         let blocked: f32 = self.reductions.iter().map(|reduction| reduce(reduction, damage_type, dealt, angle)).sum();
-        blocked.clamp(0.0, dealt)
+        (blocked > 0.0).then(|| blocked.min(dealt))
     }
 
     pub fn item_damage(&self, dealt: f32) -> i32 {
@@ -113,7 +114,7 @@ fn reduce(reduction: &Value, damage_type: u32, dealt: f32, angle: f64) -> f32 {
     if angle > f64::from(limit) || damage_types_contain(reduction.field(1), damage_type) == Some(false) {
         return 0.0;
     }
-    (float(reduction.field(2)) + float(reduction.field(3)) * dealt).clamp(0.0, dealt)
+    (float(reduction.field(2)) + float(reduction.field(3)) * dealt).java_clamp(0.0, dealt)
 }
 
 pub fn optional_sound(field: &Value) -> Option<SoundRef<'_>> {
@@ -281,7 +282,7 @@ impl ItemStack {
                 Value::Enum(animation) => *animation,
                 _ => unreachable!("an animation is an enum"),
             },
-            sound: sound_ref(value.field(2)),
+            sound: optional_sound(value.field(2)),
             has_consume_particles: boolean(value.field(3)),
             effects: match value.field(4) {
                 Value::List(effects) => effects,

@@ -1,5 +1,7 @@
 import java.io.BufferedWriter;
 import java.io.IOException;
+import java.util.Locale;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -114,14 +116,34 @@ public class RandomTicks {
         return BuiltInRegistries.BLOCK.getId((Block) method.invoke(null, block.defaultBlockState()));
     }
 
+    static List<Field> growerFields() {
+        List<Field> fields = new ArrayList<>();
+        for (Field candidate : TreeGrower.class.getDeclaredFields()) {
+            if (Modifier.isStatic(candidate.getModifiers()) && candidate.getType() == TreeGrower.class) {
+                fields.add(candidate);
+            }
+        }
+        return fields;
+    }
+
+    static String growerName(Object grower) throws ReflectiveOperationException {
+        for (Field candidate : growerFields()) {
+            if (candidate.get(null) == grower) {
+                return candidate.getName().toLowerCase(Locale.ROOT);
+            }
+        }
+        throw new IllegalStateException(grower + " is not a TreeGrower constant");
+    }
+
     static String growers() throws ReflectiveOperationException {
         StringBuilder growers = new StringBuilder();
-        for (TreeGrower grower : ((Map<String, TreeGrower>) field(null, TreeGrower.class, "GROWERS")).values()) {
+        for (Field growerField : growerFields()) {
+            TreeGrower grower = (TreeGrower) growerField.get(null);
             if (growers.length() > 0) {
                 growers.append(',');
             }
             ResourceKey<?> shortest = (ResourceKey<?>) field(grower, TreeGrower.class, "shortestTreeType");
-            growers.append('[').append(quote((String) field(grower, TreeGrower.class, "name")));
+            growers.append('[').append(quote(growerName(grower)));
             growers.append(',').append(features(grower, "trees"));
             growers.append(',').append(features(grower, "megaTrees"));
             growers.append(',').append(features(grower, "flowerTrees"));
@@ -175,7 +197,7 @@ public class RandomTicks {
             } else if (block instanceof LayeredCauldronBlock) {
                 name = ((Biome.Precipitation) field(block, LayeredCauldronBlock.class, "precipitationType")).getSerializedName();
             } else if (block instanceof SaplingBlock) {
-                name = (String) field(field(block, SaplingBlock.class, "treeGrower"), TreeGrower.class, "name");
+                name = growerName(field(block, SaplingBlock.class, "treeGrower"));
             } else if (block instanceof CoralBlock || block instanceof CoralPlantBlock || block instanceof CoralFanBlock || block instanceof CoralWallFanBlock) {
                 numbers.add(BuiltInRegistries.BLOCK.getId((Block) field(block, block.getClass(), "deadBlock")));
             } else if (block instanceof NyliumBlock) {
@@ -192,9 +214,12 @@ public class RandomTicks {
                 Method length = SpeleothemBlock.class.getDeclaredMethod("getMaxGrowthLength");
                 length.setAccessible(true);
                 numbers.add((Integer) length.invoke(block));
+                Method landing = SpeleothemBlock.class.getDeclaredMethod("getStalactiteLandingSound");
+                landing.setAccessible(true);
+                numbers.add((Integer) landing.invoke(block));
                 name = "speleothem";
             } else if (block instanceof IceBlock) {
-                numbers.add(Block.BLOCK_STATE_REGISTRY.getId(IceBlock.meltsInto()));
+                numbers.add(Block.BLOCK_STATE_REGISTRY.getId(((IceBlock) block).meltsInto()));
             }
             if (id > 0) {
                 blocks.append(',');

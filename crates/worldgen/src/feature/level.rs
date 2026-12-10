@@ -247,6 +247,13 @@ impl ShapeLevel for Region<'_> {
             ReportedException::throw(FEATURE_PLACEMENT, ReportedException::null_invoke(LEVEL_ATTRIBUTES, "level"));
         }
     }
+
+    fn jukebox_playlist_mode(&mut self, position: [i32; 3]) -> bool {
+        let above = Direction::Up.relative(position);
+        let state = self.block(above);
+        let container = self.block_entity(above).is_some_and(|entity| entity.is_container());
+        shape::holds_jukebox_playlist(state, container)
+    }
 }
 
 impl FeatureLevel for Region<'_> {

@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use std::io;
 use std::path::Path;
 
@@ -188,7 +189,7 @@ impl WorldBorder {
     pub fn edges(&self) -> ([f64; 2], [f64; 2]) {
         let half = self.edge_size() / 2.0;
         let limit = f64::from(self.absolute_max_size);
-        let edge = |value: f64| value.clamp(-limit, limit);
+        let edge = |value: f64| value.java_clamp(-limit, limit);
         let (x, z) = (self.center_x, self.center_z);
         ([edge(x - half), edge(x + half)], [edge(z - half), edge(z + half)])
     }

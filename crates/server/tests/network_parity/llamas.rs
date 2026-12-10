@@ -1,6 +1,7 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use super::commands::{step_ticks_in_phase, synced_command};
 use super::farm::{alone, commands, freeze};
 use super::interaction::select;
 use super::mobs::{sneak_on, use_on};
@@ -27,7 +28,7 @@ const SETUP: &[&str] = &[
 ];
 const SYNC_STEP: &str = "tick step 3";
 const FIRST_STEP: &[&str] = &["tick step 20"];
-const SPIT_STEP: &[&str] = &["tick step 12"];
+const SPIT_TICKS: u64 = 12;
 const LATER_STEP: &[&str] = &["tick step 40"];
 const HURTS: &[&str] = &[
     "damage @e[tag=wild,limit=1] 2 minecraft:player_attack by @s",
@@ -124,10 +125,8 @@ fn pasture(party: &mut Party<'_>) {
     commands(party, HURTS, SETTLE);
     commands(party, SLOTS, SETTLE);
     commands(party, RIDES, SETTLE);
-    for summon in spits() {
-        commands(party, &[summon.as_str()], SETTLE);
-    }
-    commands(party, SPIT_STEP, SETTLE);
+    let spat: Vec<u64> = spits().iter().map(|summon| synced_command(party.session(OPERATOR), summon, SETTLE)).collect();
+    step_ticks_in_phase(party.session(OPERATOR), spat[0], SPIT_TICKS);
     for summon in TRADERS {
         commands(party, &[summon, SYNC_STEP], SETTLE);
     }

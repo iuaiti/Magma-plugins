@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use std::collections::{HashSet, VecDeque};
 
 use calcite_data::damage_type_ids::PLAYER_ATTACK;
@@ -176,7 +177,7 @@ impl Game {
         let Some(creaking) = self.entities[level].get(id) else {
             return 0;
         };
-        let scaled = distance(creaking.body.position, bottom_center(pos)).clamp(0.0, PLAYER_DETECTION_RANGE) / PLAYER_DETECTION_RANGE;
+        let scaled = distance(creaking.body.position, bottom_center(pos)).java_clamp(0.0, PLAYER_DETECTION_RANGE) / PLAYER_DETECTION_RANGE;
         MAX_SIGNAL - (scaled * f64::from(MAX_SIGNAL)).floor() as i32
     }
 

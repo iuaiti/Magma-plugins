@@ -1,5 +1,5 @@
 use crate::outbox::Outbox;
-use calcite_data::{Direction, UseItemRule, UseRule, item_interaction};
+use calcite_data::{Direction, ItemUseOnRule, UseItemRule, UseRule, item_interaction};
 use calcite_items::{EquipmentSlot, ItemStack, Patch};
 use calcite_java::double_to_string;
 use calcite_protocol::play::UseItemOnRequest;
@@ -11,7 +11,6 @@ use super::menu::{Drop, Outgoing};
 use crate::game::entities::throw_movement;
 use super::chatting::Followup;
 use super::hanging::EntityPlan;
-use super::interaction::suppress_use_item_on_error;
 use super::leash_bind::LeashBind;
 use super::scores::Scores;
 use super::wear::Wear;
@@ -126,10 +125,10 @@ impl PlayListener {
         nearby: &mut Nearby,
         commands: &Outbox,
         shared: &mut Shared,
-        (scores, followups): (&mut Scores, &mut Vec<Followup>),
+        scores: &mut Scores,
     ) {
         let used = match block_used {
-            Used::Pass => self.use_held_on(request.hit, hand_slot(request.hand), nearby, commands, shared, (scores, followups)),
+            Used::Pass => self.use_held_on(request.hit, hand_slot(request.hand), nearby, commands, shared, scores),
             used => used,
         };
         self.any_block_used(request, stack, used, commands, (shared, scores.board));
@@ -194,7 +193,7 @@ impl PlayListener {
             nearby.leash.tail = Some((request.hand, animation));
             return;
         }
-        let attempt = stack.is_some_and(placement_attempt);
+        let attempt = stack.is_some_and(|stack| placement_attempt(stack) && !self.item_use.is_on_cooldown(stack));
         let direction = hit.direction;
         if direction == Direction::Up && !used.consumes() && pos[1] >= max_y && attempt {
             self.send_build_limit(commands, true, max_y);
@@ -271,7 +270,7 @@ impl PlayListener {
             match block_use {
                 Err(_) => return Used::Fail,
                 Ok(BlockUse::Threw(thrown)) => {
-                    suppress_use_item_on_error(request.hand, request.sequence, &thrown.line());
+                    self.fail_use_item_on(request.hand, request.sequence, &thrown.line());
                     nearby.threw = true;
                     return Used::Fail;
                 }
@@ -324,7 +323,7 @@ impl PlayListener {
                 Ok(_) => {}
             }
         }
-        self.use_held_on(hit, slot, nearby, commands, shared, (scores, followups))
+        self.use_held_on(hit, slot, nearby, commands, shared, scores)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -404,5 +403,5 @@ fn is_sign(state: calcite_data::BlockState) -> bool {
 
 fn placement_attempt(stack: &ItemStack) -> bool {
     let interaction = item_interaction(stack.item);
-    interaction.block >= 0 || interaction.places_fluid
+    interaction.block >= 0 || interaction.places_fluid || matches!(interaction.use_on, ItemUseOnRule::FlintAndSteel | ItemUseOnRule::FireCharge)
 }

@@ -54,7 +54,7 @@ pub fn tick_leash(entity: &mut Entity, leashed: &Leashed, holder: Option<Holder>
     let distance = distance(leashed.me.center(), holder.center());
     let mut momentum = leash.angular_momentum;
     let reach = if distance > leashed.snap {
-        let sound = Footstep { sound: sound_id(BREAK_SOUND), volume: 1.0, pitch: 1.0, position: holder.position };
+        let sound = Footstep { sound: sound_id(BREAK_SOUND).into(), volume: 1.0, pitch: 1.0, position: holder.position };
         effects.push(Effect::Sound(sound, NEUTRAL));
         effects.extend(super::drop_leash(entity, true, true).map(Effect::Unleashed));
         Reach::TooFar

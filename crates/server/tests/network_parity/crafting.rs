@@ -171,7 +171,6 @@ const PLACING: &[Step] = &[
     Command("gamemode survival"),
     Click("take placed result", 0, 0, QuickMove),
     Command("item replace entity @s inventory.5 with oak_log 2"),
-    Place("place a smelting recipe", "minecraft:charcoal", false),
     Place("place a smelting recipe without its input", "minecraft:cooked_beef", false),
     Command("item replace entity @s inventory.6 with oak_planks 16"),
     Place("place a 3x3 recipe", "minecraft:chest", false),
@@ -196,6 +195,7 @@ fn crafting(session: &mut Session) {
         }
     }
     session.step("close with grid", &[calcite_protocol::play::container_close(0)], super::waits::STEP);
+    place(session, "place a smelting recipe, whose crash disconnects", display("minecraft:charcoal"), 0, false);
 }
 
 fn place(session: &mut Session, label: &str, display: i32, container: i32, all: bool) {

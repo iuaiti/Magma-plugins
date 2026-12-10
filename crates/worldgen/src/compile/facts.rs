@@ -3,9 +3,9 @@ use crate::compile::ir::{Facts, Ir, IrId, SplineIr, for_each_coordinate};
 use crate::definition::{Binary, noises, Unary};
 use crate::sampler::round;
 use crate::interval::Interval;
-use crate::mth::{max, min};
+use calcite_math::{java_max, java_min};
 use crate::noise::{BlendedNoise, NormalNoise};
-use crate::sampler::{leaky_relu, squeeze};
+use crate::sampler::{leaky_relu, modify_range, squeeze};
 
 impl Compiler<'_> {
     pub(super) fn intern(&mut self, ir: Ir) -> IrId {
@@ -82,16 +82,19 @@ impl Compiler<'_> {
             Ir::IntervalSelect { functions, .. } => {
                 Interval::encapsulating(functions.iter().map(|function| range(*function)))
             }
-            Ir::BlendDensity(input)
-            | Ir::Interpolated { input, .. }
-            | Ir::Slice { input, .. } => range(*input),
+            Ir::BlendDensity(input) | Ir::DomainWarp { input, .. } | Ir::Slice { input, .. } => range(*input),
+            Ir::Upscale { input, axes: [x, y, z] } => {
+                let range = modify_range(range(*input), *z);
+                let range = modify_range(range, *x);
+                modify_range(range, *y)
+            }
             Ir::FindTopSurface {
                 upper_bound,
                 lower_bound,
                 ..
             } => {
                 let lower = *lower_bound as f32;
-                Interval::of(lower, max(lower, range(*upper_bound).max))
+                Interval::of(lower, java_max(lower, range(*upper_bound).max))
             }
             Ir::OldBlendedNoise(scales) => {
                 let [xz_scale, y_scale, xz_factor, y_factor, smear] = scales.map(f64::from_bits);
@@ -134,7 +137,8 @@ impl Compiler<'_> {
             Ir::Unary(_, input)
             | Ir::Clamp { input, .. }
             | Ir::BlendDensity(input)
-            | Ir::Interpolated { input, .. } => axes(*input),
+            | Ir::Upscale { input, .. } => axes(*input),
+            Ir::DomainWarp { input, offsets } => offsets.iter().fold(axes(*input), |all, offset| all | axes(*offset)),
             Ir::Binary(_, left, right) | Ir::Pow(left, right) | Ir::Round { input: left, multiple: right, .. } => axes(*left) | axes(*right),
             Ir::Lerp(children) => children.iter().fold(0, |all, child| all | axes(*child)),
             Ir::RangeChoice {
@@ -186,20 +190,20 @@ impl Compiler<'_> {
             let first = self.spline_range(&points[0].value);
             let edge1 = extend(input.min, first.min, 0);
             let edge2 = extend(input.min, first.max, 0);
-            low = min(low, min(edge1, edge2));
-            high = max(high, max(edge1, edge2));
+            low = java_min(low, java_min(edge1, edge2));
+            high = java_max(high, java_max(edge1, edge2));
         }
         if input.max > location(last) {
             let end = self.spline_range(&points[last].value);
             let edge1 = extend(input.max, end.min, last);
             let edge2 = extend(input.max, end.max, last);
-            low = min(low, min(edge1, edge2));
-            high = max(high, max(edge1, edge2));
+            low = java_min(low, java_min(edge1, edge2));
+            high = java_max(high, java_max(edge1, edge2));
         }
         let values: Vec<Interval> = points.iter().map(|point| self.spline_range(&point.value)).collect();
         for value in &values {
-            low = min(low, value.min);
-            high = max(high, value.max);
+            low = java_min(low, value.min);
+            high = java_max(high, value.max);
         }
         for index in 0..last {
             let difference = location(index + 1) - location(index);
@@ -208,16 +212,16 @@ impl Compiler<'_> {
             if d1 != 0.0 || d2 != 0.0 {
                 let p1 = d1 * difference;
                 let p2 = d2 * difference;
-                let min_lerp1 = min(first.min, second.min);
-                let max_lerp1 = max(first.max, second.max);
+                let min_lerp1 = java_min(first.min, second.min);
+                let max_lerp1 = java_max(first.max, second.max);
                 let min_a = p1 - second.max + first.min;
                 let max_a = p1 - second.min + first.max;
                 let min_b = -p2 + second.min - first.max;
                 let max_b = -p2 + second.max - first.min;
-                let min_lerp2 = min(min_a, min_b);
-                let max_lerp2 = max(max_a, max_b);
-                low = min(low, min_lerp1 + 0.25 * min_lerp2);
-                high = max(high, max_lerp1 + 0.25 * max_lerp2);
+                let min_lerp2 = java_min(min_a, min_b);
+                let max_lerp2 = java_max(max_a, max_b);
+                low = java_min(low, min_lerp1 + 0.25 * min_lerp2);
+                high = java_max(high, max_lerp1 + 0.25 * max_lerp2);
             }
         }
         Interval::of(low, high)

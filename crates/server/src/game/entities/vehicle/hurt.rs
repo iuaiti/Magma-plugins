@@ -57,10 +57,7 @@ fn destroy_by(entity: &mut Entity, source: &DamageSource, rules: &VehicleHurt, e
         let item = minecart::drop_item(entity);
         destroy(entity, item, rules, effects);
     }
-    if rules.entity_drops
-        && super::cargo(entity).is_some()
-        && let Some(player) = source.direct.as_ref().filter(|direct| direct.player)
-    {
+    if super::cargo(entity).is_some() && let Some(player) = source.direct.as_ref().filter(|direct| direct.player) {
         effects.push(Effect::AngerPiglins(player.uuid));
     }
 }

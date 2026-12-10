@@ -55,8 +55,8 @@ const IMITATIONS: &[(&str, &str)] = &[
     ("minecraft:ender_dragon", "minecraft:entity.parrot.imitate.ender_dragon"),
     ("minecraft:endermite", "minecraft:entity.parrot.imitate.endermite"),
     ("minecraft:evoker", "minecraft:entity.parrot.imitate.evoker"),
+    ("minecraft:frostbite", "minecraft:entity.parrot.imitate.frostbite"),
     ("minecraft:ghast", "minecraft:entity.parrot.imitate.ghast"),
-    ("minecraft:happy_ghast", "minecraft:intentionally_empty"),
     ("minecraft:guardian", "minecraft:entity.parrot.imitate.guardian"),
     ("minecraft:hoglin", "minecraft:entity.parrot.imitate.hoglin"),
     ("minecraft:husk", "minecraft:entity.parrot.imitate.husk"),
@@ -127,7 +127,7 @@ pub fn register_goals(mob: &mut MobState) {
     goals.add_goal(3, Box::new(LandOnOwnersShoulderGoal::default()));
     goals.add_goal(3, Box::new(FollowMobGoal::new(FOLLOW_MOB_SPEED, FOLLOW_MOB_STOP, FOLLOW_MOB_AREA)));
     mob.controls.movement.style = MoveStyle::Flying { max_turn: FLYING_MAX_TURN, hovers_in_place: false };
-    for path_type in [PathType::FireInNeighbor, PathType::Fire, PathType::Cocoa] {
+    for path_type in [PathType::FireInNeighbor, PathType::Fire, PathType::AvoidInAir] {
         mob.navigation.malus.set(path_type, -1.0);
     }
 }
@@ -172,15 +172,12 @@ pub fn imitate_nearby_mobs(able: bool, store: &Entities, area: &Aabb, random: &m
         .search(&area.inflate([IMITATION_RANGE; 3]))
         .into_iter()
         .filter_map(|id| store.get(id))
-        .filter(|entity| super::super::is_mob(entity) && imitation(entity.kind).is_some())
+        .filter(|entity| super::super::is_mob(entity) && !entity.data.boolean(SILENT) && imitation(entity.kind).is_some())
         .collect();
     if mobs.is_empty() {
         return None;
     }
     let mob = mobs[random.next_int_bounded(mobs.len() as i32) as usize];
-    if mob.data.boolean(SILENT) {
-        return None;
-    }
     let sound = imitation(mob.kind)?;
     Some((sound, pitch(random)))
 }

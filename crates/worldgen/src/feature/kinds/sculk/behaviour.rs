@@ -31,7 +31,7 @@ pub(super) fn spread_vein<L: SculkLevel>(
                 return vein_spreader(true).spread_all(level, random, here, position, post) > 0;
             }
             Some(faces) if faces != 0 => {
-                if !state.is_air() && fluid(state).kind != FluidKind::Water {
+                if !state.is_air() && !fluid(state).is_source_of(FluidKind::Water) {
                     return false;
                 }
                 return regrow(level, random, position, state, faces);
@@ -100,7 +100,9 @@ fn sculk_charge<L: SculkLevel>(level: &mut L, random: &mut L::Random, cursor: &C
             let growth = offset(position, 0, 1, 0);
             let state = growth_state(level, growth, random, config);
             level.set_block(random, growth, state, UPDATE_ALL);
-            level.play_sound(position, state.place_sound().event);
+            if let Some(sound) = state.sounds().place_sound {
+                level.play_sound(position, sound);
+            }
         }
         return 0.max(charge - config.growth_spawn_cost);
     }
@@ -127,7 +129,7 @@ fn decay_penalty(position: [i32; 3], origin: [i32; 3], charge: i32, config: &Scu
 
 fn can_place_growth<L: LevelReader>(level: &L, position: [i32; 3]) -> bool {
     let above = level.block(offset(position, 0, 1, 0));
-    if !above.is_air() && !(above.block() == known().water && fluid(above).kind == FluidKind::Water) {
+    if !above.is_air() && !(above.block() == known().water && fluid(above).is_source_of(FluidKind::Water)) {
         return false;
     }
     let mut found = 0;
@@ -172,7 +174,7 @@ fn place_sculk<L: SculkLevel>(level: &mut L, random: &mut L::Random, position: [
         let sculk = known().sculk.default_state();
         level.set_block(random, support_position, sculk, UPDATE_ALL);
         level.push_entities_up(support_state, sculk, support_position);
-        level.play_sound(support_position, known().spread_sound);
+        level.play_sound(support_position, known().spread_sound.into());
         vein_spreader(false).spread_all(level, random, sculk, support_position, config.world_generation.then_some(PosKind::Fixed));
         let skip = support.opposite();
         for direction in Direction::ALL {

@@ -6,10 +6,8 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-getrandom.workspace = true
 calcite-protocol.workspace = true
 calcite-data.workspace = true
-rsa.workspace = true
 
 [lints]
 workspace = true

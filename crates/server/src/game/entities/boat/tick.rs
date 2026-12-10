@@ -77,10 +77,9 @@ pub fn tick(entity: &mut Entity, around: &Around, effects: &mut Vec<Effect>) {
         let physique = super::physique(entity);
         let delta = entity.body.delta;
         entity.body.move_by(&Place { world, level, size }, &physique, delta);
-        state_mut(entity).expect("only boats float").last_yd = entity.body.boat_checked_delta_y;
     }
     entity.apply_block_effects(world, level, old_position, effects);
-    entity.apply_block_effects(world, level, old_position, effects);
+    entity.apply_block_effects_without_fall(world, level, old_position, effects);
     tick_bubble_column(entity, effects);
     paddle(entity, world, level, effects);
 }
@@ -205,7 +204,7 @@ fn paddle(entity: &mut Entity, world: &World, level: usize, effects: &mut Vec<Ef
             let (dx, dz) = if side == 1 { (-view_z, view_x) } else { (view_z, -view_x) };
             let pitch = 0.8 + 0.4 * entity.random.next_float();
             let [x, y, z] = entity.body.position;
-            effects.push(Effect::Sound(Footstep { sound: sound_id(sound), volume: 1.0, pitch, position: [x + dx, y, z + dz] }, NEUTRAL));
+            effects.push(Effect::Sound(Footstep { sound: sound_id(sound).into(), volume: 1.0, pitch, position: [x + dx, y, z + dz] }, NEUTRAL));
         }
         state_mut(entity).expect("only boats paddle").paddle_positions[side] = position + PADDLE_SPEED;
     }

@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 
 use calcite_ai::{
     BlockRemoverView, BreakDoorGoal, Combatant, HurtByTargetGoal, LookAtPlayerGoal, MeleeAttackGoal, MoveThroughVillageGoal, NearestAttackableTargetGoal, Prey, SpearUseGoal,
-    RandomLookAroundGoal, RandomStrollGoal, RemoveBlockGoal, ResetUniversalAngerTargetGoal,
+    RandomLookAroundGoal, RandomStrollGoal, RangedZombieRangedAttackGoal, RemoveBlockGoal, ResetUniversalAngerTargetGoal,
 };
 use calcite_pathfinding::PathType;
 use calcite_data::game_rule_ids::MOB_GRIEFING;
@@ -15,6 +15,7 @@ use calcite_random::RandomSource;
 use super::{MobKind, MobState};
 use super::view::MobCtx;
 use super::voice::sound_id;
+use crate::game::entities::data::SILENT;
 use crate::game::entities::tick::Effect;
 use crate::game::play::body::Footstep;
 use crate::world::blocks::named;
@@ -53,6 +54,8 @@ const SPEAR_RANGE: f32 = 2.0;
 const HOSTILE: i32 = super::monster::HOSTILE;
 const PIGLIN_LAVA_MALUS: f32 = 8.0;
 const PIGLIN_PLAYER_INTERVAL: i32 = 10;
+const FROSTBITE_THROW_RADIUS: f32 = 16.0;
+const FROSTBITE_MELEE_INTERVAL: i32 = 30;
 
 pub(super) fn baby_on_land(target: &Combatant) -> bool {
     target.baby && !target.in_water
@@ -66,6 +69,7 @@ pub fn register_zombie_goals(mob: &mut MobState) {
     match &mob.kind {
         MobKind::Zombie(zombie) if zombie.drowned() => super::drowned::add_behaviour_goals(mob),
         MobKind::Zombie(zombie) if zombie.piglin.is_some() => add_piglin_behaviour_goals(mob),
+        MobKind::Zombie(zombie) if zombie.frostbite() => add_frostbite_behaviour_goals(mob),
         _ => add_behaviour_goals(mob),
     }
 }
@@ -76,6 +80,21 @@ fn add_behaviour_goals(mob: &mut MobState) {
     goals.add_goal(3, Box::new(MeleeAttackGoal::zombie(ATTACK_SPEED, false)));
     goals.add_goal(6, Box::new(MoveThroughVillageGoal::new(VILLAGE_SPEED, true, VILLAGE_POI_DISTANCE)));
     goals.add_goal(7, Box::new(RandomStrollGoal::water_avoiding(STROLL_SPEED)));
+    let targets = &mut mob.selectors.targets;
+    targets.add_goal(1, Box::new(HurtByTargetGoal::alerting_others(NOT_ALERTED)));
+    targets.add_goal(2, Box::new(NearestAttackableTargetGoal::new(Prey::Players, true)));
+    targets.add_goal(3, Box::new(NearestAttackableTargetGoal::new(Prey::Kinds(VILLAGERS), false)));
+    targets.add_goal(3, Box::new(NearestAttackableTargetGoal::new(Prey::Kinds(IRON_GOLEMS), true)));
+    targets.add_goal(5, Box::new(NearestAttackableTargetGoal::with(Prey::Kinds(TURTLES), TURTLE_INTERVAL, true, Some(baby_on_land))));
+}
+
+fn add_frostbite_behaviour_goals(mob: &mut MobState) {
+    mob.navigation.malus.set(PathType::PowderSnow, 0.0);
+    mob.navigation.malus.set(PathType::OnTopOfPowderSnow, 0.0);
+    let goals = &mut mob.selectors.goals;
+    goals.add_goal(1, Box::new(RangedZombieRangedAttackGoal::new(ATTACK_SPEED, FROSTBITE_THROW_RADIUS)));
+    goals.add_goal(2, Box::new(MeleeAttackGoal::ranged_zombie(ATTACK_SPEED, false, FROSTBITE_MELEE_INTERVAL)));
+    goals.add_goal(3, Box::new(RandomStrollGoal::new(STROLL_SPEED)));
     let targets = &mut mob.selectors.targets;
     targets.add_goal(1, Box::new(HurtByTargetGoal::alerting_others(NOT_ALERTED)));
     targets.add_goal(2, Box::new(NearestAttackableTargetGoal::new(Prey::Players, true)));
@@ -179,13 +198,16 @@ impl BlockRemoverView for MobCtx<'_> {
     }
 
     fn progress_sound(&mut self, [x, y, z]: [i32; 3]) {
+        if self.data.boolean(SILENT) {
+            return;
+        }
         let pitch = DESTROY_EGG_PITCH + self.random.next_float() * DESTROY_EGG_SPREAD;
         let position = [f64::from(x) + 0.5, f64::from(y) + 0.5, f64::from(z) + 0.5];
-        let sound = Footstep { sound: sound_id(DESTROY_EGG_SOUND), volume: DESTROY_EGG_VOLUME, pitch, position };
+        let sound = Footstep { sound: sound_id(DESTROY_EGG_SOUND).into(), volume: DESTROY_EGG_VOLUME, pitch, position };
         self.effects.push(Effect::Sound(sound, HOSTILE));
     }
 
     fn remove_block(&mut self, block: [i32; 3], poofs: Vec<[f64; 3]>) {
-        self.strike(Effect::RemoveBlock(block, poofs));
+        self.strike(Effect::RemoveBlock(block, poofs, self.data.boolean(SILENT)));
     }
 }

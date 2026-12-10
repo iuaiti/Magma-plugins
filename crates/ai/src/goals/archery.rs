@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_random::RandomSource;
 
 use crate::goals::ranged::RangedAttackMob;
@@ -35,7 +36,7 @@ pub fn power_for_time(ticks: i32) -> f32 {
 }
 
 fn mob_rotlerp(from: f32, to: f32, max: f32) -> f32 {
-    from + wrap_degrees(to - from).clamp(-max, max)
+    from + wrap_degrees(to - from).java_clamp(-max, max)
 }
 
 pub fn look_at_rotation(from: [f64; 3], eye_y: f64, target: &Glimpse, [y_rot, x_rot]: [f32; 2], max: f32) -> [f32; 2] {

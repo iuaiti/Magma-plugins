@@ -32,11 +32,6 @@ impl StructureStart {
         StructureStart { structure, chunk, references, pieces, bb }
     }
 
-    pub fn invalid(structure: usize, chunk: [i32; 2]) -> StructureStart {
-        let bb = BoundingBox::at([chunk[0] << 4, 0, chunk[1] << 4]);
-        StructureStart { structure, chunk, references: 0, pieces: Vec::new(), bb }
-    }
-
     pub fn is_valid(&self) -> bool {
         !self.pieces.is_empty()
     }

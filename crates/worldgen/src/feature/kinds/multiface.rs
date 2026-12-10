@@ -111,7 +111,7 @@ impl Spreader {
         }
         let state = if old.block() == self.block {
             old
-        } else if fluid(old).kind == FluidKind::Water {
+        } else if fluid(old).is_source_of(FluidKind::Water) {
             with_flag(self.block.default_state(), "waterlogged", true)
         } else {
             self.block.default_state()
@@ -135,7 +135,7 @@ impl Spreader {
             return false;
         }
         let existing_fluid = fluid(existing);
-        if !existing_fluid.is_empty() && existing_fluid.kind != FluidKind::Water || tag("minecraft:fire").contains(existing.block()) {
+        if !existing_fluid.is_empty() && !existing_fluid.is_source_of(FluidKind::Water) || tag("minecraft:fire").contains(existing.block()) {
             return false;
         }
         can_be_replaced(existing) || default(existing)

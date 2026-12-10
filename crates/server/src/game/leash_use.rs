@@ -5,11 +5,11 @@ use calcite_items::ItemStack;
 use super::Game;
 use super::entities::leash::{self, alive, can_be_leashed, within_snap};
 use super::entities::mob::{self, Held, Swing, held_is};
-use super::entities::{ENTITY_DIE, Effect, Heard, game_event, knot_pos, knot_position, knot_size, knot_untied};
+use super::entities::{ENTITY_DIE, Effect, Heard, killed_event, knot_pos, knot_position, knot_size, knot_untied};
 use super::play::DamageSource;
 use super::play::LeashBind;
 use crate::messages::ConnectionId;
-use crate::world::game_events::Context;
+use crate::world::game_events::{Context, Source};
 use super::play::body::Footstep;
 use super::sounds::{NEUTRAL, PLAYERS, sound_id};
 
@@ -132,7 +132,7 @@ impl Game {
                 self.leash_event(level, SHEAR_EVENT, at, shearer);
             }
             let position = block.map(|axis| f64::from(axis) + 0.5);
-            self.play_footstep(level, &Footstep { sound: sound_id(SNIP_SOUND), volume: 1.0, pitch: 1.0, position }, source, None);
+            self.play_footstep(level, &Footstep { sound: sound_id(SNIP_SOUND).into(), volume: 1.0, pitch: 1.0, position }, source, None);
         }
         dropped
     }
@@ -151,7 +151,7 @@ impl Game {
             self.drop_leash(level, id, true, true);
         }
         self.shared.world.levels[level].game_event(GameEvent::named(SHEAR_EVENT), position, Context::of(Some(source), None));
-        let sound = Footstep { sound: sound_id(BREAK_SOUND), volume: 1.0, pitch: 1.0, position };
+        let sound = Footstep { sound: sound_id(BREAK_SOUND).into(), volume: 1.0, pitch: 1.0, position };
         self.play_heard(level, holder, &Heard { sound, source: NEUTRAL, entity: true, except: None });
     }
 
@@ -184,7 +184,8 @@ impl Game {
             return false;
         }
         let untied = knot_untied(entity);
-        let died = Effect::OwnerGameEvent(GameEvent::named(ENTITY_DIE), entity.body.position, Some(attacker));
+        let killed = Source { last_damager: Some(attacker), ..super::entities::vibration_source(entity) };
+        let died = Effect::GameEvent(GameEvent::named(ENTITY_DIE), entity.body.position, Context::of(Some(killed), None));
         let position = entity.body.position;
         self.apply_entity_effects(level, knot, position, vec![died]);
         self.discard_entity(level, knot);
@@ -203,10 +204,7 @@ impl Game {
             return Some(true);
         }
         let untied = knot_untied(entity);
-        let died = match source.causing.as_ref() {
-            Some(culprit) => Effect::OwnerGameEvent(GameEvent::named(ENTITY_DIE), entity.body.position, Some(culprit.uuid)),
-            None => game_event(entity, ENTITY_DIE),
-        };
+        let died = killed_event(entity, source);
         let position = entity.body.position;
         self.apply_entity_effects(level, knot, position, vec![died]);
         self.discard_entity(level, knot);
@@ -302,7 +300,7 @@ impl Game {
             return;
         }
         let source = mob::state(entity).map_or(NEUTRAL, |mob| mob.sound_source());
-        let step = Footstep { sound: sound_id(name), volume: 1.0, pitch: 1.0, position: entity.body.position };
+        let step = Footstep { sound: sound_id(name).into(), volume: 1.0, pitch: 1.0, position: entity.body.position };
         let position = step.position;
         self.apply_entity_effects(level, id, position, vec![Effect::Sound(step, source)]);
     }

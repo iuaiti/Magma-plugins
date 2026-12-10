@@ -2,8 +2,8 @@ use calcite_protocol::play;
 use calcite_random::RandomSource;
 
 use super::super::ageable::in_item_tag;
-use super::super::interact::{Held, Interacted, Interactor, Swing, animal_interact};
-use super::super::living::health;
+use super::super::interact::{Held, Interacted, Interactor, Swing, animal_interact, dye_use};
+use super::super::living::can_heal_naturally;
 use super::super::{MobKind, mob_mut, state};
 use super::care::{dye_of, feed, owned_by};
 use super::pet::{self, set_owner};
@@ -36,7 +36,7 @@ fn eating_sound(entity: &Entity) -> Option<Effect> {
     }
     let baby = state(entity).is_some_and(|mob| mob.baby());
     let sound = cat::eat_sound(&entity.data, baby)?;
-    Some(Effect::Sound(Footstep { sound, volume: EAT_VOLUME, pitch: EAT_PITCH, position: entity.body.position }, NEUTRAL))
+    Some(Effect::Sound(Footstep { sound: sound.into(), volume: EAT_VOLUME, pitch: EAT_PITCH, position: entity.body.position }, NEUTRAL))
 }
 
 fn with_eating_sound(entity: &Entity, mut interacted: Interacted) -> Interacted {
@@ -70,11 +70,12 @@ fn owner_interact(entity: &mut Entity, player: &Interactor) -> Interacted {
     let held = player.held;
     if !held.is_empty() && in_item_tag(held.item, COLLAR_DYES) {
         if let Some(color) = dye_of(held).filter(|&color| color != cat::collar_color(&entity.data)) {
+            let sound = dye_use(entity, None);
             cat::set_collar_color(&mut entity.data, color);
             require_persistence(entity);
-            return success(Held::Consumed, Vec::new());
+            return success(Held::Consumed, vec![sound]);
         }
-    } else if !held.is_empty() && cat::is_food(held.item) && health(&entity.data) < state(entity).map_or(0.0, |mob| mob.living.max_health()) {
+    } else if !held.is_empty() && cat::is_food(held.item) && state(entity).is_some_and(|mob| can_heal_naturally(&entity.data, &mob.living)) {
         feed(entity, held, HEALING_FACTOR, DEFAULT_HEAL);
         return success(Held::Used, eating_sound(entity).into_iter().collect());
     }

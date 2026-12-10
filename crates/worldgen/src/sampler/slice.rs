@@ -15,14 +15,9 @@ impl Program {
         };
         let mut values = ctx.take(sliced.len());
         self.sample_volume(ctx, input, &mut values, &sliced);
-        let mut index = 0;
-        for z in 0..volume.size_z {
-            for _ in 0..volume.size_x {
-                for y in 0..volume.size_y {
-                    out[index] = values[sliced.index(0, y, z)];
-                    index += 1;
-                }
-            }
+        let plane = sliced.len();
+        for start in (0..out.len()).step_by(plane) {
+            out[start..start + plane].copy_from_slice(&values[..plane]);
         }
         ctx.give(values);
     }
@@ -57,13 +52,11 @@ impl Program {
         };
         let mut values = ctx.take(sliced.len());
         self.sample_volume(ctx, input, &mut values, &sliced);
-        let mut index = 0;
-        for _ in 0..volume.size_z {
-            for x in 0..volume.size_x {
-                for y in 0..volume.size_y {
-                    out[index] = values[sliced.index(x, y, 0)];
-                    index += 1;
-                }
+        let column = volume.size_y as usize;
+        for (x, values) in values.chunks_exact(column).enumerate() {
+            for z in 0..volume.size_z {
+                let start = volume.index(x as i32, 0, z);
+                out[start..start + column].copy_from_slice(values);
             }
         }
         ctx.give(values);

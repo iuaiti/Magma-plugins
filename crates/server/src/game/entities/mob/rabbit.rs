@@ -293,5 +293,5 @@ pub fn attack_sound(entity: &mut Entity) -> Option<(Footstep, i32)> {
         return None;
     }
     let position = entity.body.position;
-    Some((Footstep { sound: sound_id(ATTACK_SOUND), volume: 1.0, pitch, position }, super::monster::HOSTILE))
+    Some((Footstep { sound: sound_id(ATTACK_SOUND).into(), volume: 1.0, pitch, position }, super::monster::HOSTILE))
 }

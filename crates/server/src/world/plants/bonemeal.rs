@@ -99,7 +99,8 @@ impl Level {
             BonemealRule::MangroveLeaves => self.block([x, y - 1, z]).is_air(),
             BonemealRule::PitcherCrop => self.pitcher_can_grow(state, pos),
             BonemealRule::ShelfMushroom => number(state, AGE) < SHELF_MUSHROOM_MAX_AGE,
-            BonemealRule::SmallDripleaf | BonemealRule::FlowerBed | BonemealRule::ShortDryGrass => true,
+            BonemealRule::SmallDripleaf => self.small_dripleaf_has_other_half(state, pos),
+            BonemealRule::FlowerBed | BonemealRule::ShortDryGrass => true,
             BonemealRule::None => false,
         })
     }

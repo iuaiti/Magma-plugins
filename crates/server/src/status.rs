@@ -77,6 +77,10 @@ fn status_reply(properties: &ServerProperties, snapshot: &StatusSnapshot) -> Opt
     if snapshot.enforces_secure_chat {
         json.push_str(",\"enforcesSecureChat\":true");
     }
+    if !properties.status_contact_details.is_empty() {
+        json.push_str(",\"contact\":");
+        push_string(&mut json, &properties.status_contact_details, false);
+    }
     json.push('}');
     status::status_response(&json).and_then(|body| frame(&body)).ok()
 }

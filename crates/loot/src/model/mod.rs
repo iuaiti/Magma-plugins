@@ -4,6 +4,7 @@ mod players;
 mod predicates;
 mod slots;
 mod tables;
+pub(crate) use tables::current;
 mod texts;
 
 pub use items::{AttributeEdit, BookCover, ContainerKind, ContextSource, CopyOperation, CustomModelEdit, ExplosionEdit, ItemEdit, ListEdit, ListOperation, MergeStrategy, NbtSource};

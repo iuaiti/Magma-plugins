@@ -59,7 +59,7 @@ fn provider_of(data: &'static TransformData) -> Option<&'static ProviderDef> {
     *known.entry(std::ptr::from_ref(data) as usize).or_insert_with(|| decoded(data.block_state_provider).map(|decoded| &*Box::leak(Box::new(decoded))))
 }
 
-fn optional_state(data: &'static TransformData, level: &mut Level, pos: Pos, obstacles: &[Aabb]) -> Option<BlockState> {
+pub fn optional_state(data: &'static TransformData, level: &mut Level, pos: Pos, obstacles: &[Aabb]) -> Option<BlockState> {
     let provider = provider_of(data)?;
     let mut random = level.random.clone();
     let state = provider.optional_state(&Obstructed { level, obstacles }, &mut random, pos);
@@ -67,7 +67,7 @@ fn optional_state(data: &'static TransformData, level: &mut Level, pos: Pos, obs
     state
 }
 
-fn particle_event(particle: TransformParticle) -> Option<i32> {
+pub fn particle_event(particle: TransformParticle) -> Option<i32> {
     match particle {
         TransformParticle::None => None,
         TransformParticle::Scrape => Some(SCRAPE_EVENT),
@@ -148,7 +148,7 @@ impl PlayListener {
             let level = &mut shared.world.levels[self.level];
             level.set_block(pos, updated, UPDATE_ALL_IMMEDIATE);
             level.drain_events(&mut effects);
-            effects.push(level.sound_effect(data.sound, pos, 1.0, 1.0));
+            effects.extend(data.sound.map(|sound| level.sound_effect(sound, pos, 1.0, 1.0)));
             let particle = particle_event(data.particle);
             effects.extend(particle.map(|kind| wax_event(kind, pos)));
             let source = Some(self.vibration_source());

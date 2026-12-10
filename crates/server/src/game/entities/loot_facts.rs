@@ -16,7 +16,7 @@ pub fn entity_state(entity: &Entity, living: bool) -> EntityState {
         swimming: entity.data.swimming(),
         flying: fall_flying,
         fall_flying,
-        in_water: entity.wetness.touching_water,
+        in_water: entity.wetness.in_water(),
         motion: super::minecart::known_movement(entity),
         fall_distance: entity.body.fall_distance,
         tick_count: entity.tick_count,

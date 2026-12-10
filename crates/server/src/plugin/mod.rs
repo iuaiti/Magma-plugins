@@ -1,6 +1,7 @@
 mod bindings;
 pub mod host_command;
 mod host_context;
+mod host_ipc;
 mod host_logging;
 mod host_scheduler;
 pub mod host_server;
@@ -12,6 +13,7 @@ mod tests;
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use calcite_nbt::Tag;
 use wasmtime::component::{Component, Func, HasSelf, Instance, Linker, Resource, TypedFunc, Val};
@@ -34,9 +36,12 @@ pub use host_command::{
     encode_command_tree_with_plugins, extract_consumed_args, register_spec_in_commands,
 };
 
-type LifecycleFunc = TypedFunc<(Resource<Context>,), (Result<(), String>,)>;
-type HandleEventTypedFunc = TypedFunc<(u32, Resource<Server>, Event), (Event,)>;
-type HandleCommandFunc = TypedFunc<
+pub(crate) type SharedPlugin = Arc<Mutex<LoadedPlugin>>;
+pub(crate) type IpcRouter = Arc<Mutex<HashMap<String, SharedPlugin>>>;
+
+pub(crate) type LifecycleFunc = TypedFunc<(Resource<Context>,), (Result<(), String>,)>;
+pub(crate) type HandleEventTypedFunc = TypedFunc<(u32, Resource<Server>, Event), (Event,)>;
+pub(crate) type HandleCommandFunc = TypedFunc<
     (
         u32,
         Resource<CommandSender>,
@@ -45,7 +50,7 @@ type HandleCommandFunc = TypedFunc<
     ),
     (Result<i32, WitCommandError>,),
 >;
-type HandleSuggestionFunc = TypedFunc<
+pub(crate) type HandleSuggestionFunc = TypedFunc<
     (
         u32,
         Resource<CommandSender>,
@@ -54,9 +59,10 @@ type HandleSuggestionFunc = TypedFunc<
     ),
     (CommandSuggestions,),
 >;
-type HandleTaskFunc = TypedFunc<(u32, Resource<Server>), ()>;
+pub(crate) type HandleTaskFunc = TypedFunc<(u32, Resource<Server>), ()>;
+pub(crate) type HandleIpcFunc = TypedFunc<(String, Vec<u8>), (Result<Vec<u8>, String>,)>;
 
-enum HandleEventExport {
+pub(crate) enum HandleEventExport {
     Typed(HandleEventTypedFunc),
     Dynamic(Func),
 }
@@ -174,7 +180,7 @@ fn drop_val_resources(val: Val, store: &mut Store<PluginState>) {
     }
 }
 
-struct PluginExports {
+pub(crate) struct PluginExports {
     init_plugin: TypedFunc<(), ()>,
     get_metadata: TypedFunc<(), (PluginMetadata,)>,
     on_load: LifecycleFunc,
@@ -183,6 +189,7 @@ struct PluginExports {
     handle_command: HandleCommandFunc,
     handle_command_suggestion: HandleSuggestionFunc,
     handle_task: HandleTaskFunc,
+    pub(crate) handle_ipc_message: Option<HandleIpcFunc>,
 }
 
 impl PluginExports {
@@ -235,6 +242,9 @@ impl PluginExports {
         let handle_command_suggestion: HandleSuggestionFunc =
             instance.get_typed_func(&mut *store, "handle-command-suggestion")?;
         let handle_task: HandleTaskFunc = instance.get_typed_func(&mut *store, "handle-task")?;
+        let handle_ipc_message: Option<HandleIpcFunc> = instance
+            .get_typed_func(&mut *store, "handle-ipc-message")
+            .ok();
 
         Ok(Self {
             init_plugin,
@@ -245,19 +255,20 @@ impl PluginExports {
             handle_command,
             handle_command_suggestion,
             handle_task,
+            handle_ipc_message,
         })
     }
 }
 
-pub struct LoadedPlugin {
+pub(crate) struct LoadedPlugin {
     pub name: String,
     pub version: String,
     pub metadata: PluginMetadata,
-    store: Store<PluginState>,
-    exports: PluginExports,
+    pub(crate) store: Store<PluginState>,
+    pub(crate) exports: PluginExports,
     tick_start_handlers: Vec<u32>,
     tick_end_handlers: Vec<u32>,
-    unloaded: bool,
+    pub(crate) unloaded: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -284,18 +295,29 @@ pub struct PluginSuggestionResult {
 
 pub struct PluginHost {
     engine: Engine,
-    plugins: Vec<LoadedPlugin>,
+    plugins: Vec<SharedPlugin>,
+    ipc_router: IpcRouter,
     scheduler: SchedulerTable,
+}
+
+impl Drop for PluginHost {
+    fn drop(&mut self) {
+        if let Ok(mut router) = self.ipc_router.lock() {
+            router.clear();
+        }
+    }
 }
 
 impl PluginHost {
     pub fn new() -> wasmtime::Result<Self> {
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let mut config = Config::new();
         config.wasm_component_model(true);
         let engine = Engine::new(&config)?;
         Ok(Self {
             engine,
             plugins: Vec::new(),
+            ipc_router: IpcRouter::default(),
             scheduler: SchedulerTable::default(),
         })
     }
@@ -307,12 +329,17 @@ impl PluginHost {
     pub fn active_plugins(&self) -> Vec<PluginInfo> {
         self.plugins
             .iter()
-            .filter(|plugin| !plugin.unloaded)
-            .map(|plugin| PluginInfo {
-                name: plugin.name.clone(),
-                version: plugin.version.clone(),
-                authors: plugin.metadata.authors.clone(),
-                description: plugin.metadata.description.clone(),
+            .filter_map(|entry| {
+                let guard = entry.lock().ok()?;
+                if guard.unloaded {
+                    return None;
+                }
+                Some(PluginInfo {
+                    name: guard.name.clone(),
+                    version: guard.version.clone(),
+                    authors: guard.metadata.authors.clone(),
+                    description: guard.metadata.description.clone(),
+                })
             })
             .collect()
     }
@@ -323,10 +350,13 @@ impl PluginHost {
         if node.is_empty() {
             return true;
         }
-        let Some(plugin) = self.plugins.get(plugin_id) else {
+        let Some(entry) = self.plugins.get(plugin_id) else {
             return op_level > 0;
         };
-        match plugin.store.data().permissions.get(node) {
+        let Ok(guard) = entry.lock() else {
+            return op_level > 0;
+        };
+        match guard.store.data().permissions.get(node) {
             Some(perm) => match perm.default {
                 PermissionDefault::Allow => true,
                 PermissionDefault::Deny => op_level > 0,
@@ -421,6 +451,49 @@ impl PluginHost {
         current_tick: u64,
         capture_logs: bool,
     ) -> wasmtime::Result<(usize, Vec<HostAction>)> {
+        self.load_bytes_with_options(
+            label,
+            host_data_dir,
+            bytes,
+            snapshot,
+            current_tick,
+            capture_logs,
+            true,
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn load_bytes_without_ipc(
+        &mut self,
+        label: &str,
+        host_data_dir: Option<&Path>,
+        bytes: &[u8],
+        snapshot: ServerSnapshot,
+        current_tick: u64,
+        capture_logs: bool,
+    ) -> wasmtime::Result<(usize, Vec<HostAction>)> {
+        self.load_bytes_with_options(
+            label,
+            host_data_dir,
+            bytes,
+            snapshot,
+            current_tick,
+            capture_logs,
+            false,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn load_bytes_with_options(
+        &mut self,
+        label: &str,
+        host_data_dir: Option<&Path>,
+        bytes: &[u8],
+        snapshot: ServerSnapshot,
+        current_tick: u64,
+        capture_logs: bool,
+        register_ipc: bool,
+    ) -> wasmtime::Result<(usize, Vec<HostAction>)> {
         let component = Component::new(&self.engine, bytes)?;
         let mut linker: Linker<PluginState> = Linker::new(&self.engine);
 
@@ -448,15 +521,33 @@ impl PluginHost {
             &mut linker,
             |state| state,
         )?;
+        if register_ipc {
+            bindings::generated::pumpkin::plugin::ipc::add_to_linker::<_, HasSelf<_>>(
+                &mut linker,
+                |state| state,
+            )?;
+        }
 
         host_server::register_readonly_player(&mut linker)?;
         bindings::register_trapped_resource_types(&mut linker)?;
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
-        linker.define_unknown_imports_as_traps(&component)?;
+        wasmtime_wasi_http::p2::add_only_http_to_linker_sync(&mut linker)?;
+        bindings::define_unknown_imports_as_traps_preserving_wasi(
+            &mut linker,
+            &self.engine,
+            &component,
+            !register_ipc,
+        )?;
 
         let mut store = Store::new(
             &self.engine,
-            PluginState::new(label.to_owned(), host_data_dir, snapshot, capture_logs)?,
+            PluginState::new(
+                label.to_owned(),
+                host_data_dir,
+                snapshot,
+                capture_logs,
+                Arc::clone(&self.ipc_router),
+            )?,
         );
         let instance_pre = linker.instantiate_pre(&component)?;
         let raw_instance = instance_pre.instantiate(&mut store)?;
@@ -473,6 +564,9 @@ impl PluginHost {
         let plugin_name = metadata.name.clone();
         let plugin_version = metadata.version.clone();
         store.data_mut().plugin_name.clone_from(&plugin_name);
+        store
+            .data_mut()
+            .apply_wasi_permissions(host_data_dir, &metadata.permissions)?;
 
         let ctx = store.data_mut().push_context();
         let (load_result,) = exports.on_load.call(&mut store, (ctx,))?;
@@ -487,8 +581,8 @@ impl PluginHost {
 
         crate::log::info(&format!("Loaded plugin {plugin_name} v{plugin_version}"));
         let raw_actions = std::mem::take(&mut store.data_mut().actions);
-        let plugin_id = self.plugins.len();
-        self.plugins.push(LoadedPlugin {
+        let router_key = plugin_name.clone();
+        let shared = Arc::new(Mutex::new(LoadedPlugin {
             name: plugin_name,
             version: plugin_version,
             metadata,
@@ -497,7 +591,12 @@ impl PluginHost {
             tick_start_handlers: Vec::new(),
             tick_end_handlers: Vec::new(),
             unloaded: false,
-        });
+        }));
+        let plugin_id = self.plugins.len();
+        self.plugins.push(Arc::clone(&shared));
+        if let Ok(mut router) = self.ipc_router.lock() {
+            router.insert(router_key, shared);
+        }
         let remaining = self.consume_host_actions(plugin_id, raw_actions, current_tick);
         Ok((plugin_id, remaining))
     }
@@ -509,19 +608,20 @@ impl PluginHost {
     ) -> Vec<(usize, Vec<HostAction>)> {
         let mut all_actions = Vec::new();
         for plugin_id in 0..self.plugins.len() {
-            if self.plugins[plugin_id].unloaded {
-                continue;
-            }
-            self.plugins[plugin_id].unloaded = true;
-            self.scheduler.remove_plugin(plugin_id);
-            let name = self.plugins[plugin_id].name.clone();
-            let version = self.plugins[plugin_id].version.clone();
-            let raw_actions = {
-                let plugin = &mut self.plugins[plugin_id];
-                plugin.store.data_mut().snapshot = snapshot.clone();
-                plugin.store.data_mut().actions.clear();
-                let ctx = plugin.store.data_mut().push_context();
-                match plugin.exports.on_unload.call(&mut plugin.store, (ctx,)) {
+            let entry = Arc::clone(&self.plugins[plugin_id]);
+            let Some((name, raw_actions)) = (|| {
+                let mut guard = entry.lock().ok()?;
+                if guard.unloaded {
+                    return None;
+                }
+                guard.unloaded = true;
+                let name = guard.name.clone();
+                let version = guard.version.clone();
+                let loaded = &mut *guard;
+                loaded.store.data_mut().snapshot = snapshot.clone();
+                loaded.store.data_mut().actions.clear();
+                let ctx = loaded.store.data_mut().push_context();
+                match loaded.exports.on_unload.call(&mut loaded.store, (ctx,)) {
                     Ok((Ok(()),)) => {
                         crate::log::info(&format!("Unloaded plugin {name} v{version}"));
                     }
@@ -532,8 +632,14 @@ impl PluginHost {
                         crate::log::error(&format!("[plugin:{name}] on-unload trapped: {trap:#}"));
                     }
                 }
-                std::mem::take(&mut plugin.store.data_mut().actions)
+                Some((name, std::mem::take(&mut loaded.store.data_mut().actions)))
+            })() else {
+                continue;
             };
+            self.scheduler.remove_plugin(plugin_id);
+            if let Ok(mut router) = self.ipc_router.lock() {
+                router.remove(&name);
+            }
             let remaining = self.consume_host_actions(plugin_id, raw_actions, current_tick);
             if !remaining.is_empty() {
                 all_actions.push((plugin_id, remaining));
@@ -550,21 +656,21 @@ impl PluginHost {
     ) -> Vec<(usize, Vec<HostAction>)> {
         let mut all_actions = Vec::new();
         for plugin_id in 0..self.plugins.len() {
-            if self.plugins[plugin_id].unloaded
-                || self.plugins[plugin_id].tick_start_handlers.is_empty()
-            {
-                continue;
-            }
-            let handlers = self.plugins[plugin_id].tick_start_handlers.clone();
-            let plugin_name = self.plugins[plugin_id].name.clone();
-            let mut trapped = false;
-            let raw_actions = {
-                let plugin = &mut self.plugins[plugin_id];
-                plugin.store.data_mut().snapshot = snapshot.clone();
+            let entry = Arc::clone(&self.plugins[plugin_id]);
+            let Some((raw_actions, trapped)) = (|| {
+                let mut guard = entry.lock().ok()?;
+                if guard.unloaded || guard.tick_start_handlers.is_empty() {
+                    return None;
+                }
+                let handlers = guard.tick_start_handlers.clone();
+                let plugin_name = guard.name.clone();
+                let loaded = &mut *guard;
+                loaded.store.data_mut().snapshot = snapshot.clone();
+                let mut trapped = false;
                 for handler_id in handlers {
-                    let server = plugin.store.data_mut().push_server();
-                    if let Err(trap) = plugin.exports.handle_event.call_tick_start(
-                        &mut plugin.store,
+                    let server = loaded.store.data_mut().push_server();
+                    if let Err(trap) = loaded.exports.handle_event.call_tick_start(
+                        &mut loaded.store,
                         handler_id,
                         server,
                         tick,
@@ -576,7 +682,12 @@ impl PluginHost {
                         break;
                     }
                 }
-                std::mem::take(&mut plugin.store.data_mut().actions)
+                Some((
+                    std::mem::take(&mut loaded.store.data_mut().actions),
+                    trapped,
+                ))
+            })() else {
+                continue;
             };
             let remaining = self.consume_host_actions(plugin_id, raw_actions, current_tick);
             if trapped {
@@ -598,21 +709,21 @@ impl PluginHost {
     ) -> Vec<(usize, Vec<HostAction>)> {
         let mut all_actions = Vec::new();
         for plugin_id in 0..self.plugins.len() {
-            if self.plugins[plugin_id].unloaded
-                || self.plugins[plugin_id].tick_end_handlers.is_empty()
-            {
-                continue;
-            }
-            let handlers = self.plugins[plugin_id].tick_end_handlers.clone();
-            let plugin_name = self.plugins[plugin_id].name.clone();
-            let mut trapped = false;
-            let raw_actions = {
-                let plugin = &mut self.plugins[plugin_id];
-                plugin.store.data_mut().snapshot = snapshot.clone();
+            let entry = Arc::clone(&self.plugins[plugin_id]);
+            let Some((raw_actions, trapped)) = (|| {
+                let mut guard = entry.lock().ok()?;
+                if guard.unloaded || guard.tick_end_handlers.is_empty() {
+                    return None;
+                }
+                let handlers = guard.tick_end_handlers.clone();
+                let plugin_name = guard.name.clone();
+                let loaded = &mut *guard;
+                loaded.store.data_mut().snapshot = snapshot.clone();
+                let mut trapped = false;
                 for handler_id in handlers {
-                    let server = plugin.store.data_mut().push_server();
-                    if let Err(trap) = plugin.exports.handle_event.call_tick_end(
-                        &mut plugin.store,
+                    let server = loaded.store.data_mut().push_server();
+                    if let Err(trap) = loaded.exports.handle_event.call_tick_end(
+                        &mut loaded.store,
                         handler_id,
                         server,
                         tick,
@@ -625,7 +736,12 @@ impl PluginHost {
                         break;
                     }
                 }
-                std::mem::take(&mut plugin.store.data_mut().actions)
+                Some((
+                    std::mem::take(&mut loaded.store.data_mut().actions),
+                    trapped,
+                ))
+            })() else {
+                continue;
             };
             let remaining = self.consume_host_actions(plugin_id, raw_actions, current_tick);
             if trapped {
@@ -652,26 +768,35 @@ impl PluginHost {
         let Some(handler_id) = self.scheduler.take_handler_for(plugin_id, task_id) else {
             return Vec::new();
         };
-        if plugin_id >= self.plugins.len() || self.plugins[plugin_id].unloaded {
+        let Some(entry) = self.plugins.get(plugin_id).cloned() else {
             return Vec::new();
-        }
-        let plugin_name = self.plugins[plugin_id].name.clone();
-        let mut trapped = false;
-        let raw_actions = {
-            let plugin = &mut self.plugins[plugin_id];
-            plugin.store.data_mut().snapshot = snapshot.clone();
-            let server = plugin.store.data_mut().push_server();
-            if let Err(trap) = plugin
+        };
+        let Some((raw_actions, trapped)) = (|| {
+            let mut guard = entry.lock().ok()?;
+            if guard.unloaded {
+                return None;
+            }
+            let plugin_name = guard.name.clone();
+            let loaded = &mut *guard;
+            loaded.store.data_mut().snapshot = snapshot.clone();
+            let server = loaded.store.data_mut().push_server();
+            let mut trapped = false;
+            if let Err(trap) = loaded
                 .exports
                 .handle_task
-                .call(&mut plugin.store, (handler_id, server))
+                .call(&mut loaded.store, (handler_id, server))
             {
                 crate::log::error(&format!(
                     "[plugin:{plugin_name}] task {task_id} (handler {handler_id}) trapped (disabling plugin): {trap:#}"
                 ));
                 trapped = true;
             }
-            std::mem::take(&mut plugin.store.data_mut().actions)
+            Some((
+                std::mem::take(&mut loaded.store.data_mut().actions),
+                trapped,
+            ))
+        })() else {
+            return Vec::new();
         };
         let remaining = self.consume_host_actions(plugin_id, raw_actions, current_tick);
         if trapped {
@@ -694,47 +819,55 @@ impl PluginHost {
         snapshot: ServerSnapshot,
         current_tick: u64,
     ) -> Result<(Result<i32, PluginCommandError>, Vec<HostAction>), String> {
-        let Some(plugin) = self.plugins.get_mut(plugin_id) else {
+        let Some(entry) = self.plugins.get(plugin_id).cloned() else {
             return Err(format!("unknown plugin id {plugin_id}"));
         };
-        if plugin.unloaded {
-            return Err(format!("plugin '{}' is unloaded", plugin.name));
-        }
-        let plugin_name = plugin.name.clone();
-        plugin.store.data_mut().snapshot = snapshot;
-        let sender_handle = plugin.store.data_mut().push_sender(sender);
-        let server_handle = plugin.store.data_mut().push_server();
-        let args_handle = plugin.store.data_mut().push_consumed_args(args);
-        let call = plugin.exports.handle_command.call(
-            &mut plugin.store,
-            (command_id, sender_handle, server_handle, args_handle),
-        );
-        let raw_actions = std::mem::take(&mut plugin.store.data_mut().actions);
-        let outcome = match call {
-            Ok((Ok(code),)) => Ok(Ok(code)),
-            Ok((Err(WitCommandError::InvalidConsumption(msg)),)) => {
-                Ok(Err(PluginCommandError::InvalidConsumption(msg)))
+        let (outcome, raw_actions) = {
+            let mut guard = entry
+                .lock()
+                .map_err(|_| format!("plugin id {plugin_id} lock poisoned"))?;
+            if guard.unloaded {
+                return Err(format!("plugin '{}' is unloaded", guard.name));
             }
-            Ok((Err(WitCommandError::InvalidRequirement),)) => {
-                Ok(Err(PluginCommandError::InvalidRequirement))
-            }
-            Ok((Err(WitCommandError::PermissionDenied),)) => {
-                Ok(Err(PluginCommandError::PermissionDenied))
-            }
-            Ok((Err(WitCommandError::CommandFailed(tc)),)) => {
-                let tag = plugin
-                    .store
-                    .data_mut()
-                    .take_text(tc)
-                    .map(|text| text.to_nbt())
-                    .unwrap_or_else(|_| Tag::String("command failed".to_owned()));
-                Ok(Err(PluginCommandError::CommandFailed(tag)))
-            }
-            Err(trap) => {
-                let msg = format!("[plugin:{plugin_name}] command {command_id} trapped: {trap:#}");
-                crate::log::error(&msg);
-                Err(msg)
-            }
+            let plugin_name = guard.name.clone();
+            let loaded = &mut *guard;
+            loaded.store.data_mut().snapshot = snapshot;
+            let sender_handle = loaded.store.data_mut().push_sender(sender);
+            let server_handle = loaded.store.data_mut().push_server();
+            let args_handle = loaded.store.data_mut().push_consumed_args(args);
+            let call = loaded.exports.handle_command.call(
+                &mut loaded.store,
+                (command_id, sender_handle, server_handle, args_handle),
+            );
+            let raw_actions = std::mem::take(&mut loaded.store.data_mut().actions);
+            let outcome = match call {
+                Ok((Ok(code),)) => Ok(Ok(code)),
+                Ok((Err(WitCommandError::InvalidConsumption(msg)),)) => {
+                    Ok(Err(PluginCommandError::InvalidConsumption(msg)))
+                }
+                Ok((Err(WitCommandError::InvalidRequirement),)) => {
+                    Ok(Err(PluginCommandError::InvalidRequirement))
+                }
+                Ok((Err(WitCommandError::PermissionDenied),)) => {
+                    Ok(Err(PluginCommandError::PermissionDenied))
+                }
+                Ok((Err(WitCommandError::CommandFailed(tc)),)) => {
+                    let tag = loaded
+                        .store
+                        .data_mut()
+                        .take_text(tc)
+                        .map(|text| text.to_nbt())
+                        .unwrap_or_else(|_| Tag::String("command failed".to_owned()));
+                    Ok(Err(PluginCommandError::CommandFailed(tag)))
+                }
+                Err(trap) => {
+                    let msg =
+                        format!("[plugin:{plugin_name}] command {command_id} trapped: {trap:#}");
+                    crate::log::error(&msg);
+                    Err(msg)
+                }
+            };
+            (outcome, raw_actions)
         };
         let remaining = self.consume_host_actions(plugin_id, raw_actions, current_tick);
         if outcome.is_err() {
@@ -752,44 +885,51 @@ impl PluginHost {
         snapshot: ServerSnapshot,
         current_tick: u64,
     ) -> Result<(PluginSuggestionResult, Vec<HostAction>), String> {
-        let Some(plugin) = self.plugins.get_mut(plugin_id) else {
+        let Some(entry) = self.plugins.get(plugin_id).cloned() else {
             return Err(format!("unknown plugin id {plugin_id}"));
         };
-        if plugin.unloaded {
-            return Err(format!("plugin '{}' is unloaded", plugin.name));
-        }
-        let plugin_name = plugin.name.clone();
-        plugin.store.data_mut().snapshot = snapshot;
-        let sender_handle = plugin.store.data_mut().push_sender(sender);
-        let server_handle = plugin.store.data_mut().push_server();
-        let call = plugin.exports.handle_command_suggestion.call(
-            &mut plugin.store,
-            (handler_id, sender_handle, server_handle, request),
-        );
-        let raw_actions = std::mem::take(&mut plugin.store.data_mut().actions);
-        let result = match call {
-            Ok((suggestions,)) => {
-                let mut values = Vec::with_capacity(suggestions.values.len());
-                for item in suggestions.values {
-                    let tooltip = item
-                        .tooltip
-                        .and_then(|handle| plugin.store.data_mut().take_text(handle).ok())
-                        .map(|text| text.to_nbt());
-                    values.push((item.value, tooltip));
+        let (result, raw_actions) = {
+            let mut guard = entry
+                .lock()
+                .map_err(|_| format!("plugin id {plugin_id} lock poisoned"))?;
+            if guard.unloaded {
+                return Err(format!("plugin '{}' is unloaded", guard.name));
+            }
+            let plugin_name = guard.name.clone();
+            let loaded = &mut *guard;
+            loaded.store.data_mut().snapshot = snapshot;
+            let sender_handle = loaded.store.data_mut().push_sender(sender);
+            let server_handle = loaded.store.data_mut().push_server();
+            let call = loaded.exports.handle_command_suggestion.call(
+                &mut loaded.store,
+                (handler_id, sender_handle, server_handle, request),
+            );
+            let raw_actions = std::mem::take(&mut loaded.store.data_mut().actions);
+            let result = match call {
+                Ok((suggestions,)) => {
+                    let mut values = Vec::with_capacity(suggestions.values.len());
+                    for item in suggestions.values {
+                        let tooltip = item
+                            .tooltip
+                            .and_then(|handle| loaded.store.data_mut().take_text(handle).ok())
+                            .map(|text| text.to_nbt());
+                        values.push((item.value, tooltip));
+                    }
+                    Ok(PluginSuggestionResult {
+                        start: suggestions.start,
+                        length: suggestions.length,
+                        values,
+                    })
                 }
-                Ok(PluginSuggestionResult {
-                    start: suggestions.start,
-                    length: suggestions.length,
-                    values,
-                })
-            }
-            Err(trap) => {
-                let msg = format!(
-                    "[plugin:{plugin_name}] suggestion handler {handler_id} trapped: {trap:#}"
-                );
-                crate::log::error(&msg);
-                Err(msg)
-            }
+                Err(trap) => {
+                    let msg = format!(
+                        "[plugin:{plugin_name}] suggestion handler {handler_id} trapped: {trap:#}"
+                    );
+                    crate::log::error(&msg);
+                    Err(msg)
+                }
+            };
+            (result, raw_actions)
         };
         let remaining = self.consume_host_actions(plugin_id, raw_actions, current_tick);
         if result.is_err() {
@@ -799,8 +939,18 @@ impl PluginHost {
     }
 
     fn disable_trapped_plugin(&mut self, plugin_id: usize) {
-        if let Some(plugin) = self.plugins.get_mut(plugin_id) {
-            plugin.unloaded = true;
+        let name = if let Some(entry) = self.plugins.get(plugin_id)
+            && let Ok(mut guard) = entry.lock()
+        {
+            guard.unloaded = true;
+            Some(guard.name.clone())
+        } else {
+            None
+        };
+        if let Some(name) = name
+            && let Ok(mut router) = self.ipc_router.lock()
+        {
+            router.remove(&name);
         }
         self.scheduler.remove_plugin(plugin_id);
     }
@@ -821,8 +971,10 @@ impl PluginHost {
                     event_type: EventType::ServerTickStartEvent,
                     ..
                 } => {
-                    if let Some(plugin) = self.plugins.get_mut(plugin_id) {
-                        plugin.tick_start_handlers.push(handler_id);
+                    if let Some(entry) = self.plugins.get(plugin_id)
+                        && let Ok(mut guard) = entry.lock()
+                    {
+                        guard.tick_start_handlers.push(handler_id);
                     }
                 }
                 HostAction::RegisterEvent {
@@ -830,15 +982,19 @@ impl PluginHost {
                     event_type: EventType::ServerTickEndEvent,
                     ..
                 } => {
-                    if let Some(plugin) = self.plugins.get_mut(plugin_id) {
-                        plugin.tick_end_handlers.push(handler_id);
+                    if let Some(entry) = self.plugins.get(plugin_id)
+                        && let Ok(mut guard) = entry.lock()
+                    {
+                        guard.tick_end_handlers.push(handler_id);
                     }
                 }
                 HostAction::RegisterEvent { event_type, .. } => {
-                    if let Some(plugin) = self.plugins.get(plugin_id) {
+                    if let Some(entry) = self.plugins.get(plugin_id)
+                        && let Ok(guard) = entry.lock()
+                    {
                         crate::log::warn(&format!(
                             "[plugin:{}] ignoring unsupported event type {:?} (Phase 3)",
-                            plugin.name, event_type
+                            guard.name, event_type
                         ));
                     }
                 }
@@ -867,15 +1023,25 @@ impl PluginHost {
     }
 
     #[cfg(test)]
-    pub(crate) fn plugin(&self, plugin_id: usize) -> Option<&LoadedPlugin> {
-        self.plugins.get(plugin_id)
+    pub(crate) fn plugin_metadata(
+        &self,
+        plugin_id: usize,
+    ) -> Option<(String, String, PluginMetadata)> {
+        let entry = self.plugins.get(plugin_id)?;
+        let guard = entry.lock().ok()?;
+        Some((
+            guard.name.clone(),
+            guard.version.clone(),
+            guard.metadata.clone(),
+        ))
     }
 
     #[cfg(test)]
     pub(crate) fn captured_logs(&self, plugin_id: usize) -> Vec<(String, String)> {
         self.plugins
             .get(plugin_id)
-            .and_then(|plugin| plugin.store.data().captured_logs.clone())
+            .and_then(|entry| entry.lock().ok())
+            .and_then(|guard| guard.store.data().captured_logs.clone())
             .unwrap_or_default()
     }
 
@@ -886,10 +1052,21 @@ impl PluginHost {
 
     #[cfg(test)]
     pub(crate) fn force_dynamic_handle_event(&mut self, plugin_id: usize) {
-        if let Some(plugin) = self.plugins.get_mut(plugin_id)
-            && let HandleEventExport::Typed(typed) = &plugin.exports.handle_event
+        if let Some(entry) = self.plugins.get(plugin_id)
+            && let Ok(mut guard) = entry.lock()
+            && let HandleEventExport::Typed(typed) = &guard.exports.handle_event
         {
-            plugin.exports.handle_event = HandleEventExport::Dynamic(*typed.func());
+            guard.exports.handle_event = HandleEventExport::Dynamic(*typed.func());
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn ipc_router(&self) -> IpcRouter {
+        Arc::clone(&self.ipc_router)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn shared_plugin(&self, plugin_id: usize) -> Option<SharedPlugin> {
+        self.plugins.get(plugin_id).cloned()
     }
 }

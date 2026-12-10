@@ -39,11 +39,19 @@ pub fn valid_player_name(name: &str) -> bool {
     units.clone().count() <= MAX_NAME_LENGTH && units.all(|unit| (33..127).contains(&unit))
 }
 
+pub fn requested_compression(threshold: i32) -> Option<usize> {
+    usize::try_from(threshold).ok()
+}
+
 pub fn internal_exception(message: &str) -> Component {
     Component::translatable(
         "disconnect.genericReason",
         vec![Component::Text(format!("Internal Exception: {message}"))],
     )
+}
+
+pub fn packet_error() -> Component {
+    Component::translatable("disconnect.packetError", Vec::new())
 }
 
 pub fn undelivered(fallback: &str, exception: &str) -> String {
@@ -61,7 +69,7 @@ pub enum Command {
     SendOr(Vec<u8>, Fallback),
     Skip(&'static str, Option<Vec<u8>>),
     SendShared(Arc<SharedPacket>),
-    Compress(i32),
+    ApplyEncryption(Profile),
     FinishLogin(Vec<u8>),
     Disconnect(Component),
     Reserved(oneshot::Receiver<Vec<Vec<u8>>>),

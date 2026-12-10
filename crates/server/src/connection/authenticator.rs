@@ -8,7 +8,7 @@ use calcite_java::uuid::uuid_to_string;
 use calcite_protocol::Component;
 
 use crate::log;
-use crate::messages::{Command, ConnectionId, Event};
+use crate::messages::Command;
 use crate::network::NetworkState;
 use crate::outbox::Outbox;
 use crate::services::JoinFailure;
@@ -18,7 +18,6 @@ const UNCAUGHT: &str = "Caught previously unhandled exception :";
 static STARTED: AtomicU32 = AtomicU32::new(0);
 
 pub struct Login {
-    pub id: ConnectionId,
     pub name: String,
     pub user_name: String,
     pub server_id: String,
@@ -35,7 +34,6 @@ pub fn spawn(
         STARTED.fetch_add(1, Ordering::Relaxed) + 1
     );
     let services = Arc::clone(&state.services);
-    let events = state.events.clone();
     let notifier = state.notifier.clone();
     thread::Builder::new()
         .name(thread_name.clone())
@@ -60,10 +58,7 @@ pub fn spawn(
                         ),
                     );
                     notifier.report_login_activity();
-                    let _ = events.send(Event::Verified {
-                        id: login.id,
-                        profile,
-                    });
+                    let _ = commands.send(Command::ApplyEncryption(profile));
                 }
                 Ok(None) => refuse(
                     "multiplayer.disconnect.unverified_username",

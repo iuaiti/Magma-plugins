@@ -144,6 +144,7 @@ fn provider(level: &Level, state: BlockState, pos: Pos) -> Option<Provider> {
                 kind: Kind::Chest {
                     rows: DOUBLE_CHEST_ROWS,
                     storage: Storage::Double(first, second),
+                    jukebox: None,
                 },
                 title: custom_title(level, first)
                     .or_else(|| custom_title(level, second))
@@ -153,11 +154,16 @@ fn provider(level: &Level, state: BlockState, pos: Pos) -> Option<Provider> {
                 locks: vec![first, second],
                 center: between(level, first),
             }),
-            storage => single(Kind::Chest { rows: CHEST_ROWS, storage }),
+            storage => {
+                let below = Direction::Down.relative(pos);
+                let jukebox = level.block_entity(below).filter(|_| level.has_jukebox(below)).map(|entity| (below, entity.serial));
+                single(Kind::Chest { rows: CHEST_ROWS, storage, jukebox })
+            }
         },
         UseRule::Barrel => single(Kind::Chest {
             rows: CHEST_ROWS,
             storage: Storage::Block(pos),
+            jukebox: None,
         }),
         UseRule::ShulkerBox => single(Kind::ShulkerBox(pos)),
         UseRule::Dispenser => single(Kind::Dispenser(pos)),
@@ -228,6 +234,7 @@ impl PlayListener {
                 kind: Kind::Chest {
                     rows: CHEST_ROWS,
                     storage: Storage::Ender(pos),
+                    jukebox: None,
                 },
                 title: translatable(ENDER_CHEST_TITLE),
                 stat: Some(ENDER_CHEST_STAT),

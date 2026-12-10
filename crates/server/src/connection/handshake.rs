@@ -1,4 +1,5 @@
 use calcite_data::{PROTOCOL_VERSION, VERSION_NAME};
+use calcite_protocol::connection_details::{KEY_ID, query_property};
 use calcite_protocol::handshake::{Intent, Intention};
 use calcite_protocol::{Component, login, status};
 
@@ -36,7 +37,18 @@ impl Connection<'_> {
         }
     }
 
+    fn accepts(&self, intention: &Intention) -> bool {
+        let allowed = &self.state.allowed_connection_ids;
+        if allowed.is_empty() {
+            return true;
+        }
+        query_property(&intention.host, KEY_ID).is_ok_and(|id| id.is_some_and(|id| allowed.contains(&id)))
+    }
+
     fn begin(&mut self, intention: &Intention) -> Flow {
+        if !self.accepts(intention) {
+            return Flow::Close;
+        }
         match intention.intent {
             Intent::Status if self.state.live.replies_to_status() => {
                 self.phase = Phase::Status { requested: false };

@@ -1,4 +1,5 @@
 
+use calcite_math::JavaFloat;
 use crate::outbox::Outbox;
 use calcite_protocol::play;
 
@@ -190,7 +191,7 @@ impl ChunkView {
         self.desired = if rate.is_nan() {
             settings.min_chunks_per_tick
         } else {
-            rate.clamp(settings.min_chunks_per_tick, settings.max_chunks_per_tick)
+            rate.java_clamp(settings.min_chunks_per_tick, settings.max_chunks_per_tick)
         };
         if self.unacknowledged == 0 {
             self.quota = 1.0;

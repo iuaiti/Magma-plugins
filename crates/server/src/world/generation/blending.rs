@@ -4,9 +4,10 @@ use calcite_data::BlockState;
 use calcite_nbt::Tag;
 use calcite_physics::BlockGetter;
 use calcite_world::Chunk;
-use calcite_worldgen::Biome;
+use calcite_worldgen::{Biome, ProtoChunk};
 use calcite_worldgen::blending::{BlendingData, Blender, CarvingFilter, DIRECTION8, HEIGHT_RANGE_CHUNKS, OldArea, OldChunk, Packed, Sides};
 
+use super::noise_source::NoiseSource;
 use crate::world::chunk_map::{ChunkPos, ChunkStatus};
 use crate::world::{Level, Slot};
 
@@ -37,6 +38,13 @@ impl BlendingCache {
 struct ChunkView<'c> {
     chunk: &'c Chunk,
     surface: Option<&'c [u64]>,
+    biomes: OldBiomes<'c>,
+}
+
+enum OldBiomes<'c> {
+    Noise(NoiseSource<'c>),
+    Raw(&'c ProtoChunk),
+    Chunk(&'c Chunk),
 }
 
 impl BlockGetter for ChunkView<'_> {
@@ -53,8 +61,12 @@ impl OldChunk for ChunkView<'_> {
         Some(stored as i32 + self.chunk.min_y - 1)
     }
 
-    fn noise_biome(&self, quart: [i32; 3]) -> Biome {
-        self.chunk.noise_biome(quart) as Biome
+    fn old_biome(&self, [x, z]: [i32; 2], quart_y: i32) -> Biome {
+        match &self.biomes {
+            OldBiomes::Noise(noise) => noise.noise_biome([x >> 2, quart_y, z >> 2]),
+            OldBiomes::Raw(raw) => raw.biome(x + 2, (quart_y << 2) + 2, z + 2),
+            OldBiomes::Chunk(chunk) => chunk.biome([x + 2, (quart_y << 2) + 2, z + 2]) as Biome,
+        }
     }
 }
 
@@ -106,12 +118,23 @@ impl Level {
     }
 
     fn old_chunk(&self, pos: ChunkPos) -> Option<(Packed, ChunkView<'_>)> {
-        let proto = self.drafts.get(&pos).map(|draft| &draft.proto).or_else(|| self.protos.get(&pos));
-        if let Some(proto) = proto {
+        if let Some(draft) = self.drafts.get(&pos) {
+            let proto = &draft.proto;
             if proto.highest_status() < ChunkStatus::Biomes {
                 return None;
             }
-            let view = ChunkView { chunk: &proto.chunk, surface: proto.world_surface_wg() };
+            let biomes = draft.raw.noise_biomes().map_or(OldBiomes::Raw(&draft.raw), |grid| OldBiomes::Noise(NoiseSource::Grid(grid)));
+            let view = ChunkView { chunk: &proto.chunk, surface: proto.world_surface_wg(), biomes };
+            return Some((proto.blending()?, view));
+        }
+        if let Some(proto) = self.protos.get(&pos) {
+            if proto.highest_status() < ChunkStatus::Biomes {
+                return None;
+            }
+            let biomes = proto
+                .noise_biomes()
+                .map_or(OldBiomes::Chunk(&proto.chunk), |sections| OldBiomes::Noise(NoiseSource::Sections(sections, proto.chunk.min_y)));
+            let view = ChunkView { chunk: &proto.chunk, surface: proto.world_surface_wg(), biomes };
             return Some((proto.blending()?, view));
         }
         let Some(Slot::Loaded { chunk, .. }) = self.chunks.get(&pos) else {
@@ -119,7 +142,7 @@ impl Level {
         };
         let packed = chunk.kept.blending_data.as_ref().and_then(Packed::from_tag)?;
         let surface = chunk.kept.worldgen_heightmaps[1].as_deref();
-        Some((packed, ChunkView { chunk, surface }))
+        Some((packed, ChunkView { chunk, surface, biomes: OldBiomes::Chunk(chunk) }))
     }
 
     fn store_blending(&mut self, pos: ChunkPos, packed: &Packed) {

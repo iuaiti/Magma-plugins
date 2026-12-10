@@ -85,7 +85,7 @@ pub fn bucket_pickup(entity: &mut Entity, player: &Interactor) -> Option<Interac
     let source = mob_mut(&mut entity.behavior).voicing().source;
     let mut effects = Vec::new();
     if !entity.data.boolean(SILENT) {
-        let sound = Footstep { sound: sound_id(bucketing.pickup_sound), volume: 1.0, pitch: 1.0, position: entity.body.position };
+        let sound = Footstep { sound: sound_id(bucketing.pickup_sound).into(), volume: 1.0, pitch: 1.0, position: entity.body.position };
         effects.push(Effect::Sound(sound, source));
     }
     let mut result = entity.named_item(bucketing.bucket);

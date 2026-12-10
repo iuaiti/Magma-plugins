@@ -2,11 +2,11 @@ pub mod frame;
 pub mod painting;
 
 use calcite_data::entity_data_ids::HANGING_ENTITY_DATA_DIRECTION;
-use calcite_data::{BlockState, Direction, GameEvent, data_serializers};
+use calcite_data::{BlockState, Direction, data_serializers};
 use calcite_nbt::{Compound, Tag};
 use calcite_protocol::play::EntityValue;
 
-use super::{ENTITY_DIE, Entities, game_event};
+use super::{ENTITY_DIE, Entities, game_event, killed_event};
 use super::data::SynchedData;
 use super::load_codecs::block_pos;
 use crate::game::value_input::Input;
@@ -114,8 +114,8 @@ pub fn is_supporting(state: BlockState) -> bool {
     state.is_solid() || is_diode(state.block().redstone_rule())
 }
 
-pub fn collides(world: &World, level: usize, position: [f64; 3], area: Aabb) -> bool {
-    !no_collision(world, level, area, Fluids::Pass) || hits_border(&world.levels[level].border, position, &area)
+pub fn collides_with_blocks(world: &World, level: usize, area: Aabb) -> bool {
+    !no_collision(world, level, area, Fluids::Pass)
 }
 
 pub fn coexists(store: &Entities, id: i32, area: &Aabb, (kind, direction): (Option<usize>, Direction)) -> bool {
@@ -143,7 +143,7 @@ pub fn sound(entity: &Entity, name: &str) -> Option<Effect> {
     if entity.silent() {
         return None;
     }
-    let step = Footstep { sound: sound_id(name), volume: 1.0, pitch: 1.0, position: entity.body.position };
+    let step = Footstep { sound: sound_id(name).into(), volume: 1.0, pitch: 1.0, position: entity.body.position };
     Some(Effect::Sound(step, NEUTRAL))
 }
 
@@ -163,7 +163,7 @@ pub fn candidate(kind: usize, (pos, direction): ([i32; 3], Direction), held: &ca
         _ => return None,
     }
     entity.apply_stack_config(held);
-    survives(&entity, world, level, store).then_some(entity)
+    can_be_placed(&entity, world, level, store).then_some(entity)
 }
 
 pub fn walls_only(kind: usize) -> bool {
@@ -207,11 +207,8 @@ pub fn attached_hurt(entity: &mut Entity, source: &DamageSource, invulnerable: b
     let mut effects = on_killed(entity);
     entity.removed = true;
     effects.push(Effect::Discard);
+    effects.push(killed_event(entity, source));
     let causer = source.causing.as_ref().map(|causing| causing.uuid);
-    effects.push(match causer {
-        Some(uuid) => Effect::OwnerGameEvent(GameEvent::named(ENTITY_DIE), entity.body.position, Some(uuid)),
-        None => game_event(entity, ENTITY_DIE),
-    });
     effects.extend(drop_item(entity, cause_of(source), entity_drops, causer));
     Some(effects)
 }
@@ -288,6 +285,15 @@ pub fn tick(entity: &mut Entity, world: &World, level: usize, store: &Entities, 
     let mut effects = vec![Effect::Discard];
     effects.extend(drop_item(entity, Cause::Nothing, entity_drops, None));
     effects
+}
+
+fn can_be_placed(entity: &Entity, world: &World, level: usize, store: &Entities) -> bool {
+    let pop = match &entity.behavior {
+        Behavior::Frame(frame) => frame::pop_box(frame),
+        Behavior::Painting(painting) => painting::bounding_box(painting),
+        _ => return false,
+    };
+    !hits_border(&world.levels[level].border, entity.body.position, &pop) && survives(entity, world, level, store)
 }
 
 fn survives(entity: &Entity, world: &World, level: usize, store: &Entities) -> bool {

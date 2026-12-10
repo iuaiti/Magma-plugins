@@ -45,6 +45,7 @@ use layout::{ARMOR_START, Place};
 
 pub const INVENTORY_MENU: i32 = 0;
 const STATE_MASK: i32 = 32767;
+const NO_PLAYLIST_POSITION: i32 = -1;
 const COUNTER_WRAP: i32 = 100;
 
 pub struct Menus {
@@ -136,6 +137,13 @@ fn data(kind: Kind, contents: &Contents, holders: &Holders) -> Vec<i32> {
         Kind::Station { pos, station: Station::Beacon } => stations::beacon_data(holders, pos),
         Kind::Lectern(pos) => lectern::lectern_data(holders, pos),
         Kind::Crafter(pos) => crafter::crafter_data(holders, pos),
+        Kind::Chest { jukebox: Some((pos, serial)), .. } => holders
+            .level
+            .block_entity(pos)
+            .filter(|entity| entity.serial == serial)
+            .and_then(|_| holders.level.jukebox_playlist_position(pos))
+            .map(|position| vec![position.unwrap_or(NO_PLAYLIST_POSITION)])
+            .unwrap_or_default(),
         Kind::Station { station, .. } => contents.station.data(station),
         _ => Vec::new(),
     }
@@ -331,7 +339,7 @@ impl PlayListener {
                     && index < self.menus.active().slot_count()
                     && let Err(thrown) = self.toggle_bundle_in_slot(index, selected, acting)
                 {
-                    crate::log::error(&format!("Failed to handle packet ServerboundSelectBundleItemPacket[slotId={slot}, selectedItemIndex={selected}], suppressing error\n{thrown}"));
+                    self.fail_packet(&format!("ServerboundSelectBundleItemPacket[slotId={slot}, selectedItemIndex={selected}]"), thrown);
                 }
             }
             _ => {}

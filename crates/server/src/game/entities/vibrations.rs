@@ -7,7 +7,7 @@ use super::projectile::Hit;
 use super::tick::Effect;
 use crate::game::Game;
 use crate::world::Level;
-use crate::world::game_events::{Context, Dying, Source};
+use crate::world::game_events::{Context, Source};
 use crate::world::interaction::block_center;
 
 const DAMPENS_VIBRATIONS: &str = "minecraft:dampens_vibrations";
@@ -47,8 +47,14 @@ pub fn vibration_source(entity: &Entity) -> Source {
         dampens_vibrations: dampens(entity),
         projectile_owner: projectile_owner(entity),
         player: owning_player(entity),
+        last_damager: None,
         stale: false,
     }
+}
+
+pub fn killed_event(entity: &Entity, source: &crate::game::play::DamageSource) -> Effect {
+    let killed = Source { last_damager: source.causing.as_ref().map(|causing| causing.uuid), ..vibration_source(entity) };
+    Effect::GameEvent(GameEvent::named(ENTITY_DIE), entity.body.position, Context::of(Some(killed), None))
 }
 
 pub fn game_event(entity: &Entity, event: &str) -> Effect {
@@ -82,7 +88,11 @@ impl Game {
 
     pub(in crate::game) fn online_source(&self, source: Source) -> Source {
         Source {
-            player: source.player.filter(|uuid| self.player_by_uuid(*uuid).is_some()).or_else(|| self.controlling_player(source.uuid)),
+            player: source
+                .player
+                .filter(|uuid| self.player_by_uuid(*uuid).is_some())
+                .or_else(|| self.controlling_player(source.uuid))
+                .or_else(|| source.last_damager.filter(|uuid| self.player_by_uuid(*uuid).is_some())),
             ..source
         }
     }
@@ -94,26 +104,6 @@ impl Game {
             let controller = super::controlling::controlling_player(entity, |id| player_of(id).map(|player| player.hand_items()))?;
             player_of(controller).map(|player| player.uuid())
         })
-    }
-
-    pub(in crate::game) fn consume_attacker_experience(&mut self, level: usize, attacker: u128, at: [f64; 3]) -> Option<Dying> {
-        if !self.shared.world.levels[level].catalyst_hears_death(at) {
-            return None;
-        }
-        if let Some(connection) = self.player_by_uuid(attacker) {
-            let mut others = Vec::new();
-            let dying = self.with_arena(connection, &mut others, |player, arena| {
-                player.consume_experience(arena)
-            });
-            self.broadcast_from(connection, &others);
-            return dying.flatten();
-        }
-        let id = self.entities[level].entity_with_uuid(attacker)?;
-        self.affect_mob(level, id, |entity, place, _| {
-            let consumed = super::mob::state(entity).is_some_and(|mob| mob.living.experience_consumed);
-            (!consumed).then(|| super::mob::catalyst_dying(entity, None, place, true))
-        })
-        .flatten()
     }
 
     pub(in crate::game) fn refresh_stale_vibrations(&mut self, level: usize) {

@@ -147,6 +147,9 @@ fn populate_equipment(mob: &mut MobState, random: &mut impl RandomSource, hazard
     if matches!(&mob.kind, MobKind::Zombie(zombie) if zombie.piglin.is_some()) {
         return super::zombified_piglin::populate_equipment(mob, random);
     }
+    if super::frostbite::is_frostbite(&mob.kind) {
+        return super::frostbite::populate_equipment(mob, random);
+    }
     populate_default_armor(mob, random, hazard);
     roll_weapon(mob, random, hazard);
 }

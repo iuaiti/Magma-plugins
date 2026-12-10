@@ -86,7 +86,7 @@ fn receive(entity: &mut Entity, around: Surroundings, vibration: &VibrationInfo,
         let Entity { data, random, .. } = &mut *entity;
         effects.extend(voiced_sound(data, random, position, TENDRIL_CLICKS, TENDRIL_VOLUME));
     }
-    let source = vibration.source.and_then(|source| around.by_uuid(source.uuid));
+    let mut responsible = vibration.source.and_then(|source| around.by_uuid(source.uuid));
     let owner = vibration.source.and_then(|source| source.projectile_owner).and_then(|uuid| around.by_uuid(uuid));
     let owner_position = owner.and_then(|id| around.position(id));
     let owner_targetable = owner.is_some_and(|id| around.can_target(id));
@@ -110,11 +110,16 @@ fn receive(entity: &mut Entity, around: Surroundings, vibration: &VibrationInfo,
             }
             wrath.memories.set_with_expiry(RECENT_PROJECTILE, (), RECENT_PROJECTILE_TICKS);
         }
-        None => sound = wrath.increase_default_anger_at(source),
+        None => {
+            if let Some(damager) = vibration.source.and_then(|source| source.last_damager).and_then(|uuid| around.by_uuid(uuid)) {
+                responsible = Some(damager);
+            }
+            sound = wrath.increase_default_anger_at(responsible);
+        }
     }
     if !wrath.anger_level().angry() {
         let active = wrath.active_entity();
-        if owner.is_some() || active.is_none() || active == source {
+        if owner.is_some() || active.is_none() || active == responsible {
             wrath.disturb(suspicious);
         }
     }

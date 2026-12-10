@@ -2,7 +2,7 @@ use crate::clock::Moment;
 
 use calcite_data::poi_types;
 use calcite_nbt::Tag;
-use calcite_structures::definition::{structures, structure_tag};
+use calcite_structures::definition::{structure_index, structure_tag, structures};
 use calcite_world::Occupancy;
 
 use super::super::Game;
@@ -41,17 +41,17 @@ fn printable(value: &ResourceOrTag) -> String {
     }
 }
 
-fn structure_holders(value: &ResourceOrTag) -> Option<Vec<usize>> {
+fn structure_holders(value: &ResourceOrTag) -> Vec<usize> {
     match value {
-        ResourceOrTag::Resource(id) => structures().iter().position(|structure| structure.name == id).map(|index| vec![index]),
-        ResourceOrTag::Tag(tag) => structure_tag(tag).map(|members| members.iter().copied().map(usize::from).collect()),
+        ResourceOrTag::Resource(id) => structure_index(id).into_iter().collect(),
+        ResourceOrTag::Tag(tag) => structure_tag(tag).unwrap_or_default().into_iter().map(usize::from).collect(),
     }
 }
 
 fn locate_structure(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {
     let value = resource_or_tag(context, STRUCTURE);
     let name = printable(value);
-    let holders = structure_holders(value).ok_or_else(|| failure("commands.locate.structure.invalid", vec![string_tag(&name)]))?;
+    let holders = structure_holders(value);
     let origin = source_block(context);
     let started = Moment::now();
     let nearest = game.shared.world.levels[context.source.level].find_nearest_map_structure(&holders, origin, MAX_STRUCTURE_SEARCH_RADIUS, false);

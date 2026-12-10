@@ -4,8 +4,11 @@ use calcite_registries::LoadedRegistry;
 use calcite_registries::codecs::density_function::DENSITY_FUNCTION_DIRECT;
 use calcite_registries::value::Value;
 
-use crate::definition::{Axis, Binary, Def, DefId, DensityFunctionDef, Metric, NoiseDef, Rounding, SplineDef, SplinePoint, Tiling, Unary};
+use crate::definition::{
+    Axis, Binary, Def, DefId, DensityFunctionDef, GradientCoordinate, Metric, NoiseDef, Rounding, SplineDef, SplinePoint, Tiling, Unary, UpscaleAxis, UpscaleMode,
+};
 use crate::tables::leak;
+use crate::tables::materials::anchor;
 use crate::tables::noises::noise_def;
 
 pub struct Density<'r> {
@@ -109,8 +112,8 @@ impl<'r> Density<'r> {
                 Def::Gradient {
                     axis: axis(body.at(0)),
                     tiling: tiling(body.at(1)),
-                    from: body.at(2).int(),
-                    to: body.at(3).int(),
+                    from: gradient_coordinate(body.at(2)),
+                    to: gradient_coordinate(body.at(3)),
                     from_value: body.at(4).float(),
                     to_value: body.at(5).float(),
                 }
@@ -131,7 +134,8 @@ impl<'r> Density<'r> {
             },
             "cache" => Def::Cache(self.function(body.at(0))),
             "blend_density" => Def::BlendDensity(self.function(body.at(0))),
-            "interpolated" => Def::Interpolated { input: self.function(body.at(0)), cell_xz: body.at(1).int(), cell_y: body.at(2).int() },
+            "upscale" => Def::Upscale { input: self.function(body.at(0)), axes: [1, 2, 3].map(|field| upscale_axis(body.at(field))) },
+            "domain_warp" => Def::DomainWarp { input: self.function(body.at(0)), offsets: [1, 2, 3].map(|field| self.function(body.at(field))) },
             "slice" => Def::Slice { axis: axis(body.at(0)), coordinate: body.at(1).int(), input: self.function(body.at(2)) },
             "find_top_surface" => Def::FindTopSurface {
                 density: self.function(body.at(0)),
@@ -223,6 +227,25 @@ fn tiling(value: &Value) -> Tiling {
         "repeat" => Tiling::Repeat,
         _ => Tiling::MirroredRepeat,
     }
+}
+
+fn gradient_coordinate(value: &Value) -> GradientCoordinate {
+    match value {
+        Value::First(coordinate) => GradientCoordinate::Absolute(coordinate.int()),
+        Value::Second(anchor_value) => GradientCoordinate::Anchor(anchor(anchor_value)),
+        other => panic!("{other:?} is not a gradient coordinate"),
+    }
+}
+
+fn upscale_axis(value: &Value) -> UpscaleAxis {
+    let mode = match value.at(0).text() {
+        "nearest_neighbor" => UpscaleMode::NearestNeighbor,
+        "interpolate_linear" => UpscaleMode::InterpolateLinear,
+        "interpolate_cosine" => UpscaleMode::InterpolateCosine,
+        "interpolate_cubic" => UpscaleMode::InterpolateCubic,
+        _ => UpscaleMode::BSplineCubic,
+    };
+    UpscaleAxis { mode, cell_size: value.at(1).int() }
 }
 
 fn axis(value: &Value) -> Axis {

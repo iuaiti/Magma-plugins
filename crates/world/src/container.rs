@@ -4,30 +4,28 @@ use calcite_nbt::{Compound, Tag};
 pub enum Kind {
     Blocks,
     Biomes,
+    NoiseBiomes,
 }
 
 impl Kind {
     pub fn entry_count(self) -> usize {
         match self {
-            Kind::Blocks => 4096,
-            Kind::Biomes => 64,
+            Kind::Blocks | Kind::Biomes => 4096,
+            Kind::NoiseBiomes => 64,
         }
     }
 
     fn memory_bits(self, palette_size: usize, global_bits: u8) -> (u8, bool) {
-        let bits = ceil_log2(palette_size);
-        match (self, bits) {
-            (_, 0) => (0, false),
-            (Kind::Blocks, 1..=4) => (4, false),
-            (Kind::Blocks, 5..=8) | (Kind::Biomes, 1..=3) => (bits, false),
-            _ => (global_bits, true),
+        match ceil_log2(palette_size) {
+            0 => (0, false),
+            bits => self.resized_bits(bits, global_bits),
         }
     }
 
     fn resized_bits(self, bits: u8, global_bits: u8) -> (u8, bool) {
         match (self, bits) {
             (Kind::Blocks, 1..=4) => (4, false),
-            (Kind::Blocks, 5..=8) | (Kind::Biomes, 1..=3) => (bits, false),
+            (Kind::Blocks | Kind::Biomes, 1..=8) | (Kind::NoiseBiomes, 1..=3) => (bits, false),
             _ => (global_bits, true),
         }
     }

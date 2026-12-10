@@ -38,12 +38,13 @@ pub struct Sulfur {
     pub sounds: ArchetypeSounds,
     pub fuse: i32,
     pub contact_damages: Vec<ContactDamage>,
+    pub active_locations: Vec<usize>,
 }
 
 fn default_sounds() -> ArchetypeSounds {
     ArchetypeSounds {
-        hit: Some(sound_id(DEFAULT_HIT_SOUND)),
-        push: Some(sound_id(DEFAULT_PUSH_SOUND)),
+        hit: Some(sound_id(DEFAULT_HIT_SOUND).into()),
+        push: Some(sound_id(DEFAULT_PUSH_SOUND).into()),
         push_threshold: DEFAULT_PUSH_THRESHOLD,
         push_cooldown: DEFAULT_PUSH_COOLDOWN,
     }
@@ -61,6 +62,7 @@ impl Default for Sulfur {
             sounds: default_sounds(),
             fuse: NOT_PRIMED,
             contact_damages: Vec::new(),
+            active_locations: Vec::new(),
         }
     }
 }

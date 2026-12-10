@@ -53,7 +53,7 @@ pub(super) fn set(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {
     let rule = &game_rules()[id];
     let value = match rule.kind {
         GameRuleKind::Bool { .. } => RuleValue::Bool(boolean(context, "value")),
-        GameRuleKind::Int { .. } => RuleValue::Int(integer(context, "value")),
+        GameRuleKind::Int(_) => RuleValue::Int(integer(context, "value")),
     };
     let serialized = value.serialize();
     if game.shared.world.rules.get(id) == Some(value) {
@@ -72,7 +72,7 @@ fn deserialize(kind: &GameRuleKind, text: &str) -> Option<RuleValue> {
     let mut reader = StringReader::new(text);
     let value = match *kind {
         GameRuleKind::Bool { .. } => RuleValue::Bool(reader.read_boolean::<BuiltIn>().ok()?),
-        GameRuleKind::Int { min, max, .. } => RuleValue::Int(reader.read_int::<BuiltIn>().ok().filter(|value| (min..=max).contains(value))?),
+        GameRuleKind::Int(rule) => RuleValue::Int(reader.read_int::<BuiltIn>().ok().filter(|value| rule.admits(*value))?),
     };
     (!reader.can_read()).then_some(value)
 }

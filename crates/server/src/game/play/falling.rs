@@ -1,5 +1,5 @@
 use calcite_data::attribute_ids::{FALL_DAMAGE_MULTIPLIER, SAFE_FALL_DISTANCE};
-use calcite_data::{GameEvent, registry};
+use calcite_data::GameEvent;
 
 use super::PlayListener;
 use super::body::Landing;
@@ -11,7 +11,6 @@ use super::stats::Custom;
 use crate::game::fall_rules::{BIG_FALL_DAMAGE, HIT_GROUND, Impact, block_fall_sound, block_fall_sound_pos, fall_damage, fall_on, fall_particles, hit_ground_state};
 use crate::game::send;
 
-const SOUND_EVENTS: &str = "minecraft:sound_event";
 pub const PARTICLE_RANGE: f64 = 32.0;
 pub const FORCED_PARTICLE_RANGE: f64 = 512.0;
 const STAT_DISTANCE: f64 = 2.0;
@@ -20,9 +19,9 @@ const STAT_SCALE: f64 = 100.0;
 impl PlayListener {
     pub fn land_pending(&mut self, grounds: &mut Grounds) {
         if let Some(landing) = self.movement.take_landing() {
-            if landing.before > 0.0 {
+            if landing.distance > 0.0 {
                 let state = grounds.shared.world.block_state(self.level, landing.pos);
-                if let Some((position, packet)) = self.take_extra_fall_particles(state, landing.pos, landing.before) {
+                if let Some((position, packet)) = self.take_extra_fall_particles(state, landing.pos, landing.distance) {
                     if self.movement.body.block_center_within(position, PARTICLE_RANGE) {
                         send(grounds.commands, packet.clone());
                     }
@@ -45,8 +44,8 @@ impl PlayListener {
         let world = &arena.shared.world;
         let state = world.block_state(self.level, landing.pos);
         let safe = self.attributes.value(SAFE_FALL_DISTANCE);
-        if landing.before > 0.0
-            && let Some(particles) = fall_particles(landing.before, safe, state, landing.pos, self.movement.body.position)
+        if landing.distance > 0.0
+            && let Some(particles) = fall_particles(landing.distance, safe, state, landing.pos, self.movement.body.position)
         {
             if self.movement.body.block_center_within(particles.position, PARTICLE_RANGE) {
                 send(arena.commands, particles.packet.clone());
@@ -105,10 +104,7 @@ impl PlayListener {
         let Some(sound) = block_fall_sound(arena.shared.world.block_state(self.level, below)) else {
             return;
         };
-        let name = registry(SOUND_EVENTS)
-            .and_then(|events| events.name_of(sound.event as usize))
-            .expect("block sounds are registered");
-        self.play_sound_to_others(name, sound.volume, sound.pitch, arena.shared);
+        self.play_event_to_others(sound.event, sound.volume, sound.pitch, arena.shared);
     }
 }
 

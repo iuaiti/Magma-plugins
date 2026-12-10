@@ -64,6 +64,13 @@ pub struct CommandSource {
     pub anchor: Anchor,
     pub callback: Callback,
     pub signed_arguments: Vec<(String, PlayerChatMessage)>,
+    pub validation: Validation,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Validation {
+    Immediate,
+    Deferred,
 }
 
 pub type Source = Rc<CommandSource>;
@@ -85,6 +92,7 @@ impl CommandSource {
             anchor: Anchor::Feet,
             callback: Callback::empty(),
             signed_arguments: Vec::new(),
+            validation: Validation::Immediate,
         }
     }
 
@@ -110,6 +118,7 @@ impl CommandSource {
             anchor: Anchor::Feet,
             callback: Callback::empty(),
             signed_arguments: Vec::new(),
+            validation: Validation::Deferred,
         }
     }
 
@@ -127,6 +136,7 @@ impl CommandSource {
             anchor: Anchor::Feet,
             callback: Callback::empty(),
             signed_arguments: Vec::new(),
+            validation: Validation::Immediate,
         }
     }
 
@@ -148,6 +158,7 @@ impl CommandSource {
             anchor: Anchor::Feet,
             callback: Callback::empty(),
             signed_arguments: Vec::new(),
+            validation: Validation::Immediate,
         }
     }
 
@@ -165,6 +176,7 @@ impl CommandSource {
             anchor: Anchor::Feet,
             callback: Callback::empty(),
             signed_arguments: Vec::new(),
+            validation: Validation::Immediate,
         }
     }
 
@@ -182,6 +194,7 @@ impl CommandSource {
             anchor: self.anchor,
             callback: self.callback.clone(),
             signed_arguments: self.signed_arguments.clone(),
+            validation: self.validation,
         })
     }
 

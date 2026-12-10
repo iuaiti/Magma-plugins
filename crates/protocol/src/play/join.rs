@@ -17,10 +17,8 @@ const HAT_PART: u8 = 0x40;
 pub struct SpawnInfo<'a> {
     pub dimension_type: Option<i32>,
     pub dimension: &'a str,
-    pub hashed_seed: i64,
     pub game_type: i32,
     pub previous_game_type: Option<i32>,
-    pub is_debug: bool,
     pub is_flat: bool,
     pub last_death: Option<(&'a str, i64)>,
     pub portal_cooldown: i32,
@@ -69,14 +67,12 @@ pub(super) fn write_spawn_info(packet: &mut PacketWriter, spawn: &SpawnInfo) -> 
     packet
         .varint(spawn.dimension_type.ok_or(EncodeError::UnregisteredHolder)?)
         .utf(spawn.dimension, MAX_STRING)?
-        .i64(spawn.hashed_seed)
         .varint(spawn.game_type)
         .varint(
             spawn
                 .previous_game_type
                 .map_or(0, |game_type| game_type + 1),
         )
-        .bool(spawn.is_debug)
         .bool(spawn.is_flat)
         .bool(spawn.last_death.is_some());
     if let Some((dimension, position)) = spawn.last_death {

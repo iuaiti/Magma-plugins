@@ -5,7 +5,11 @@ use calcite_java::uuid::uuid_to_string;
 use calcite_physics::{CollidingEntity, CollisionContext};
 
 use super::Source;
-use crate::game::Game;
+use calcite_protocol::play;
+
+use crate::game::play::PlayListener;
+use crate::game::{Game, send};
+use crate::game::entities::controlling::controlling_player;
 use crate::game::entities::{Behavior, Member, mob};
 use crate::game::entities::projectile::{NewOwner, redirectable, set_owner};
 use crate::game::play::DamageSource;
@@ -24,7 +28,8 @@ struct Target {
     context: CollisionContext,
     origin: [f64; 3],
     knockback_resistance: f64,
-    shown_knockback: bool,
+    pushed: bool,
+    controller: Option<ConnectionId>,
     flying: bool,
     team: Option<String>,
 }
@@ -76,7 +81,8 @@ impl Game {
                         context: player.collision_context(),
                         origin: [x, blasted.eye_y, z],
                         knockback_resistance: blasted.knockback_resistance,
-                        shown_knockback: blasted.shown_knockback,
+                        pushed: blasted.pushed,
+                        controller: Some(connection),
                         flying: blasted.flying,
                         team: self.scoreboard.team_of(player.profile_name()).map(|team| team.name.clone()),
                     });
@@ -96,6 +102,9 @@ impl Game {
                         Behavior::Mob(mob) => ([x, y + f64::from(size.eye_height), z], mob.living.attributes.value(EXPLOSION_KNOCKBACK_RESISTANCE)),
                         _ => ([x, y + f64::from(size.eye_height), z], 0.0),
                     };
+                    let store = &self.entities[level];
+                    let hands_of = |id: i32| store.player_connection(id).and_then(|connection| self.player(connection)).map(|player| player.hand_items());
+                    let controller = controlling_player(entity, hands_of).and_then(|id| store.player_connection(id));
                     targets.push(Target {
                         member,
                         position: entity.body.position,
@@ -103,7 +112,8 @@ impl Game {
                         context: entity.collision_context(),
                         origin,
                         knockback_resistance,
-                        shown_knockback: false,
+                        pushed: entity.vehicle.is_none(),
+                        controller,
                         flying: false,
                         team: self.entity_team(entity).map(|team| team.name.clone()),
                     });
@@ -118,7 +128,8 @@ impl Game {
                 context: CollisionContext::of(CollidingEntity::new(), false, part.position[1], None),
                 origin: part.eye(),
                 knockback_resistance: 0.0,
-                shown_knockback: false,
+                pushed: true,
+                controller: None,
                 flying: false,
                 team: None,
             });
@@ -165,10 +176,9 @@ impl Game {
         blast: &Blast,
         source: Option<&Source>,
         (damage, (damages, wind)): (&DamageSource, (bool, Option<f32>)),
-    ) -> Vec<(ConnectionId, [f64; 3])> {
-        let mut knocked = Vec::new();
+    ) {
         if blast.radius < MIN_RADIUS {
-            return knocked;
+            return;
         }
         let reach = f64::from(blast.radius * 2.0);
         let area = Aabb::new(
@@ -200,24 +210,41 @@ impl Game {
                 let amount = damage_amount(blast, target.position, exposure);
                 self.hurt_member(level, target.member, damage, amount);
             }
-            let power = (1.0 - relative) * f64::from(exposure) * f64::from(multiplier) * (1.0 - target.knockback_resistance);
-            let knockback = direction.map(|axis| axis * power);
+            if target.pushed {
+                let power = (1.0 - relative) * f64::from(exposure) * f64::from(multiplier) * (1.0 - target.knockback_resistance);
+                let knockback = direction.map(|axis| axis * power);
+                self.push_from_explosion(level, &target, knockback);
+            }
             match target.member {
                 Member::Player(connection) => {
                     if let Some(player) = self.player_mut(connection) {
-                        player.push_from_explosion(knockback, cause.clone(), blast.thrown_wind_charge);
+                        player.hit_by_explosion(cause.clone(), blast.thrown_wind_charge);
                     }
                     self.flush_signals(connection);
-                    if target.shown_knockback {
-                        knocked.push((connection, knockback));
-                    }
                 }
-                Member::Entity(id) => {
-                    self.push_entity(level, id, knockback);
-                    self.claim_redirectable(level, id, damage);
-                }
+                Member::Entity(id) => self.claim_redirectable(level, id, damage),
             }
         }
-        knocked
+    }
+
+    fn push_from_explosion(&mut self, level: usize, target: &Target, knockback: [f64; 3]) {
+        let Some(controller) = target.controller else {
+            if let Member::Entity(id) = target.member {
+                self.push_entity(level, id, knockback);
+            }
+            return;
+        };
+        let id = match target.member {
+            Member::Player(connection) => self.player(connection).map(PlayListener::entity_id),
+            Member::Entity(id) => Some(id),
+        };
+        if let Some(id) = id {
+            send(&self.peers[&controller].commands, play::add_entity_motion(id, knockback));
+        }
+        if let Member::Player(connection) = target.member
+            && let Some(player) = self.player_mut(connection)
+        {
+            player.push_from_explosion(knockback);
+        }
     }
 }

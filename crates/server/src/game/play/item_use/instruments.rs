@@ -60,7 +60,7 @@ impl PlayListener {
         let seed = context.shared().world.levels[self.level].sound_seeds.borrow_mut().next_long();
         let packet = match sound {
             OwnedSound::Registered(id) => play::sound_entity(*id as i32, RECORDS, self.entity_id, volume, 1.0, seed),
-            OwnedSound::Direct(name, range) => play::direct_sound_entity(name, *range, (RECORDS, self.entity_id), volume, seed)
+            OwnedSound::Direct(name, range) => play::direct_sound_entity(name, *range, (RECORDS, self.entity_id), (volume, 1.0), seed)
                 .expect("an identifier fits a sound packet"),
         };
         self.entity_sound_for_others(packet, volume, context);

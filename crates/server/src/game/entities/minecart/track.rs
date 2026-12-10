@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_java::mth;
 use calcite_worldgen::feature::LevelReader;
 
@@ -154,7 +155,7 @@ pub fn align(track: &Track, position: [f64; 3], mut delta: [f64; 3], max_speed: 
     let progress = progress([position[0], position[2]], [x0, z0], [xd, zd], [px, pz]);
     let start = [x0 + xd * progress, y, z0 + zd * progress];
     let scale = if track.ridden { RIDDEN_SCALE } else { 1.0 };
-    let step = [(scale * delta[0]).clamp(-max_speed, max_speed), 0.0, (scale * delta[2]).clamp(-max_speed, max_speed)];
+    let step = [(scale * delta[0]).java_clamp(-max_speed, max_speed), 0.0, (scale * delta[2]).java_clamp(-max_speed, max_speed)];
     Aligned { start, delta, step, old_rail, exits: (exit0, exit1), shape, power }
 }
 

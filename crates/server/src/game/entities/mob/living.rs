@@ -38,6 +38,7 @@ pub struct Living {
     pub discard_friction: bool,
     pub transmit_changed: bool,
     pub experience_consumed: bool,
+    pub look_overridden: bool,
     pub attributes: Attributes,
     pub effects: Effects,
     pub swinging: Swinging,
@@ -86,6 +87,7 @@ impl Living {
             transmit_changed: false,
             fall_fly_ticks: 0,
             experience_consumed: false,
+            look_overridden: false,
         }
     }
 
@@ -117,6 +119,11 @@ pub fn health(data: &SynchedData) -> f32 {
         EntityValue::Float(health) => *health,
         _ => 0.0,
     }
+}
+
+pub fn can_heal_naturally(data: &SynchedData, living: &Living) -> bool {
+    let health = health(data);
+    health > 0.0 && health < living.max_health()
 }
 
 pub fn set_health(data: &mut SynchedData, living: &Living, health: f32) {

@@ -1,7 +1,7 @@
 use calcite_nbt::{Compound, Tag};
 
 use crate::fix::{Cx, FixFn};
-use crate::fixes::shared::{remove_block_entities, rename_attributes};
+use crate::fixes::shared::{fix_component_ids, remove_block_entities, rename_attributes};
 use crate::id::namespaced;
 use crate::layout::Ty;
 use crate::read::reread;
@@ -49,7 +49,6 @@ pub fn register(out: &mut Vec<(u32, FixFn)>) {
             reread(output, Ty::BlockEntity, pot);
         });
     }));
-    out.push((49970, |cx| cx.each_out(Ty::Chunk, blending_data)));
     out.push((50020, |cx| {
         for sign in ["minecraft:sign", "minecraft:hanging_sign"] {
             cx.block_entity(sign, |block_entity| set(block_entity, "allow_op_features", boolean(true)));
@@ -62,18 +61,11 @@ pub fn register(out: &mut Vec<(u32, FixFn)>) {
         });
     }));
     out.push((50070, |cx| {
-        cx.each(Ty::DataComponents, |components| {
-            if let Some(swing) = remove(components, "minecraft:swing_animation") {
-                set(components, "minecraft:attack_animation", swing.clone());
-                set(components, "minecraft:interact_animation", swing);
-            }
-        });
+        cx.each(Ty::DataComponents, |components| fix_component_ids(components, &split_swing_animation, true));
     }));
     out.push((50080, explorer_map_items));
     out.push((50080, |cx| {
-        cx.each(Ty::DataComponents, |components| {
-            remove(components, "minecraft:map_color");
-        });
+        cx.each(Ty::DataComponents, |components| fix_component_ids(components, &|id| if id == "minecraft:map_color" { Vec::new() } else { vec![id.to_owned()] }, true));
     }));
     out.push((50090, |cx| {
         cx.each(Ty::Chunk, |chunk| {
@@ -101,6 +93,10 @@ pub fn register(out: &mut Vec<(u32, FixFn)>) {
     }));
 }
 
+fn split_swing_animation(id: &str) -> Vec<String> {
+    if id == "minecraft:swing_animation" { vec!["minecraft:attack_animation".to_owned(), "minecraft:interact_animation".to_owned()] } else { vec![id.to_owned()] }
+}
+
 fn unpack_decorations(original: Tag) -> Tag {
     let Some(ids) = stream(&original) else { return original };
     let mut sides = Compound::new();
@@ -112,23 +108,6 @@ fn unpack_decorations(original: Tag) -> Tag {
         sides.insert((*side).to_owned(), compound([("id", string(id))]));
     }
     Tag::Compound(sides)
-}
-
-fn blending_data(chunk: &mut Tag) {
-    remove(chunk, "blending_data");
-    let overworld = get(chunk, "__context").and_then(|context| text(get(context, "dimension"))) == Some("minecraft:overworld");
-    if !overworld || get(chunk, "Status").is_none() {
-        return;
-    }
-    let skipped = |status: String| matches!(namespaced(&status).as_str(), "minecraft:empty" | "minecraft:structure_starts" | "minecraft:structure_references" | "minecraft:biomes");
-    let range = if !skipped(as_string(get(chunk, "Status"), "empty")) {
-        Some((-64, 384))
-    } else {
-        get(chunk, "below_zero_retrogen").filter(|retrogen| !skipped(as_string(get(retrogen, "target_status"), "empty"))).map(|_| (0, 256))
-    };
-    if let Some((min_y, height)) = range {
-        set(chunk, "blending_data", compound([("min_section", Tag::Int(min_y >> 4)), ("max_section", Tag::Int((min_y + height) >> 4))]));
-    }
 }
 
 fn height_value(height: &Tag) -> Tag {

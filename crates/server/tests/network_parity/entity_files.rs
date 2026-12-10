@@ -20,6 +20,7 @@ const BRAIN: &str = "Brain";
 const MEMORIES: &str = "memories";
 const SPAWN_MEMORIES: [&str; 2] = ["minecraft:long_jump_cooling_down", "minecraft:ram_cooldown_ticks"];
 const TIMED_MEMORIES: [&str; 1] = ["minecraft:last_woken"];
+const BOOST_TIME_TOTAL: &str = "boost_time_total";
 
 fn mask_memories(brain: &mut Tag, finalized: bool) {
     let Tag::Compound(brain) = brain else {
@@ -113,6 +114,7 @@ fn mask_random(compound: &mut Compound) {
         };
         match value {
             _ if TIMED.contains(&key.as_str()) || finalized && SPAWN_RANDOM.contains(&key.as_str()) => *value = Tag::String(MASKED.to_owned()),
+            Tag::Int(total) if key == BOOST_TIME_TOTAL && *total != 0 => *value = Tag::String(MASKED.to_owned()),
             _ if thrown && THROWN_RANDOM.contains(&key.as_str()) => *value = Tag::String(MASKED.to_owned()),
             _ if key == BRAIN => mask_memories(value, finalized),
             Tag::Compound(inner) => mask_random(inner),

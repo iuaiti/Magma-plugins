@@ -11,10 +11,10 @@ pub trait ContextSampler {
 
     fn sample_volume(&self, out: &mut [f32], volume: &Volume) {
         let mut index = 0;
-        for z in 0..volume.size_z {
-            let block_z = volume.block_z(z);
-            for x in 0..volume.size_x {
-                let block_x = volume.block_x(x);
+        for x in 0..volume.size_x {
+            let block_x = volume.block_x(x);
+            for z in 0..volume.size_z {
+                let block_z = volume.block_z(z);
                 for y in 0..volume.size_y {
                     out[index] = self.sample(block_x, volume.block_y(y), block_z);
                     index += 1;
@@ -35,6 +35,7 @@ pub enum Field {
     Beardifier,
 }
 
+#[derive(Default)]
 pub struct Buffer {
     data: Vec<f32>,
     len: usize,

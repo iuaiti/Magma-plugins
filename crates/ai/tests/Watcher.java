@@ -16,6 +16,7 @@ final class Watcher extends ServerPlayer {
     boolean creative;
     boolean alive;
     boolean swimming;
+    boolean inWater;
     boolean hero;
     boolean discrete;
     double visibility;
@@ -75,6 +76,16 @@ final class Watcher extends ServerPlayer {
     @Override
     public boolean isSpectator() {
         return this.spectator;
+    }
+
+    @Override
+    public boolean isInWater() {
+        return this.inWater;
+    }
+
+    @Override
+    public boolean isInLiquid() {
+        return this.isInWater() || this.isInLava();
     }
 
     @Override

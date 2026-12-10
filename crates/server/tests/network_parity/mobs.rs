@@ -31,7 +31,7 @@ const CUBE_MOBS: [&str; 4] = ["entity.slime", "entity.magma_cube", "entity.sulfu
 const CUBE_VOICES: [&str; 9] = [".hurt", ".hurt_small", ".death", ".death_small", ".squish", ".squish_small", ".jump", ".jump_small", ".attack"];
 const CREAKING: &str = "entity.creaking";
 const CREAKING_VOICES: [&str; 8] = [".activate", ".deactivate", ".freeze", ".unfreeze", ".spawn", ".sway", ".twitch", ".attack"];
-const VOICED_MOBS: [&str; 71] = [
+const VOICED_MOBS: [&str; 72] = [
     "entity.warden",
     "entity.breeze",
     "entity.camel",
@@ -70,6 +70,7 @@ const VOICED_MOBS: [&str; 71] = [
     "entity.wolf",
     "entity.horse",
     "entity.baby_horse",
+    "entity.donkey",
     "entity.guardian",
     "entity.elder_guardian",
     "entity.bat",

@@ -4,7 +4,7 @@ use calcite_structures::{Dimension, StructureState};
 use calcite_worldgen::biome::biome;
 use calcite_worldgen::feature::Decorator;
 use calcite_worldgen::flat::FLAT_SHAPE;
-use calcite_worldgen::{ChunkStatus, FlatTerrain, HeightmapKind, LastResult, ProtoChunk};
+use calcite_worldgen::{BlockBiomes, ChunkStatus, FlatTerrain, HeightmapKind, LastResult, ProtoChunk};
 
 use super::placing::{Collected, Placing, Starts, Timing, place_targets};
 
@@ -85,15 +85,7 @@ fn build(terrain: &FlatTerrain, [x, z]: [i32; 2]) -> Vec<ProtoChunk> {
     (0..9)
         .map(|index| {
             let mut chunk = ProtoChunk::new(x + index % 3 - 1, z + index / 3 - 1, min_y, height);
-            for section in 0..chunk.section_count() {
-                for quart_x in 0..4 {
-                    for quart_y in 0..4 {
-                        for quart_z in 0..4 {
-                            chunk.set_biome(section, quart_x, quart_y, quart_z, terrain.biome());
-                        }
-                    }
-                }
-            }
+            chunk.fill_biomes(|_, _| BlockBiomes::uniform(terrain.biome()));
             chunk.set_status(ChunkStatus::Biomes);
             for (layer, state) in terrain.terrain_layers(height as usize) {
                 for block_x in 0..16 {

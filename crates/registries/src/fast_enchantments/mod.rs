@@ -1,7 +1,7 @@
 mod effects;
 mod hits;
 pub(crate) mod json;
-mod locations;
+pub(crate) mod locations;
 mod values;
 
 use calcite_data::{ChargingSounds, EnchantmentAttributes, EnchantmentRules};

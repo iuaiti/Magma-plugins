@@ -1,7 +1,7 @@
 use calcite_data::registry;
 use crate::{ContextSource, FunctionKind, ItemEdit, LootFunction, NbtSource};
 
-use super::conditions::optional;
+use super::conditions::optional_can_pass;
 use super::numbers::{float, int};
 use super::tables::entry;
 use super::{ADDITIONAL_COST, ATTACKING_ENTITY, BLOCK_ENTITY, BLOCK_STATE, Checker, MODIFIERS, ORIGIN, Scope, TOOL, target_param};
@@ -44,8 +44,10 @@ pub fn function(checker: &mut Checker<'_>, scope: &Scope, function: &LootFunctio
         });
         return;
     }
+    if !optional_can_pass(checker, scope, function.condition.as_deref()) {
+        return;
+    }
     checker.uses(scope, &params(&function.kind));
-    optional(checker, scope, function.condition.as_deref());
     fields(checker, scope, &function.kind);
 }
 
@@ -123,6 +125,7 @@ fn edit_fields(checker: &mut Checker<'_>, scope: &Scope, edit: &ItemEdit) {
                 }
             }
         }
+        ItemEdit::RandomDyes(count) => int(checker, &scope.field("number_of_dyes"), count),
         ItemEdit::Attributes { modifiers, .. } => {
             for (index, modifier) in modifiers.iter().enumerate() {
                 float(checker, &scope.indexed("modifiers", index).field("amount"), &modifier.amount);

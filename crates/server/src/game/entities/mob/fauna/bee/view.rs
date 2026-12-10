@@ -210,7 +210,7 @@ impl BeeView for MobCtx<'_> {
         if self.data.boolean(SILENT) {
             return;
         }
-        let sound = Footstep { sound: sound_id(POLLINATE_SOUND), volume: 1.0, pitch: 1.0, position: self.me.body.position };
+        let sound = Footstep { sound: sound_id(POLLINATE_SOUND).into(), volume: 1.0, pitch: 1.0, position: self.me.body.position };
         self.effects.push(Effect::Sound(sound, NEUTRAL));
     }
 }

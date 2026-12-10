@@ -50,6 +50,13 @@ impl<'a, T> DataResult<'a, T> {
         }
     }
 
+    pub fn from_result(result: Result<T, String>) -> DataResult<'a, T> {
+        match result {
+            Ok(value) => DataResult::Success(value),
+            Err(text) => DataResult::error(move || text),
+        }
+    }
+
     pub fn into_result(self) -> Result<T, String> {
         match self {
             DataResult::Success(value) => Ok(value),

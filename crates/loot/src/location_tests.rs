@@ -7,7 +7,7 @@ use calcite_nbt::{Compound, compounds_match};
 
 use crate::context::BlockSource;
 
-const FALLING: &str = "falling";
+const SOURCE: &str = "source";
 const LEVEL: &str = "level";
 const BOOLEANS: [&str; 2] = ["true", "false"];
 const DIRECTIONS: [&str; 6] = ["down", "up", "north", "south", "west", "east"];
@@ -97,8 +97,8 @@ fn block_matches(test: &BlockTest, level: &dyn BlockSource, pos: [i32; 3]) -> bo
 
 fn fluid_property(state: FluidState, name: &str) -> Option<(&'static [&'static str], usize)> {
     match name {
-        FALLING if !state.is_empty() => Some((&BOOLEANS, usize::from(!state.is_falling()))),
-        LEVEL if !state.is_source() && !state.is_empty() => Some((&LEVELS, usize::from(state.amount()).saturating_sub(1))),
+        SOURCE if !state.is_empty() => Some((&BOOLEANS, usize::from(!state.is_source()))),
+        LEVEL if !state.is_empty() => Some((&LEVELS, usize::from(state.amount()).saturating_sub(1))),
         _ => None,
     }
 }

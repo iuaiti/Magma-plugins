@@ -22,8 +22,13 @@ const SCRIPT: &str = include_str!("../../../tests/random_ticks.txt");
 const TICKING: i32 = 1;
 const CHESTS: [&str; 2] = ["minecraft:chest", "minecraft:trapped_chest"];
 
-fn sound_name(event: u32) -> &'static str {
-    calcite_data::registry("minecraft:sound_event").and_then(|events| events.name_of(event as usize)).expect("sounds are registered")
+fn sound_name(event: calcite_data::SoundEvent) -> &'static str {
+    match event {
+        calcite_data::SoundEvent::Registered(id) => {
+            calcite_data::registry("minecraft:sound_event").and_then(|events| events.name_of(id as usize)).expect("sounds are registered")
+        }
+        calcite_data::SoundEvent::Direct(name, _) => name,
+    }
 }
 
 fn item_name(item: u32) -> &'static str {

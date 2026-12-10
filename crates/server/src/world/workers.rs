@@ -32,7 +32,6 @@ pub enum Returned {
 
 pub enum Output {
     Starts(Vec<StructureStart>),
-    Biomes(Box<Draft>, calcite_worldgen::ChunkBiomes),
     Chunks(Vec<(ChunkPos, Returned)>),
     Decorated(Vec<(ChunkPos, Returned)>, usize, Vec<PoiChange>),
     Proto(Box<Proto>),

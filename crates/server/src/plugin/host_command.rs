@@ -38,6 +38,8 @@ const HAS_MIN: u8 = 0x01;
 const HAS_MAX: u8 = 0x02;
 const MAX_WIRE_NAME: usize = 32_767;
 const ARGUMENT_TYPES_REGISTRY: &str = "minecraft:command_argument_type";
+const SUGGESTION_TYPES_REGISTRY: &str = "minecraft:command_suggestion_type";
+const LITERAL_SUGGESTIONS: &str = "minecraft:literal";
 const ASK_SERVER: &str = "minecraft:ask_server";
 
 impl PluginState {
@@ -494,6 +496,7 @@ pub fn wit_argument_to_parser(arg_type: &ArgumentType) -> Parser {
         ArgumentType::Gamemode => Parser::GameMode,
         ArgumentType::Time(min) => Parser::Time {
             min: min.unwrap_or(0),
+            max: i32::MAX,
         },
         ArgumentType::IntRange => Parser::IntRange,
         ArgumentType::FloatRange => Parser::FloatRange,
@@ -745,8 +748,12 @@ fn write_plugin_wire_node(
     out: &mut Vec<u8>,
 ) {
     let node = commands.tree.node(node_id);
-    let has_suggestions =
-        matches!(&node.kind, Kind::Argument { .. }) && commands.plugin_suggester(node_id).is_some();
+    let ask_server_id = registry(SUGGESTION_TYPES_REGISTRY)
+        .and_then(|reg| reg.id_of(ASK_SERVER))
+        .map(|id| id as i32);
+    let has_suggestions = matches!(&node.kind, Kind::Argument { .. })
+        && commands.plugin_suggester(node_id).is_some()
+        && ask_server_id.is_some();
     let mut flags = match &node.kind {
         Kind::Root => ROOT_KIND,
         Kind::Literal(_) => LITERAL_KIND,
@@ -778,10 +785,27 @@ fn write_plugin_wire_node(
         Kind::Argument { name, parser } => {
             let _ = write_utf(out, name, MAX_WIRE_NAME);
             write_parser_wire(parser, out);
-            if has_suggestions {
-                let _ = write_utf(out, ASK_SERVER, MAX_WIRE_NAME);
+            if has_suggestions && let Some(id) = ask_server_id {
+                write_varint(out, id);
             }
         }
+    }
+}
+
+fn write_i32_bounds(out: &mut Vec<u8>, min: i32, max: i32) {
+    let mut flags = 0u8;
+    if min != i32::MIN {
+        flags |= HAS_MIN;
+    }
+    if max != i32::MAX {
+        flags |= HAS_MAX;
+    }
+    out.push(flags);
+    if flags & HAS_MIN != 0 {
+        out.extend_from_slice(&min.to_be_bytes());
+    }
+    if flags & HAS_MAX != 0 {
+        out.extend_from_slice(&max.to_be_bytes());
     }
 }
 
@@ -789,26 +813,13 @@ fn write_parser_wire(parser: &Parser, out: &mut Vec<u8>) {
     let arg_registry = registry(ARGUMENT_TYPES_REGISTRY);
     let parser_id = |name: &str| arg_registry.and_then(|reg| reg.id_of(name)).unwrap_or(0) as i32;
     match parser {
-        Parser::Bool => write_varint(out, parser_id("brigadier:bool")),
+        Parser::Bool => write_varint(out, parser_id("minecraft:bool")),
         Parser::Integer { min, max } => {
-            write_varint(out, parser_id("brigadier:integer"));
-            let mut flags = 0u8;
-            if *min != i32::MIN {
-                flags |= HAS_MIN;
-            }
-            if *max != i32::MAX {
-                flags |= HAS_MAX;
-            }
-            out.push(flags);
-            if flags & HAS_MIN != 0 {
-                out.extend_from_slice(&min.to_be_bytes());
-            }
-            if flags & HAS_MAX != 0 {
-                out.extend_from_slice(&max.to_be_bytes());
-            }
+            write_varint(out, parser_id("minecraft:integer"));
+            write_i32_bounds(out, *min, *max);
         }
         Parser::Long { min, max } => {
-            write_varint(out, parser_id("brigadier:long"));
+            write_varint(out, parser_id("minecraft:long"));
             let mut flags = 0u8;
             if *min != i64::MIN {
                 flags |= HAS_MIN;
@@ -825,7 +836,7 @@ fn write_parser_wire(parser: &Parser, out: &mut Vec<u8>) {
             }
         }
         Parser::Float { min, max } => {
-            write_varint(out, parser_id("brigadier:float"));
+            write_varint(out, parser_id("minecraft:float"));
             let mut flags = 0u8;
             if *min != -f32::MAX {
                 flags |= HAS_MIN;
@@ -842,7 +853,7 @@ fn write_parser_wire(parser: &Parser, out: &mut Vec<u8>) {
             }
         }
         Parser::Double { min, max } => {
-            write_varint(out, parser_id("brigadier:double"));
+            write_varint(out, parser_id("minecraft:double"));
             let mut flags = 0u8;
             if *min != -f64::MAX {
                 flags |= HAS_MIN;
@@ -859,13 +870,12 @@ fn write_parser_wire(parser: &Parser, out: &mut Vec<u8>) {
             }
         }
         Parser::String(kind) => {
-            write_varint(out, parser_id("brigadier:string"));
-            let mode = match kind {
-                StringKind::Word => 0,
-                StringKind::Phrase => 1,
-                StringKind::Greedy => 2,
+            let name = match kind {
+                StringKind::Word => "minecraft:word",
+                StringKind::Phrase => "minecraft:quoted_string",
+                StringKind::Greedy => "minecraft:greedy_string",
             };
-            write_varint(out, mode);
+            write_varint(out, parser_id(name));
         }
         Parser::Entity {
             single,
@@ -884,9 +894,9 @@ fn write_parser_wire(parser: &Parser, out: &mut Vec<u8>) {
         Parser::GameProfile => write_varint(out, parser_id("minecraft:game_profile")),
         Parser::Message => write_varint(out, parser_id("minecraft:message")),
         Parser::GameMode => write_varint(out, parser_id("minecraft:gamemode")),
-        Parser::Time { min } => {
+        Parser::Time { min, max } => {
             write_varint(out, parser_id("minecraft:time"));
-            out.extend_from_slice(&min.to_be_bytes());
+            write_i32_bounds(out, *min, *max);
         }
         Parser::IntRange => write_varint(out, parser_id("minecraft:int_range")),
         Parser::FloatRange => write_varint(out, parser_id("minecraft:float_range")),
@@ -897,19 +907,25 @@ fn write_parser_wire(parser: &Parser, out: &mut Vec<u8>) {
         Parser::Component => write_varint(out, parser_id("minecraft:component")),
         Parser::Coordinates(kind) => {
             use crate::game::commands::coordinates::CoordinateType;
-            let name = match kind {
-                CoordinateType::Vec3 | CoordinateType::Offset => "minecraft:vec3",
-                CoordinateType::BlockPos => "minecraft:block_pos",
-                CoordinateType::ColumnPos => "minecraft:column_pos",
-                CoordinateType::Vec2 => "minecraft:vec2",
-                CoordinateType::Rotation => "minecraft:rotation",
-            };
-            write_varint(out, parser_id(name));
+            match kind {
+                CoordinateType::Vec3 => {
+                    write_varint(out, parser_id("minecraft:vec3"));
+                    out.push(0x01);
+                }
+                CoordinateType::Offset => {
+                    write_varint(out, parser_id("minecraft:vec3"));
+                    out.push(0x00);
+                }
+                CoordinateType::Vec2 => {
+                    write_varint(out, parser_id("minecraft:vec2"));
+                    out.push(0x01);
+                }
+                CoordinateType::BlockPos => write_varint(out, parser_id("minecraft:block_pos")),
+                CoordinateType::ColumnPos => write_varint(out, parser_id("minecraft:column_pos")),
+                CoordinateType::Rotation => write_varint(out, parser_id("minecraft:rotation")),
+            }
         }
-        _ => {
-            write_varint(out, parser_id("brigadier:string"));
-            write_varint(out, 0);
-        }
+        _ => write_varint(out, parser_id("minecraft:word")),
     }
 }
 
@@ -941,7 +957,7 @@ fn parse_vanilla_command_tree(bytes: &[u8]) -> Option<(Vec<VanillaWireNode>, usi
             skip_parser_properties(&mut reader, parser_name)?;
         }
         if flags & SUGGESTIONS_FLAG != 0 {
-            reader.identifier().ok()?;
+            skip_suggestion(&mut reader)?;
         }
         let end = bytes.len() - reader.remaining();
         nodes.push(VanillaWireNode {
@@ -957,9 +973,21 @@ fn parse_vanilla_command_tree(bytes: &[u8]) -> Option<(Vec<VanillaWireNode>, usi
     Some((nodes, root_index))
 }
 
+fn skip_suggestion(reader: &mut Reader<'_>) -> Option<()> {
+    let id = usize::try_from(reader.varint().ok()?).ok()?;
+    let name = registry(SUGGESTION_TYPES_REGISTRY)?.name_of(id)?;
+    if name == LITERAL_SUGGESTIONS {
+        let count = usize::try_from(reader.varint().ok()?).ok()?;
+        for _ in 0..count {
+            reader.utf(MAX_WIRE_NAME).ok()?;
+        }
+    }
+    Some(())
+}
+
 fn skip_parser_properties(reader: &mut Reader<'_>, parser_name: &str) -> Option<()> {
     match parser_name {
-        "brigadier:float" | "brigadier:integer" => {
+        "minecraft:float" | "minecraft:integer" | "minecraft:time" => {
             let flags = reader.u8().ok()?;
             if flags & HAS_MIN != 0 {
                 reader.i32().ok()?;
@@ -968,7 +996,7 @@ fn skip_parser_properties(reader: &mut Reader<'_>, parser_name: &str) -> Option<
                 reader.i32().ok()?;
             }
         }
-        "brigadier:double" | "brigadier:long" => {
+        "minecraft:double" | "minecraft:long" => {
             let flags = reader.u8().ok()?;
             if flags & HAS_MIN != 0 {
                 reader.i64().ok()?;
@@ -977,21 +1005,29 @@ fn skip_parser_properties(reader: &mut Reader<'_>, parser_name: &str) -> Option<
                 reader.i64().ok()?;
             }
         }
-        "brigadier:string" => {
-            reader.varint().ok()?;
-        }
-        "minecraft:entity" | "minecraft:score_holder" => {
+        "minecraft:entity" | "minecraft:score_holder" | "minecraft:vec2" | "minecraft:vec3" => {
             reader.u8().ok()?;
         }
-        "minecraft:time" => {
-            reader.i32().ok()?;
-        }
-        "minecraft:resource"
-        | "minecraft:resource_key"
-        | "minecraft:resource_or_tag"
-        | "minecraft:resource_or_tag_key"
-        | "minecraft:resource_selector" => {
+        "minecraft:resource" | "minecraft:resource_or_tag" | "minecraft:resource_selector" => {
             reader.identifier().ok()?;
+        }
+        "minecraft:pattern" => {
+            reader.utf(MAX_WIRE_NAME).ok()?;
+            if reader.bool().ok()? {
+                let rest = reader.rest();
+                let (_, length) =
+                    calcite_nbt::read_any_prefix(rest, &mut calcite_nbt::Accounter::unlimited())
+                        .ok()?;
+                *reader = Reader::new(&rest[length..]);
+            }
+        }
+        "minecraft:context_float_provider"
+        | "minecraft:context_int_provider"
+        | "minecraft:loot_modifier"
+        | "minecraft:loot_predicate"
+        | "minecraft:loot_table"
+        | "minecraft:slot_source" => {
+            reader.varint().ok()?;
         }
         _ => {}
     }

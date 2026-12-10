@@ -16,7 +16,7 @@ pub struct PackFormat {
 
 impl PackFormat {
     pub fn current() -> PackFormat {
-        let [major, minor] = PACKS.format;
+        let [major, minor] = calcite_data::DATA_PACK_FORMAT;
         PackFormat { major, minor }
     }
 

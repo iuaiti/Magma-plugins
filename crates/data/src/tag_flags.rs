@@ -26,15 +26,18 @@ pub(crate) const DRAG_DOWN: TagFlag = TagFlag(1 << 16);
 pub(crate) const CAUSES_SUFFOCATION: TagFlag = TagFlag(1 << 17);
 pub(crate) const SHULKER_BOXES: TagFlag = TagFlag(1 << 18);
 pub(crate) const RAILS: TagFlag = TagFlag(1 << 19);
+pub(crate) const FALL_DAMAGE_RESETTING: TagFlag = TagFlag(1 << 20);
 pub(crate) const WATER: TagFlag = TagFlag(1);
 pub(crate) const LAVA: TagFlag = TagFlag(1 << 1);
 pub(crate) const BUBBLE_COLUMN_CAN_OCCUPY: TagFlag = TagFlag(1 << 2);
+pub(crate) const SWIMMABLE: TagFlag = TagFlag(1 << 3);
+pub(crate) const ENTITY_FLOATABLE: TagFlag = TagFlag(1 << 4);
 pub(crate) const POWDER_SNOW_WALKABLE: TagFlag = TagFlag(1);
 pub(crate) const FREEZE_IMMUNE: TagFlag = TagFlag(1 << 1);
 pub(crate) const BURN_IN_DAYLIGHT: TagFlag = TagFlag(1 << 2);
 pub(crate) const ILLAGER_FRIENDS: TagFlag = TagFlag(1 << 3);
 
-const BLOCK_TAGS: [(&str, TagFlag); 20] = [
+const BLOCK_TAGS: [(&str, TagFlag); 21] = [
     ("minecraft:fences", FENCES),
     ("minecraft:wooden_fences", WOODEN_FENCES),
     ("minecraft:walls", WALLS),
@@ -55,15 +58,18 @@ const BLOCK_TAGS: [(&str, TagFlag); 20] = [
     ("minecraft:causes_suffocation", CAUSES_SUFFOCATION),
     ("minecraft:shulker_boxes", SHULKER_BOXES),
     ("minecraft:rails", RAILS),
+    ("minecraft:fall_damage_resetting", FALL_DAMAGE_RESETTING),
 ];
-const FLUID_TAGS: [(&str, TagFlag); 3] = [
+const FLUID_TAGS: [(&str, TagFlag); 5] = [
     ("minecraft:water", WATER),
     ("minecraft:lava", LAVA),
     ("minecraft:bubble_column_can_occupy", BUBBLE_COLUMN_CAN_OCCUPY),
+    ("minecraft:swimmable", SWIMMABLE),
+    ("minecraft:entity_floatable", ENTITY_FLOATABLE),
 ];
 const ENTITY_TYPE_TAGS: [(&str, TagFlag); 4] = [
     ("minecraft:powder_snow_walkable_mobs", POWDER_SNOW_WALKABLE),
-    ("minecraft:freeze_immune_entity_types", FREEZE_IMMUNE),
+    ("minecraft:immune_to_freezing", FREEZE_IMMUNE),
     ("minecraft:burn_in_daylight", BURN_IN_DAYLIGHT),
     ("minecraft:illager_friends", ILLAGER_FRIENDS),
 ];

@@ -52,7 +52,7 @@ pub fn lands_loudly(fall_distance: f64) -> bool {
 }
 
 pub fn register_goals(mob: &mut MobState) {
-    mob.navigation.malus.set(PathType::OnTopOfTrapdoor, -1.0);
+    mob.navigation.malus.set(PathType::OnTopOfDropDown, -1.0);
     mob.navigation.malus.set(PathType::Fire, -1.0);
 }
 

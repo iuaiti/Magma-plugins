@@ -230,23 +230,9 @@ fn set_all(target: &mut Tag, fields: Vec<(&str, Tag)>) {
 
 fn particle_item(options: &str) -> Tag {
     let mut stack = compound([("Count", Tag::Int(1))]);
-    match options.find('{') {
-        None => set(&mut stack, "id", string(options)),
-        Some(at) => {
-            set(&mut stack, "id", string(&options[..at]));
-            if let Some(tag) = parse_snbt(&options[at..]) {
-                set(&mut stack, "tag", tag);
-            }
-        }
-    }
+    let id = options.find('{').map_or(options, |at| &options[..at]);
+    set(&mut stack, "id", string(id));
     stack
-}
-
-fn parse_snbt(text: &str) -> Option<Tag> {
-    let mut reader = StringReader::new(text);
-    let tag = calcite_snbt::parse::<calcite_snbt::Problem>(&mut reader).ok()?;
-    reader.skip_whitespace();
-    (!reader.can_read()).then_some(tag)
 }
 
 fn particle_block(options: &str) -> Tag {

@@ -38,33 +38,30 @@ impl CarvingMask {
         self.words.iter().all(|&word| word == 0)
     }
 
-    fn next(&self, from: usize, set: bool) -> Option<usize> {
-        let end = self.words.len() * WORD_BITS;
-        let mut index = from;
-        while index < end {
-            let word = self.words[index / WORD_BITS];
-            let bits = if set { word } else { !word } >> (index % WORD_BITS);
-            if bits != 0 {
-                return Some(index + bits.trailing_zeros() as usize);
-            }
-            index = (index / WORD_BITS + 1) * WORD_BITS;
-        }
-        None
+    fn is_set(&self, index: usize) -> bool {
+        self.words[index / WORD_BITS] >> (index % WORD_BITS) & 1 != 0
     }
 
-    pub fn visit(&self, mut visitor: impl FnMut(i32, i32, i32, i32)) {
-        let mut start = self.next(0, true);
-        while let Some(first) = start {
-            let last = self.next(first, false).unwrap_or(self.words.len() * WORD_BITS) - 1;
-            let height = self.height;
-            for column in first / height..=last / height {
-                let base = column * height;
-                let bottom = first.saturating_sub(base) as i32 + self.min_y;
-                let top = (last - base).min(height - 1) as i32 + self.min_y;
-                visitor((column >> 4 & 15) as i32, (column & 15) as i32, bottom, top);
-            }
-            start = self.next(last + 1, true);
+    pub fn apply_filter(&mut self, test: impl Fn(i32, i32, i32) -> bool) {
+        if self.is_empty() {
+            return;
         }
+        let mut index = 0;
+        for x in 0..16 {
+            for z in 0..16 {
+                for y in 0..self.height {
+                    if self.is_set(index) && !test(x, y as i32 + self.min_y, z) {
+                        self.words[index / WORD_BITS] &= !(1 << (index % WORD_BITS));
+                    }
+                    index += 1;
+                }
+            }
+        }
+    }
+
+    pub fn is_carved(&self, x: i32, y: i32, z: i32) -> bool {
+        let offset = y - self.min_y;
+        offset >= 0 && (offset as usize) < self.height && self.is_set(offset as usize + (z + (x << 4)) as usize * self.height)
     }
 }
 

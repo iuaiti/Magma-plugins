@@ -8,7 +8,7 @@ use crate::extractor::Extraction;
 use crate::read_json;
 
 pub const EXTRACTION: Extraction = Extraction { source: "build/BlockInteractions.java", outputs: &["block_interactions.json"] };
-const PLACE_RULES: [(&str, &str); 113] = [
+const PLACE_RULES: [(&str, &str); 115] = [
     ("Block", "Plain"),
     ("SlabBlock", "Slab"),
     ("StairBlock", "Stairs"),
@@ -49,7 +49,7 @@ const PLACE_RULES: [(&str, &str); 113] = [
     ("DispenserBlock", "FacingLook"),
     ("PistonBaseBlock", "FacingLook"),
     ("ObserverBlock", "FacingLooked"),
-    ("AmethystClusterBlock", "FacingClickedWaterlogged"),
+    ("AbstractCrystalClusterBlock", "FacingClickedWaterlogged"),
     ("LightningRodBlock", "FacingClickedWaterlogged"),
     ("BarrierBlock", "Waterlogged"),
     ("HeavyCoreBlock", "Waterlogged"),
@@ -62,6 +62,8 @@ const PLACE_RULES: [(&str, &str); 113] = [
     ("ConduitBlock", "WaterloggedFull"),
     ("ChainBlock", "PillarWaterlogged"),
     ("ChestBlock", "Chest"),
+    ("JukeboxBlock", "Jukebox"),
+    ("IcicleBlock", "Icicle"),
     ("CopperChestBlock", "CopperChest"),
     ("HopperBlock", "Hopper"),
     ("ShelfBlock", "Shelf"),
@@ -303,7 +305,7 @@ const ITEM_PLACE_RULES: [(&str, &str); 10] = [
     ("GameMasterBlockItem", "GameMaster"),
     ("HangingSignItem", "HangingSign"),
     ("ScaffoldingBlockItem", "Scaffolding"),
-    ("PlaceOnWaterBlockItem", "Block"),
+    ("PlaceOnFluidBlockItem", "Block"),
 ];
 const SIGN_APPLICATORS: [(&str, &str); 4] = [
     ("DyeItem", "Dye"),
@@ -321,7 +323,7 @@ const ITEM_NAME_RULES: [(&str, &str); 7] = [
     ("TippedArrowItem", "Potion"),
 ];
 
-const ITEM_USE_RULES: [(&str, &str); 27] = [
+const ITEM_USE_RULES: [(&str, &str); 28] = [
     ("SpawnEggItem", "SpawnEgg"),
     ("BoatItem", "Boat"),
     ("BundleItem", "Bundle"),
@@ -339,6 +341,7 @@ const ITEM_USE_RULES: [(&str, &str); 27] = [
     ("BottleItem", "Bottle"),
     ("FoodOnAStickItem", "FoodOnAStick"),
     ("SnowballItem", "Throw"),
+    ("IceBallItem", "Throw"),
     ("EggItem", "Throw"),
     ("EnderpearlItem", "Throw"),
     ("ExperienceBottleItem", "Throw"),
@@ -347,7 +350,7 @@ const ITEM_USE_RULES: [(&str, &str); 27] = [
     ("WindChargeItem", "WindCharge"),
     ("EmptyMapItem", "EmptyMap"),
     ("FireworkRocketItem", "Rocket"),
-    ("PlaceOnWaterBlockItem", "PlaceOnWater"),
+    ("PlaceOnFluidBlockItem", "PlaceOnWater"),
     ("EnderEyeItem", "EnderEye"),
 ];
 const ITEM_USE_ON_RULES: [(&str, &str); 23] = [
@@ -371,7 +374,7 @@ const ITEM_USE_ON_RULES: [(&str, &str); 23] = [
     ("HangingEntityItem", "Hanging"),
     ("ArmorStandItem", "ArmorStand"),
     ("MinecartItem", "Minecart"),
-    ("PlaceOnWaterBlockItem", "Pass"),
+    ("PlaceOnFluidBlockItem", "Pass"),
     ("BrushItem", "Brush"),
     ("CushionItem", "Cushion"),
 ];
@@ -385,10 +388,11 @@ const TRIGGERED_BY_EXPLOSIONS: [(&str, &str); 7] = [
     ("TrapDoorBlock", "TrapDoor"),
 ];
 const EXPLOSION_HIT_RULES: [(&str, &str); 2] = [("BeehiveBlock", "Beehive"), ("CreakingHeartBlock", "CreakingHeart")];
-const PROJECTILE_HIT_RULES: [(&str, &str); 11] = [
+const PROJECTILE_HIT_RULES: [(&str, &str); 12] = [
     ("BlockBehaviour", "Nothing"),
     ("AbstractCandleBlock", "Candle"),
     ("AmethystBlock", "Amethyst"),
+    ("AmethystClusterBlock", "Amethyst"),
     ("BellBlock", "Bell"),
     ("BigDripleafBlock", "BigDripleaf"),
     ("CampfireBlock", "Campfire"),
@@ -406,15 +410,13 @@ const DROPS_RULES: [(&str, &str); 6] = [
     ("LiquidBlock", "Table"),
     ("MovingPistonBlock", "MovedBlock"),
 ];
-const AFTER_BREAK_RULES: [(&str, &str); 8] = [
+const AFTER_BREAK_RULES: [(&str, &str); 6] = [
     ("SpawnerBlock", "Spawner"),
     ("BlockBehaviour", "Nothing"),
     ("InfestedBlock", "Infestation"),
     ("DropExperienceBlock", "Experience"),
+    ("DropExperienceEntityBlock", "Experience"),
     ("RedStoneOreBlock", "Experience"),
-    ("SculkCatalystBlock", "Experience"),
-    ("SculkSensorBlock", "Experience"),
-    ("SculkShriekerBlock", "Experience"),
 ];
 const BLOCK_FIELDS: usize = 33;
 const CLONE_ITEM_FIELD: usize = 32;
@@ -581,25 +583,21 @@ fn block(value: &Value) -> String {
 
 fn state(value: &Value) -> String {
     let fields = list(value, "state fields");
-    let [sound, volume, pitch, center, rigid, fluid, fall_sound] = &fields[..] else {
-        panic!("an extracted state is [sound, volume, pitch, center, rigid, fluid, fall sound]");
+    let [center, rigid, fluid] = &fields[..] else {
+        panic!("an extracted state is [center, rigid, fluid]");
     };
     format!(
-        "StateInteraction {{ place_sound: {}, volume: {}, pitch: {}, center: {}, rigid: {}, fluid: {}, fall_sound: {} }}",
-        number(sound),
-        float(volume),
-        float(pitch),
+        "StateInteraction {{ center: {}, rigid: {}, fluid: {} }}",
         number(center),
         number(rigid),
         number(fluid),
-        number(fall_sound),
     )
 }
 
 fn item(value: &Value) -> String {
     let fields = list(value, "item fields");
-    let [class, block, wall, attachment, enabled, places_fluid, dispenses, use_class, use_on_class, duration_class, fixed_duration, cleaning, steered, steer_damage, place_sound, name_class, description, destroyed_class, click_class, applies_to_signs, map, banner] = &fields[..] else {
-        panic!("an extracted item is [class, block, wall, attachment, enabled, places fluid, dispenses, use, useOn, getUseDuration, fixed duration, cauldron cleaning, steered type, steer damage, place sound, getName, description id, onDestroyed, overrideStackedOnOther, is a sign applicator, is a map, is a banner]");
+    let [class, block, wall, attachment, enabled, places_fluid, use_class, use_on_class, duration_class, fixed_duration, cleaning, steered, steer_damage, place_sound, name_class, description, destroyed_class, click_class, applies_to_signs, map, banner] = &fields[..] else {
+        panic!("an extracted item is [class, block, wall, attachment, enabled, places fluid, use, useOn, getUseDuration, fixed duration, cauldron cleaning, steered type, steer damage, place sound, getName, description id, onDestroyed, overrideStackedOnOther, is a sign applicator, is a map, is a banner]");
     };
     let name = match hooked(&ITEM_NAME_RULES, "getName", text(name_class)) {
         rule if rule == "Default" || rule == "Air" || rule == "Compass" => rule,
@@ -629,13 +627,12 @@ fn item(value: &Value) -> String {
         hooked(&ITEM_PLACE_RULES, "the item placement", text(class))
     };
     format!(
-        "ItemInteraction {{ block: {}, wall: {}, attachment: {}, enabled: {}, places_fluid: {}, has_dispense_behavior: {}, spawn_egg: {}, place: ItemPlaceRule::{place}, use_rule: ItemUseRule::{}, use_on: ItemUseOnRule::{}, use_duration: {use_duration}, cleaning: CauldronCleaning::{}, steering: {steering}, sign_applicator: SignApplicator::{}, place_sound: {place_sound}, name: ItemNameRule::{name}, destroyed: DestroyedRule::{destroyed}, bundle_clicks: {bundle_clicks}, map: {}, banner: {} }}",
+        "ItemInteraction {{ block: {}, wall: {}, attachment: {}, enabled: {}, places_fluid: {}, spawn_egg: {}, place: ItemPlaceRule::{place}, use_rule: ItemUseRule::{}, use_on: ItemUseOnRule::{}, use_duration: {use_duration}, cleaning: CauldronCleaning::{}, steering: {steering}, sign_applicator: SignApplicator::{}, place_sound: {place_sound}, name: ItemNameRule::{name}, destroyed: DestroyedRule::{destroyed}, bundle_clicks: {bundle_clicks}, map: {}, banner: {} }}",
         number(block),
         number(wall),
         number(attachment),
         flag(enabled),
         flag(places_fluid),
-        flag(dispenses),
         text(class) == "SpawnEggItem",
         hooked(&ITEM_USE_RULES, "Item.use", text(use_class)),
         hooked(&ITEM_USE_ON_RULES, "Item.useOn", text(use_on_class)),

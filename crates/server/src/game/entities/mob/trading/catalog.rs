@@ -6,8 +6,7 @@ use calcite_items::{ItemStack, Patch, decode_exact_components};
 use calcite_java::json::{JsonElement, parse_strict};
 use calcite_loot::decode::LootDecoder;
 use calcite_loot::decode::holders::{identifier, item, tag_key};
-use calcite_java::{hash_map_order, string_hash};
-use calcite_loot::validate::{Part, parts};
+use calcite_loot::validate::{Part, Problem, parts, report};
 use calcite_loot::{IntProvider, LootCondition, LootData, LootFloat, LootFunction};
 
 const VILLAGER_TRADES: &str = "minecraft:villager_trade";
@@ -153,34 +152,24 @@ fn villager_trade<'a>(input: &'a JsonElement, decoder: &'a LootDecoder) -> DataR
 }
 
 fn validated<'a>(trade: VillagerTrade) -> DataResult<'a, VillagerTrade> {
-    let mut checked = vec![(".wants.count", Part::Int(&trade.wants.count))];
+    let mut checked = vec![("wants.count", Part::Int(&trade.wants.count))];
     if let Some(cost) = &trade.additional_wants {
-        checked.push((".additional_wants.count", Part::Int(&cost.count)));
+        checked.push(("additional_wants.count", Part::Int(&cost.count)));
     }
-    checked.push((".max_uses", Part::Int(&trade.max_uses)));
-    checked.push((".reputation_discount", Part::Float(&trade.reputation_discount)));
-    checked.push((".xp", Part::Int(&trade.xp)));
+    checked.push(("max_uses", Part::Int(&trade.max_uses)));
+    checked.push(("reputation_discount", Part::Float(&trade.reputation_discount)));
+    checked.push(("xp", Part::Int(&trade.xp)));
     if let Some(predicate) = &trade.merchant_predicate {
-        checked.push((".merchant_predicate", Part::Condition(predicate)));
+        checked.push(("merchant_predicate", Part::Gate(predicate)));
     }
     if let Some(modifier) = &trade.given_item_modifier {
-        checked.push((".given_item_modifier", Part::Function(modifier)));
+        checked.push(("given_item_modifier", Part::Function(modifier)));
     }
-    let problems = parts(&LootData::default(), TRADE_PARAMS, &checked);
-    if problems.is_empty() {
+    let errors: Vec<Problem> = parts(&LootData::default(), TRADE_PARAMS, &checked).into_iter().filter(|problem| problem.error).collect();
+    if errors.is_empty() {
         return DataResult::Success(trade);
     }
-    let mut grouped: Vec<(String, Vec<String>)> = Vec::new();
-    for problem in problems {
-        match grouped.iter_mut().find(|(path, _)| *path == problem.path) {
-            Some((_, descriptions)) if descriptions.contains(&problem.description) => {}
-            Some((_, descriptions)) => descriptions.push(problem.description),
-            None => grouped.push((problem.path, vec![problem.description])),
-        }
-    }
-    let hashes: Vec<i32> = grouped.iter().map(|(path, _)| string_hash(path)).collect();
-    let lines: Vec<String> = hash_map_order(&hashes).into_iter().map(|index| format!(" at {}: {}", grouped[index].0, grouped[index].1.join("; "))).collect();
-    let report = lines.join("\n");
+    let report = report(&errors);
     DataResult::error(move || format!("Validation error: {report}"))
 }
 

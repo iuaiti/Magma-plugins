@@ -29,7 +29,7 @@ pub(super) fn update_shape<L: ShapeLevel + ?Sized>(
         ShapeClass::Leaves => {
             update.waterlogged_tick(level, state);
             let distance = leaf_distance(neighbor).unwrap_or(7) + 1;
-            if distance != 1 || property(state, "distance").and_then(|own| own.parse().ok()) != Some(distance) {
+            if property(state, "distance").and_then(|own| own.parse().ok()) != Some(distance) {
                 level.schedule_block_tick(position, state.block(), 1);
             }
             Some(state)

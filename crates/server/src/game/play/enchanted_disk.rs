@@ -28,7 +28,10 @@ fn holds(level: &Level, obstacles: &[Aabb], test: &DiskTest, pos: [i32; 3]) -> b
         DiskTest::All(tests) => tests.iter().all(|test| holds(level, obstacles, test, pos)),
         DiskTest::BlockTag { offset: by, tag } => has_tag(level.block(offset(pos, *by)), tag),
         DiskTest::Blocks { offset: by, blocks } => blocks.contains(&u32::from(level.block(offset(pos, *by)).block().id())),
-        DiskTest::Fluids { offset: by, fluids } => fluids.contains(&level.block(offset(pos, *by)).fluid_state().kind().id()),
+        DiskTest::Fluids { offset: by, fluids, state } => {
+            let fluid = level.block(offset(pos, *by)).fluid_state();
+            fluids.contains(&fluid.kind().id()) && state.matches(fluid)
+        }
         DiskTest::Unobstructed { .. } => {
             let cell = Aabb::of_block(pos);
             !obstacles.iter().any(|obstacle| obstacle.intersects(&cell))

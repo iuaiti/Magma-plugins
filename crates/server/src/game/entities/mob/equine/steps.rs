@@ -22,7 +22,7 @@ const LLAMA_STEP: &str = "minecraft:entity.llama.step";
 const LLAMA_STEP_PITCH: f32 = 1.0;
 
 fn step(sound: &str, volume: f32, pitch: f32, position: [f64; 3]) -> Footstep {
-    Footstep { sound: sound_id(sound), volume, pitch, position }
+    Footstep { sound: sound_id(sound).into(), volume, pitch, position }
 }
 
 pub fn step_sounds(entity: &mut Entity, state: BlockState, above: BlockState, position: [f64; 3]) -> Vec<Footstep> {
@@ -36,8 +36,8 @@ pub fn step_sounds(entity: &mut Entity, state: BlockState, above: BlockState, po
         return Vec::new();
     }
     let sounding = if above.block().name() == SNOW { above } else { state };
-    let sound_type = sounding.sound_type();
-    let (volume, pitch) = (sound_type.volume * STEP_VOLUME, sound_type.pitch);
+    let sounds = sounding.sounds();
+    let (volume, pitch) = (sounds.volume * STEP_VOLUME, sounds.pitch);
     let breed = breed_of(entity);
     let baby = mob_mut(&mut entity.behavior).baby();
     if !entity.passengers.is_empty() && breed.gallops() {
@@ -45,14 +45,14 @@ pub fn step_sounds(entity: &mut Entity, state: BlockState, above: BlockState, po
         steed.gallop_counter += 1;
         let counter = steed.gallop_counter;
         if counter > GALLOP_START && counter % GALLOP_EVERY == 0 {
-            return gallop(entity, breed, baby, (sound_type.volume, pitch), position);
+            return gallop(entity, breed, baby, (sounds.volume, pitch), position);
         }
         if counter <= GALLOP_START {
             return vec![step(STEP_WOOD, volume, pitch, position)];
         }
         return Vec::new();
     }
-    if sounding.has_wooden_sound() {
+    if sounding.has_wooden_sounds() {
         return vec![step(STEP_WOOD, volume, pitch, position)];
     }
     vec![step(breed.step_sound(baby), volume, pitch, position)]

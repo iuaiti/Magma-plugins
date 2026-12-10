@@ -1,3 +1,4 @@
+use calcite_data::FluidType;
 use calcite_items::{ItemStack, Patch};
 use calcite_protocol::play::EntityValue;
 
@@ -143,9 +144,9 @@ pub fn tick_motion(entity: &mut Entity, world: &World, level: usize, effects: &m
     let old_position = entity.body.position;
     let old_delta = entity.body.delta;
     let gravity = entity.gravity(GRAVITY);
-    if entity.in_water() && entity.fluid_height(true) > FLOATING_DEPTH {
+    if entity.in_water() && entity.fluid_height(FluidType::is_water) > FLOATING_DEPTH {
         float(entity, WATER_DRAG);
-    } else if entity.in_lava() && entity.fluid_height(false) > FLOATING_DEPTH {
+    } else if entity.in_lava() && entity.fluid_height(FluidType::is_lava) > FLOATING_DEPTH {
         float(entity, LAVA_DRAG);
     } else {
         entity.apply_gravity(gravity);
@@ -168,7 +169,6 @@ pub fn tick_motion(entity: &mut Entity, world: &World, level: usize, effects: &m
         let physique = physique(entity);
         let delta = entity.body.delta;
         entity.body.move_by(&place, &physique, delta);
-        super::landing::land_inert(entity, world, level, effects);
         entity.apply_block_effects(world, level, old_position, effects);
         let mut ground_friction = AIR_DRAG;
         if entity.body.on_ground {

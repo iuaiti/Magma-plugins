@@ -11,7 +11,6 @@ pub struct PackConfig {
     pub default_features: Vec<String>,
     pub game_test_excluded_features: Vec<String>,
     pub default_enabled: Vec<String>,
-    pub format: [i32; 2],
     pub last_pre_minor_format: i32,
     pub vanilla_id: String,
     pub folder: String,

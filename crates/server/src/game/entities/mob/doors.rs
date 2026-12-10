@@ -4,6 +4,7 @@ use calcite_data::{BlockState, UseRule};
 use calcite_protocol::play;
 
 use super::view::MobCtx;
+use crate::game::entities::data::SILENT;
 use crate::game::entities::tick::Effect;
 use crate::world::interaction::is_true;
 
@@ -67,6 +68,6 @@ impl DoorBreakerView for MobCtx<'_> {
     }
 
     fn break_door(&mut self, door: [i32; 3]) {
-        self.strike(Effect::BreakDoor(door));
+        self.strike(Effect::BreakDoor(door, self.data.boolean(SILENT)));
     }
 }

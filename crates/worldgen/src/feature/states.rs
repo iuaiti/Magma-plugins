@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_data::{BlockState, Direction};
 
 use calcite_random::RandomSource;
@@ -98,6 +99,10 @@ fn randomized(state: BlockState, name: &str, values: &IntDef, random: &mut impl 
     if !property.values().iter().all(|value| value.parse::<i32>().is_ok()) {
         return state;
     }
+    let supported = |value: i32| property.values().iter().any(|known| *known == value.to_string());
+    if !(values.min_inclusive()..=values.max_inclusive()).all(supported) {
+        return state;
+    }
     let value = values.sample(random).to_string();
     let index = property
         .values()
@@ -124,7 +129,7 @@ fn noise_at(noise: &'static ProviderNoise, [x, y, z]: [i32; 3], scale: f64) -> f
 }
 
 fn state_index(count: usize, value: f32) -> usize {
-    let placement = ((1.0 + value) / 2.0).clamp(0.0, 0.9999);
+    let placement = ((1.0 + value) / 2.0).java_clamp(0.0, 0.9999);
     (placement * count as f32) as usize
 }
 

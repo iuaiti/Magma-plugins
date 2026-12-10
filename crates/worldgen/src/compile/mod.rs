@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use crate::definition::DefId;
 use crate::interval::Interval;
+use crate::providers::Generation;
 use crate::sampler::{NodeId, Program};
 use crate::seeding::Seeding;
 
@@ -23,6 +24,7 @@ struct Prepared {
 
 pub struct Compiler<'s> {
     seeding: &'s Seeding,
+    anchors: Generation,
     arena: Arena,
     prepared: Vec<Prepared>,
     cache_keys: HashMap<DefId, u32>,
@@ -40,9 +42,10 @@ pub struct Function {
 }
 
 impl<'s> Compiler<'s> {
-    pub fn new(seeding: &'s Seeding) -> Compiler<'s> {
+    pub fn new(seeding: &'s Seeding, anchors: Generation) -> Compiler<'s> {
         Compiler {
             seeding,
+            anchors,
             arena: Arena::default(),
             prepared: Vec::new(),
             cache_keys: HashMap::new(),

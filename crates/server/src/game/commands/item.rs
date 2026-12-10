@@ -130,7 +130,7 @@ fn write_targets(game: &mut Game, context: &Ctx, access: Access, written: Writte
     let mut provider = ItemProvider::new(items, distribution(&game.shared.commands, context));
     let mut counters = Counters::default();
     let selected = counters.add();
-    let selector = Selector::tracking(written == Written::Modified, selected);
+    let selector = Selector::tracking(selected);
     let mut tracker = Tracker::default();
     for &target in &targets {
         let mut slots = CommandSlots {
@@ -259,7 +259,7 @@ fn source_items(game: &mut Game, context: &Ctx) -> Result<Vec<ItemStack>, Comman
     let slots = slot_source(context, SOURCE_SLOTS);
     let from_block = source_kind(&game.shared.commands, context) == BLOCK;
     let items = source_slot_items(game, context, from_block, slots)?;
-    if items.is_empty() {
+    if items.is_empty() && !matches!(distribution(&game.shared.commands, context), Distribution::Override) {
         return Err(no_such_source_slot(slots));
     }
     let items = items.into_iter().map(|stack| stack.unwrap_or_else(empty_slot));

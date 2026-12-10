@@ -1,6 +1,6 @@
 use super::walk::{HORIZONTAL, clockwise};
 use super::{EvaluatorKind, Search};
-use crate::java::max_f32;
+use calcite_math::java_max;
 use crate::path_type::PathType;
 use crate::pos::floor;
 use crate::tuning::tuning;
@@ -65,7 +65,7 @@ impl<W: PathWorld> Search<'_, W> {
         let id = self.get_node(x, y, z);
         let node = self.node_mut(id);
         node.path_type = path_type;
-        node.cost_malus = max_f32(node.cost_malus, cost);
+        node.cost_malus = java_max(node.cost_malus, cost);
         if dry {
             node.cost_malus += tuning().swim.dry_breach_malus;
         }

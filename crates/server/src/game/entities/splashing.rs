@@ -116,6 +116,7 @@ impl Game {
                 let mut others = Vec::new();
                 self.with_arena(connection, &mut others, |player, arena| player.apply_instant_effect(effect.effect, strength, source, arena));
                 self.broadcast_from(connection, &others);
+                self.flush_signals(connection);
             }
             Member::Entity(id) => {
                 self.affect_mob(level, id, |entity, place, effects| mob::apply_instant_effect(entity, effect.effect, strength, source, place, effects));
@@ -134,6 +135,7 @@ impl Game {
                 let mut others = Vec::new();
                 self.with_arena(connection, &mut others, |player, arena| player.add_effect_from(instance, facts.as_ref(), arena));
                 self.broadcast_from(connection, &others);
+                self.flush_signals(connection);
             }
             Member::Entity(id) => {
                 self.affect_mob(level, id, |entity, _, effects| mob::add_effect(entity, instance, effects));

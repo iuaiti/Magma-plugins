@@ -1,10 +1,11 @@
 use calcite_java::mth::{cos, floor, sin};
+use calcite_data::Block;
 use calcite_random::RandomSource;
 
 use crate::feature::level::FeatureLevel;
 use crate::chunk::HeightmapKind;
 use crate::feature::blocks::{block, tag};
-use crate::feature::defs::LargeDripstoneDef;
+use crate::feature::defs::LargeSpeleothemDef;
 use crate::feature::kinds::speleothem::{column, is_base, is_empty_or_water, is_empty_or_water_or_lava};
 
 const UPDATE_CLIENTS: u32 = 2;
@@ -29,7 +30,8 @@ impl Wind {
     }
 }
 
-struct Dripstone {
+struct LargeSpeleothem {
+    base: Block,
     root: [i32; 3],
     up: bool,
     radius: i32,
@@ -64,7 +66,7 @@ fn mostly_in_stone<L: FeatureLevel>(region: &L, center: [i32; 3], radius: i32) -
     true
 }
 
-impl Dripstone {
+impl LargeSpeleothem {
     fn height_at(&self, radius: f32) -> i32 {
         speleothem_height(f64::from(radius), f64::from(self.radius), self.scale, self.bluntness) as i32
     }
@@ -89,7 +91,7 @@ impl Dripstone {
     }
 
     fn place<L: FeatureLevel>(&self, region: &mut L, random: &mut L::Random, wind: &Wind) {
-        let dripstone = block("minecraft:dripstone_block").default_state();
+        let base = self.base.default_state();
         let stone = tag("minecraft:base_stone_overworld");
         for dx in -self.radius..=self.radius {
             for dz in -self.radius..=self.radius {
@@ -117,7 +119,7 @@ impl Dripstone {
                     let state = region.block(adjusted);
                     if is_empty_or_water_or_lava(state) {
                         left_stone = true;
-                        region.set_block(random, adjusted, dripstone, UPDATE_CLIENTS);
+                        region.set_block(random, adjusted, base, UPDATE_CLIENTS);
                     } else if left_stone && stone.contains(state.block()) {
                         break;
                     }
@@ -129,14 +131,14 @@ impl Dripstone {
     }
 }
 
-pub fn place<L: FeatureLevel>(def: &LargeDripstoneDef, region: &mut L, random: &mut L::Random, origin: [i32; 3]) -> bool {
+pub fn place<L: FeatureLevel>(def: &LargeSpeleothemDef, region: &mut L, random: &mut L::Random, origin: [i32; 3]) -> bool {
     if !is_empty_or_water(region.block(origin)) {
         return false;
     }
-    let base = block("minecraft:dripstone_block");
+    let base = def.base.get();
     let lava = block("minecraft:lava");
     let edge = |state| is_base(state, base, &def.replaceable) || calcite_data::BlockState::block(state) == lava;
-    let Some([Some(floor_y), Some(ceiling_y)]) = column(region, origin, def.search_range, edge) else {
+    let Some([Some(floor_y), Some(ceiling_y)]) = column(region, origin, def.search_range, is_empty_or_water, edge) else {
         return false;
     };
     let height = ceiling_y - floor_y - 1;
@@ -148,21 +150,23 @@ pub fn place<L: FeatureLevel>(def: &LargeDripstoneDef, region: &mut L, random: &
     let max_radius = by_height.max(min).min(max);
     let radius = random.next_int_bounded(max_radius - min + 1) + min;
     let at = |y: i32| [origin[0], y, origin[2]];
-    let mut stalactite = Dripstone {
+    let mut stalactite = LargeSpeleothem {
+        base,
         root: at(ceiling_y - 1),
         up: false,
         radius,
         bluntness: f64::from(def.stalactite_bluntness.sample(random)),
         scale: f64::from(def.height_scale.sample(random)),
     };
-    let mut stalagmite = Dripstone {
+    let mut stalagmite = LargeSpeleothem {
+        base,
         root: at(floor_y + 1),
         up: true,
         radius,
         bluntness: f64::from(def.stalagmite_bluntness.sample(random)),
         scale: f64::from(def.height_scale.sample(random)),
     };
-    let windy = |drip: &Dripstone| drip.radius >= def.wind_radius && drip.bluntness >= f64::from(def.wind_bluntness);
+    let windy = |drip: &LargeSpeleothem| drip.radius >= def.wind_radius && drip.bluntness >= f64::from(def.wind_bluntness);
     let wind = if windy(&stalactite) && windy(&stalagmite) {
         let speed = def.wind_speed.sample(random);
         let direction = random.next_float() * std::f32::consts::PI;

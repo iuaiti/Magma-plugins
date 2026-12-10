@@ -72,6 +72,8 @@ pub fn install(registries: &[LoadedRegistry]) {
     install_timelines(crate::fast_timelines::timelines(find(registries, "minecraft:timeline")));
     install_enchantments(crate::fast_enchantments::enchantments(find(registries, "minecraft:enchantment")));
     install_block_transformers(crate::fast_transformers::transformers(find(registries, "minecraft:block_transformer")));
+    calcite_data::install_block_sound_sets(crate::fast_sounds::block_sound_sets(find(registries, "minecraft:block_sound_set")));
+    calcite_data::install_dispense_behaviors(crate::fast_dispensing::dispense_behaviors(find(registries, "minecraft:dispense_behavior")));
     install_sulfur_cube_archetypes(crate::fast_archetypes::archetypes(find(registries, "minecraft:sulfur_cube_archetype")));
     install_attribute_defaults(calcite_data::environment_attributes().iter().map(crate::fast_environment::default_value).collect());
     install_biome_attributes(find(registries, BIOMES).entries.iter().map(|entry| crate::fast_environment::attribute_map(entry.value.at(1))).collect());

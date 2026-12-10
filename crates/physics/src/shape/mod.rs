@@ -11,7 +11,8 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use crate::aabb::Aabb;
-use crate::java::{clamp, floor};
+use crate::java::floor;
+use calcite_math::java_clamp;
 use crate::tables::SHAPES;
 
 pub use collide::collide_all;
@@ -138,7 +139,7 @@ impl VoxelShape {
         let data = self.data();
         let size = data.sizes[axis];
         if data.cube && !self.moved {
-            return floor(clamp(value * f64::from(size), -1.0, f64::from(size)));
+            return floor(java_clamp(value * f64::from(size), -1.0, f64::from(size)));
         }
         let mut from = 0;
         let mut length = size + 1;
@@ -217,7 +218,7 @@ impl VoxelShape {
     pub fn closest_point_to(&self, point: [f64; 3]) -> Option<[f64; 3]> {
         let mut closest: Option<[f64; 3]> = None;
         for part in self.boxes() {
-            let candidate = [0, 1, 2].map(|axis| clamp(point[axis], part.min[axis], part.max[axis]));
+            let candidate = [0, 1, 2].map(|axis| java_clamp(point[axis], part.min[axis], part.max[axis]));
             if closest.is_none_or(|best| crate::vec::distance_squared(point, candidate) < crate::vec::distance_squared(point, best)) {
                 closest = Some(candidate);
             }

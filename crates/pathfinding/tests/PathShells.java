@@ -107,7 +107,7 @@ final class PathShells {
         net.minecraft.server.MinecraftServer server;
 
         ShellLevel() {
-            super(null, null, null, null, null, null, false, 0L, null, false);
+            super(null, null, null, null, null, null, null, false);
         }
 
         static int index(int x, int y, int z) {

@@ -36,6 +36,7 @@ const AUTHENTICATOR_PREFIX: &str = "[User Authenticator #";
 const HARNESS_FOLDER: &str = "/crates/server/tests/network_parity/";
 const REPOSITORY: &str = "<repository>";
 const POOLED_THREADS: [&str; 2] = ["[Worker-Main-", "[Chat-Filter-Worker-"];
+const CONTEXT_KEYS: &str = " in context [";
 
 pub fn compare(vanilla: &Path, ours: &Path) -> Vec<String> {
     let vanilla_records = records(vanilla);
@@ -217,7 +218,25 @@ fn normalize(record: &str) -> String {
     }
     masked.push_str(rest);
     let timed = super::profiling::masked_profiling(&masked);
-    sorted_rule_choices(&super::debug_trace::masked_trace_name(&masked_game_time(&masked_worker(&masked_identity(&masked_repository(&timed))))))
+    sorted_context_keys(&sorted_rule_choices(&super::debug_trace::masked_trace_name(&masked_game_time(&masked_worker(&masked_identity(&masked_repository(&timed)))))))
+}
+
+fn sorted_context_keys(record: &str) -> String {
+    let mut sorted = String::with_capacity(record.len());
+    let mut rest = record;
+    while let Some(start) = rest.find(CONTEXT_KEYS) {
+        let open = start + CONTEXT_KEYS.len();
+        let Some(close) = rest[open..].find(']') else {
+            break;
+        };
+        let mut keys: Vec<&str> = rest[open..open + close].split(", ").collect();
+        keys.sort_unstable_by_key(|key| key.trim_start_matches('!'));
+        sorted.push_str(&rest[..open]);
+        sorted.push_str(&keys.join(", "));
+        rest = &rest[open + close..];
+    }
+    sorted.push_str(rest);
+    sorted
 }
 
 fn masked_repository(record: &str) -> String {

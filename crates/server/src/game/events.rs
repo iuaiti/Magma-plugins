@@ -4,10 +4,10 @@ use calcite_protocol::play::Serverbound;
 
 use super::configuration::{ConfigurationListener, Reply};
 use super::login::LoginListener;
-use super::play::{self, Handled, StoreFacts, packet_report};
+use super::play::{self, Handled, PlayListener, StoreFacts, packet_report};
 use super::{Game, Listener, Peer};
 use crate::game::commands::CommandSource;
-use crate::messages::Event;
+use crate::messages::{Event, packet_error};
 use crate::uncaught::suppressing;
 use calcite_loot::Escaped;
 
@@ -152,9 +152,11 @@ impl Game {
                 };
                 let name = packet_report::describe(&packet);
                 let handled = suppressing(|| player.handle(packet, now, &peer.commands, &mut self.shared, &mut followups, (&mut scores, &obstacles)));
+                let mut failed = false;
                 let handled = handled.unwrap_or_else(|Escaped(exception)| {
                     packet_report::suppress_error(&name, &exception);
                     followups.clear();
+                    failed = true;
                     Handled::Done
                 });
                 player.set_colliders(Vec::new());
@@ -172,11 +174,15 @@ impl Game {
                         self.submit_task(id, followup);
                     } else if let Err(Escaped(exception)) = suppressing(|| self.follow_up(id, followup)) {
                         packet_report::suppress_error(&name, &exception);
+                        failed = true;
                         break;
                     }
                 }
+                let failed = failed || self.player_mut(id).is_some_and(PlayListener::take_packet_failure);
                 if let Handled::Kicked(reason) = handled {
                     self.disconnect(id, reason);
+                } else if failed {
+                    self.disconnect(id, packet_error());
                 }
             }
             Event::Closed { id, reason } => self.closed(id, reason),

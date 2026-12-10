@@ -52,6 +52,10 @@ impl Game {
                 self.send_level_events(level);
             }
             Outcome::StampEgg(pos) => self.stamp_turtle_egg(level, pos),
+            Outcome::CrackIce(pos) => {
+                self.shared.world.levels[level].step_on_brittle_ice(pos);
+                self.send_level_events(level);
+            }
             Outcome::SensorStep(pos, position, source) => {
                 let source = self.online_source(source);
                 self.shared.world.levels[level].step_on_sensor(pos, position, source);
@@ -74,7 +78,7 @@ impl Game {
     fn honey_slide(&mut self, level: usize, entity: Option<i32>, (at, source, silent): ([f64; 3], i32, bool)) {
         let random = &mut self.shared.world.levels[level].random;
         if random.next_int_bounded(HONEY_CHANCE) == 0 && !silent {
-            let sound = Footstep { sound: sound_id(HONEY_SLIDE_SOUND), volume: 1.0, pitch: 1.0, position: at };
+            let sound = Footstep { sound: sound_id(HONEY_SLIDE_SOUND).into(), volume: 1.0, pitch: 1.0, position: at };
             self.play_footstep(level, &sound, source, None);
         }
         let random = &mut self.shared.world.levels[level].random;

@@ -26,9 +26,6 @@
       {"type": "minecraft:copy_custom_data", "source": {"type": "minecraft:storage", "source": "entities:empty"}, "ops": [
         {"source": "a", "target": "a", "op": "replace"}
       ]}
-    ]}]},
-    {"rolls": 1, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "modifier": [
-      {"type": "minecraft:copy_custom_data", "source": "block_entity", "ops": [{"source": "id", "target": "id", "op": "replace"}]}
     ]}]}
   ]
 }

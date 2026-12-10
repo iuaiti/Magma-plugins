@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_ai::PlayerGlimpse;
 use calcite_items::{EquipmentSlot, ItemStack};
 
@@ -31,7 +32,7 @@ pub fn visibility<'a>((discrete, invisible): (bool, bool), worn: impl Fn(Equipme
             }
         }
     }
-    visibility.clamp(0.0, MAX_VISIBILITY)
+    visibility.java_clamp(0.0, MAX_VISIBILITY)
 }
 
 pub struct Veil {

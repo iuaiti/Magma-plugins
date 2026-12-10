@@ -27,7 +27,7 @@ const SCRAPE_EVENT: i32 = 3005;
 const DROP_HEIGHT: f64 = 1.5;
 
 fn entity_sound(entity: &Entity, name: &str, source: i32) -> Effect {
-    let sound = Footstep { sound: sound_id(name), volume: 1.0, pitch: 1.0, position: entity.body.position };
+    let sound = Footstep { sound: sound_id(name).into(), volume: 1.0, pitch: 1.0, position: entity.body.position };
     Effect::Heard(Heard { sound, source, entity: true, except: None })
 }
 
@@ -83,7 +83,7 @@ pub fn interact(entity: &mut Entity, player: &Interactor) -> Option<Interacted> 
     let next = copper_golem(entity)?.next_weathering_tick;
     if held_is(player.held, HONEYCOMB) && next != IGNORE_WEATHERING {
         let block = entity.body.block_position();
-        let sound = Footstep { sound: sound_id(WAX_ON_SOUND), volume: 1.0, pitch: 1.0, position: block_center(block) };
+        let sound = Footstep { sound: sound_id(WAX_ON_SOUND).into(), volume: 1.0, pitch: 1.0, position: block_center(block) };
         let effects = vec![Effect::LevelEvent(WAX_ON_EVENT, block, 0), Effect::Heard(Heard { sound, source: SOUND_SOURCE_BLOCKS, entity: false, except: None })];
         copper_golem_mut(entity)?.next_weathering_tick = IGNORE_WEATHERING;
         return Some(Interacted { swing: Some(Swing::Server), held: Held::Used, effects });

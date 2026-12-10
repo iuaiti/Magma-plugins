@@ -4,7 +4,8 @@ use calcite_data::{BlockState, Direction};
 
 use crate::context::CollisionContext;
 use crate::getter::BlockGetter;
-use crate::java::{clamp, seed};
+use crate::java::seed;
+use calcite_math::java_clamp;
 use crate::shape::{BooleanOp, VoxelShape, box_shape, join, join_is_not_empty};
 use crate::tables::{BLOCK_SHAPE_RULES, BlockShapeRule, SHAPES, STATE_SHAPES, StateShapes};
 
@@ -55,8 +56,8 @@ pub fn offset(state: BlockState, [x, _, z]: [i32; 3]) -> [f64; 3] {
     let seed = seed(x, 0, z);
     let step = |shift: i64| f64::from((seed >> shift & 15) as f32 / OFFSET_STEPS);
     let horizontal = f64::from(rule.max_horizontal);
-    let x = clamp((step(0) - OFFSET_CENTER) * OFFSET_SCALE, -horizontal, horizontal);
-    let z = clamp((step(8) - OFFSET_CENTER) * OFFSET_SCALE, -horizontal, horizontal);
+    let x = java_clamp((step(0) - OFFSET_CENTER) * OFFSET_SCALE, -horizontal, horizontal);
+    let z = java_clamp((step(8) - OFFSET_CENTER) * OFFSET_SCALE, -horizontal, horizontal);
     let y = if rule.offset == OFFSET_XYZ { (step(4) - 1.0) * f64::from(rule.max_vertical) } else { 0.0 };
     [x, y, z]
 }

@@ -1,28 +1,40 @@
-use std::io::{self, ErrorKind};
-
-use rsa::pkcs8::DecodePublicKey;
-use rsa::PublicKey;
-use calcite_protocol::crypto::SECRET_BYTES;
-use calcite_protocol::login::{self, EncryptionRequest};
+use calcite_data::PROTOCOL_VERSION;
+use calcite_protocol::crypto::Cipher;
+use calcite_protocol::login::{self, KeyRequest};
+use calcite_protocol::session_keys::{CLIENT_SIDE, KeyPair, SIGNATURE_BYTES, SessionInfo, stream_ivs};
 
 pub struct KeyAnswer {
-    pub secret: Vec<u8>,
-    pub packet: Vec<u8>,
+    pub public_key: Vec<u8>,
+    pub signature: [u8; SIGNATURE_BYTES],
+    pub join_id: String,
+    pub cipher: Cipher,
 }
 
-pub fn new_secret() -> Vec<u8> {
-    let mut secret = vec![0u8; SECRET_BYTES];
-    getrandom::fill(&mut secret).expect("the system random source works");
-    secret
+impl KeyAnswer {
+    pub fn packet(&self) -> Vec<u8> {
+        login::key(&self.public_key, &self.signature)
+    }
 }
 
-pub fn answer(request: &EncryptionRequest, secret: Vec<u8>, challenge: &[u8]) -> io::Result<KeyAnswer> {
-    let key = PublicKey::from_public_key_der(&request.public_key)
-        .map_err(|error| io::Error::new(ErrorKind::InvalidData, error.to_string()))?;
-    let encrypt = |data: &[u8]| {
-        key.pkcs1v15_encrypt(data)
-            .map_err(|error| io::Error::new(ErrorKind::InvalidInput, error.to_string()))
+pub fn answer(request: &KeyRequest, name: &str) -> Option<KeyAnswer> {
+    let pair = KeyPair::generate();
+    let info = SessionInfo {
+        protocol: PROTOCOL_VERSION,
+        salt: request.salt,
+        authenticate: request.authenticate,
     };
-    let packet = login::key(&encrypt(&secret)?, &encrypt(challenge)?);
-    Ok(KeyAnswer { secret, packet })
+    let keys = pair.session_keys(info, CLIENT_SIDE, name, &request.server_id, &request.public_key)?;
+    let signature = keys.integrity_digest();
+    let ivs = stream_ivs(&signature);
+    Some(KeyAnswer {
+        public_key: pair.public().encoded().to_vec(),
+        signature,
+        join_id: keys.authentication_digest(),
+        cipher: Cipher::new(
+            &keys.inbound_key(CLIENT_SIDE),
+            &ivs.server_to_client,
+            &keys.outbound_key(CLIENT_SIDE),
+            &ivs.client_to_server,
+        ),
+    })
 }

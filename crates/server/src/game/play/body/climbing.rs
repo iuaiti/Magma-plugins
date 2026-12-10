@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use super::physique::{Grip, Physique};
 use super::{Body, Place, X, Y, Z};
 use crate::world::interaction::facing;
@@ -57,6 +58,6 @@ impl Body {
         if y < 0.0 && !in_scaffolding && physique.ladder_grip {
             y = 0.0;
         }
-        [delta[X].clamp(-limit, limit), y, delta[Z].clamp(-limit, limit)]
+        [delta[X].java_clamp(-limit, limit), y, delta[Z].java_clamp(-limit, limit)]
     }
 }

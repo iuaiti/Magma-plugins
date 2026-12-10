@@ -6,13 +6,20 @@ use super::sulfur::{is_food, swallowable};
 use super::sulfur_fuse::{can_explode, prime, primed};
 use super::sulfur_life::{follow_age, swallowed};
 use super::sulfur_swallow::{equip, shear};
+use crate::game::entities::effect::{Heard, LevelPitch};
 use crate::game::entities::entity::Entity;
 use crate::game::entities::game_event;
 use crate::game::entities::tick::Effect;
+use crate::game::play::body::Footstep;
+use crate::game::sounds::{BLOCKS, PLAYERS};
 
 const SMALL_EAT_SOUND: &str = "minecraft:entity.small_sulfur_cube.eat";
 const FLINT_AND_STEEL: &str = "minecraft:flint_and_steel";
 const FIRE_CHARGE: &str = "minecraft:fire_charge";
+const FLINT_AND_STEEL_SOUND: &str = "minecraft:item.flintandsteel.use";
+const FIRE_CHARGE_SOUND: &str = "minecraft:item.firecharge.use";
+const FLINT_AND_STEEL_PITCH: LevelPitch = LevelPitch::Uniform(0.8, 1.2);
+const FIRE_CHARGE_PITCH: LevelPitch = LevelPitch::Triangle(0.2);
 const SHEARS: &str = "minecraft:shears";
 const TNT_DISABLED: &str = "block.minecraft.tnt.disabled";
 const ENTITY_INTERACT: &str = "minecraft:entity_interact";
@@ -64,8 +71,18 @@ fn ignite(entity: &mut Entity, player: &Interactor) -> Interacted {
     }
     let mut effects = Vec::new();
     prime(entity, false, player.tnt_explodes, &mut effects);
-    let held = Held::SpentThenUsed { worn: held_is(player.held, FLINT_AND_STEEL) };
+    let worn = held_is(player.held, FLINT_AND_STEEL);
+    effects.push(ignite_sound(entity, worn));
+    let held = Held::SpentThenUsed { worn };
     Interacted { swing: Some(Swing::Server), held, effects }
+}
+
+fn ignite_sound(entity: &Entity, flint_and_steel: bool) -> Effect {
+    let (sound, source, pitch) =
+        if flint_and_steel { (FLINT_AND_STEEL_SOUND, PLAYERS, FLINT_AND_STEEL_PITCH) } else { (FIRE_CHARGE_SOUND, BLOCKS, FIRE_CHARGE_PITCH) };
+    let position = entity.body.position.map(|axis| axis.floor() + 0.5);
+    let step = Footstep { sound: sound_id(sound).into(), volume: 1.0, pitch: 1.0, position };
+    Effect::LevelPitched(Heard { sound: step, source, entity: false, except: None }, pitch)
 }
 
 fn shear_with(entity: &mut Entity, player: &Interactor) -> Interacted {
@@ -90,7 +107,7 @@ fn swallow(entity: &mut Entity, player: &Interactor) -> Interacted {
 }
 
 pub fn sheared_by_dispenser(entity: &mut Entity) -> Option<Vec<Effect>> {
-    if !interactive(entity) || !swallowed(entity) {
+    if !interactive(entity) || !swallowed(entity) || primed(entity) {
         return None;
     }
     let mut effects = Vec::new();

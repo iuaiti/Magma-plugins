@@ -17,9 +17,6 @@ game-test-excluded-features = ["minecraft:redstone_experiments", "minecraft:mine
 # The packs a world enables when level.dat lists none (DataPackConfig.DEFAULT).
 default-enabled = ["vanilla"]
 
-# The data pack format this version supports; a pack's min_format and max_format are compared with it.
-format = [121, 0]
-
 # Formats up to this one may still declare pack_format and supported_formats (PackFormat.lastPreMinorVersion for data).
 last-pre-minor-format = 81
 

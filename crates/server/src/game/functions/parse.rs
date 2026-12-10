@@ -3,7 +3,8 @@ use std::rc::Rc;
 use calcite_brigadier::StringReader;
 use calcite_java::character::utf16_len;
 
-use super::super::commands::{Chain, Commands, Source, exception_text, parse_line};
+use super::super::commands::{Chain, Commands, Source, exception_text, parse_line, validate_deferred};
+use super::library::WORKER_THREAD;
 use super::macros::{Macro, MacroEntry};
 use super::template::StringTemplate;
 use super::{Body, CommandFunction, Instantiated, Thrown};
@@ -131,6 +132,9 @@ pub fn from_lines(commands: &Commands, id: &str, lines: &[&str], compilation: &S
         }
         let parsed = parse_line(commands, &line, compilation)
             .map_err(|error| LoadError::argument(format!("Whilst parsing command on line {number}: {}", exception_text(&error))))?;
+        validate_deferred(id, [&parsed], WORKER_THREAD).map_err(|message| LoadError {
+            exceptions: vec![format!("{ILLEGAL_STATE}: {message}")],
+        })?;
         let parsed = Rc::new(parsed);
         match &mut macros {
             Some(entries) => entries.push(MacroEntry::Plain(parsed)),

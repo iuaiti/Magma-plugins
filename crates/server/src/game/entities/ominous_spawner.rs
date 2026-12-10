@@ -67,7 +67,7 @@ pub fn tick(entity: &mut Entity, world: &World, level: usize) -> Vec<Effect> {
     let spawn_after = state(entity).spawn_item_after_ticks;
     if age == spawn_after - WARNING_TICKS {
         let position = block_center(entity.body.block_position());
-        effects.push(Effect::Sound(Footstep { sound: sound_id(ABOUT_TO_SPAWN), volume: 1.0, pitch: 1.0, position }, NEUTRAL));
+        effects.push(Effect::Sound(Footstep { sound: sound_id(ABOUT_TO_SPAWN).into(), volume: 1.0, pitch: 1.0, position }, NEUTRAL));
     }
     if age >= spawn_after {
         effects.push(Effect::SpawnOminousItem);

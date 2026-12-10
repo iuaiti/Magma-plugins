@@ -25,7 +25,7 @@ static EMPTY_CONTEXT: CollisionContext = CollisionContext::Empty { fluids: false
 pub trait OldChunk: BlockGetter {
     fn primed_world_surface_wg(&self, x: i32, z: i32) -> Option<i32>;
 
-    fn noise_biome(&self, quart: [i32; 3]) -> Biome;
+    fn old_biome(&self, block: [i32; 2], quart_y: i32) -> Biome;
 }
 
 struct Ground {
@@ -144,7 +144,7 @@ impl BlendingData {
         if highest >= 0 && highest as usize + 1 < densities.len() {
             let in_cell = (height as f32 + 0.5) % 8.0 / 8.0;
             let amplitude = (1.0 - in_cell) / in_cell;
-            let max = calcite_math::max_f32(amplitude, 1.0) * 0.25;
+            let max = calcite_math::java_max(amplitude, 1.0) * 0.25;
             densities[highest as usize + 1] = -amplitude / max;
             densities[highest as usize] = 1.0 / max;
         }
@@ -154,7 +154,7 @@ impl BlendingData {
     fn biome_column(&self, chunk: &dyn OldChunk, x: i32, z: i32) -> Vec<Biome> {
         let min_quart = self.area.min_y >> 2;
         (0..self.quart_count_per_column())
-            .map(|index| chunk.noise_biome([x >> 2, index + min_quart, z >> 2]))
+            .map(|index| chunk.old_biome([x, z], index + min_quart))
             .collect()
     }
 }

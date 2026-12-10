@@ -12,7 +12,7 @@ const DEFAULT_HOOK_CLASSES: [&str; 2] = ["BlockBehaviour", "Block"];
 const PORTED_HOOKS: [(&str, usize, &[&str]); 5] = [
     ("neighborChanged", 3, &[
         "AbstractSkullBlock", "BaseRailBlock", "BellBlock", "BigDripleafBlock", "CommandBlock", "CopperBulbBlock",
-        "CrafterBlock", "DiodeBlock", "DispenserBlock", "DoorBlock", "FenceGateBlock", "FrostedIceBlock", "HopperBlock",
+        "CrafterBlock", "DiodeBlock", "DispenserBlock", "DoorBlock", "FenceGateBlock", "FrostedIceBlock", "HopperBlock", "JukeboxBlock",
         "LiquidBlock", "NoteBlock", "PistonBaseBlock", "PistonHeadBlock", "RedstoneLampBlock", "RedstoneTorchBlock",
         "RedstoneWireBlock", "ShelfBlock", "SpongeBlock", "StructureBlock", "TestBlock", "TntBlock", "TrapDoorBlock",
     ]),
@@ -33,8 +33,7 @@ const PORTED_HOOKS: [(&str, usize, &[&str]); 5] = [
     ]),
     ("updateIndirectNeighbourShapes", 6, &["RedstoneWireBlock"]),
     ("spawnAfterBreak", 7, &[
-        "DropExperienceBlock", "InfestedBlock", "RedStoneOreBlock", "SculkCatalystBlock", "SculkSensorBlock",
-        "SculkShriekerBlock", "SpawnerBlock",
+        "DropExperienceBlock", "DropExperienceEntityBlock", "InfestedBlock", "RedStoneOreBlock", "SpawnerBlock",
     ]),
 ];
 const PARTICLES: usize = 8;
@@ -49,20 +48,21 @@ const BOUNCE_ON: usize = 16;
 const BOUNCE_RULES: [(&str, &str); 2] = [("Block", "Silent"), ("ShelfMushroomBlock", "ShelfMushroom")];
 const HURTING_FALLS: [&str; 1] = ["AnvilBlock"];
 const QUIET_FALLS: [&str; 2] = ["FallingBlock", ""];
-const FALL_RULES: [(&str, &str); 8] = [
+const FALL_RULES: [(&str, &str); 9] = [
     ("Block", "Default"),
     ("HayBlock", "Hay"),
     ("SlimeBlock", "Slime"),
     ("HoneyBlock", "Honey"),
     ("FarmlandBlock", "Farmland"),
     ("TurtleEggBlock", "TurtleEgg"),
-    ("PointedDripstoneBlock", "PointedDripstone"),
+    ("PointedDripstoneBlock", "Stalagmite"),
+    ("IcicleBlock", "Stalagmite"),
     ("PowderSnowBlock", "PowderSnow"),
 ];
 const DESTROY_EVENT: i32 = 2001;
 const STRAW_BED_DESTROY_EVENT: i32 = 2014;
 const NO_EVENT: i32 = -1;
-const SHAPE_RULES: [(&str, &str); 109] = [
+const SHAPE_RULES: [(&str, &str); 110] = [
     ("BlockBehaviour", "Keep"),
     ("BarrierBlock", "Waterlogged"),
     ("LightBlock", "Waterlogged"),
@@ -141,7 +141,7 @@ const SHAPE_RULES: [(&str, &str); 109] = [
     ("SporeBlossomBlock", "CeilingAttached"),
     ("WallHangingSignBlock", "WallHangingSign"),
     ("LanternBlock", "Lantern"),
-    ("AmethystClusterBlock", "Amethyst"),
+    ("AbstractCrystalClusterBlock", "Amethyst"),
     ("CarpetBlock", "Supported"),
     ("SeaPickleBlock", "Supported"),
     ("ShelfMushroomBlock", "WallAttached"),
@@ -161,6 +161,7 @@ const SHAPE_RULES: [(&str, &str); 109] = [
     ("SpeleothemBlock", "Speleothem"),
     ("MultifaceBlock", "Multiface"),
     ("BeehiveBlock", "Beehive"),
+    ("JukeboxBlock", "Jukebox"),
     ("BigDripleafBlock", "BigDripleaf"),
     ("BigDripleafStemBlock", "BigDripleafStem"),
     ("ChorusFlowerBlock", "ChorusFlower"),

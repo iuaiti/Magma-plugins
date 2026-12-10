@@ -34,7 +34,43 @@ pub static PARAMETER_LIST_DIRECT: Schema =
 static PARAMETER_LIST: Schema = holder(PARAMETER_LIST_REGISTRY, &PARAMETER_LIST_DIRECT);
 
 static CLIMATE_ENTRY: Schema = Schema::Record(&[required("parameters", &PARAMETER_POINT), required("biome", &BIOME_HOLDER)]);
-static CLIMATE_ENTRIES: Schema = Schema::Custom(&Validated { inner: &list(&CLIMATE_ENTRY), check: non_empty_set });
+static CLIMATE_LIST: Schema = Schema::Custom(&Validated { inner: &list(&CLIMATE_ENTRY), check: non_empty_set });
+static CLIMATE_ENTRIES: Schema = Schema::Custom(&Validated { inner: &CLIMATE_LIST, check: no_full_overlap });
+
+fn quantize(value: &Value) -> i64 {
+    (value.float() * 10000.0) as i64
+}
+
+fn climate_space(entry: &Value) -> ([[i64; 2]; 6], i64) {
+    let point = entry.at(0);
+    let space = std::array::from_fn(|axis| {
+        let items = point.at(axis).items();
+        [quantize(&items[0]), quantize(&items[1])]
+    });
+    (space, quantize(point.at(6)))
+}
+
+fn same_biome(first: &Value, second: &Value) -> bool {
+    matches!((first, second), (Value::Reference(a), Value::Reference(b)) if a == b)
+}
+
+fn no_full_overlap(value: &Value) -> Option<String> {
+    let entries = value.items();
+    let spaces: Vec<_> = entries.iter().map(climate_space).collect();
+    for first in 0..entries.len() {
+        for second in first + 1..entries.len() {
+            let ((first_space, first_offset), (second_space, second_offset)) = (&spaces[first], &spaces[second]);
+            let overlapping = first_space
+                .iter()
+                .zip(second_space)
+                .all(|(a, b)| a == b || a[0].max(b[0]) < a[1].min(b[1]));
+            if !same_biome(entries[first].at(1), entries[second].at(1)) && first_offset == second_offset && overlapping {
+                return Some(format!("Entries {first} and {second} overlap in all noise parameters"));
+            }
+        }
+    }
+    None
+}
 static MULTI_NOISE_DIRECT: [Field; 1] = [required("biomes", &CLIMATE_ENTRIES)];
 static MULTI_NOISE_PRESET: [Field; 1] = [required("preset", &PARAMETER_LIST)];
 

@@ -4,7 +4,7 @@ import net.minecraft.server.Bootstrap;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.ai.control.BodyRotationControl;
 import net.minecraft.world.entity.ai.control.FlyingMoveControl;
-import net.minecraft.world.entity.ai.control.LookControl;
+import net.minecraft.world.entity.ai.control.StandardLookControl;
 import net.minecraft.world.entity.ai.control.SmoothSwimmingLookControl;
 import net.minecraft.world.entity.ai.control.SmoothSwimmingMoveControl;
 import net.minecraft.world.phys.Vec3;
@@ -34,8 +34,8 @@ public class SteeringParity {
 
     static void steer(HarnessPig mob, int style) {
         switch (style) {
-            case 0 -> mob.steer(new FlyingMoveControl<>(mob, 10, false), new LookControl(mob));
-            case 1 -> mob.steer(new FlyingMoveControl<>(mob, 20, true), new LookControl(mob));
+            case 0 -> mob.steer(new FlyingMoveControl<>(mob, 10, false), new StandardLookControl(mob));
+            case 1 -> mob.steer(new FlyingMoveControl<>(mob, 20, true), new StandardLookControl(mob));
             case 2 -> mob.steer(new SmoothSwimmingMoveControl<>(mob, 85, 10, 0.02F, 0.1F, true), new SmoothSwimmingLookControl(mob, 10));
             default -> mob.steer(new SmoothSwimmingMoveControl<>(mob, 85, 10, 0.5F, 0.1F, false), new SmoothSwimmingLookControl(mob, 20));
         }

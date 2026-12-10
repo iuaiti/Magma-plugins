@@ -210,10 +210,11 @@ impl PathNavigation {
             self.replace_path(None);
             return false;
         };
-        if path.same_as(self.path.as_ref()) {
-            self.retire(path);
-        } else {
+        let changed = !path.same_as(self.path.as_ref());
+        if changed {
             self.replace_path(Some(path));
+        } else {
+            self.retire(path);
         }
         if self.is_done() {
             return false;
@@ -223,9 +224,21 @@ impl PathNavigation {
             return false;
         }
         self.speed_modifier = speed_modifier;
-        let position = self.temp_mob_pos(level, mob);
-        self.last_stuck_check = self.tick;
-        self.last_stuck_check_pos = position;
+        if changed {
+            self.reset_stuck_check(level, mob);
+        }
         true
+    }
+
+    pub(super) fn reset_stuck_check<L: NavigationLevel>(&mut self, level: &L, mob: &impl NavigationMob) {
+        self.last_stuck_check = self.tick;
+        self.last_stuck_check_pos = self.temp_mob_pos(level, mob);
+    }
+
+    pub(super) fn advance_path<L: NavigationLevel>(&mut self, level: &L, mob: &impl NavigationMob) {
+        if let Some(path) = &mut self.path {
+            path.advance();
+            self.reset_stuck_check(level, mob);
+        }
     }
 }

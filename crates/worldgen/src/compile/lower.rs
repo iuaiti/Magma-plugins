@@ -4,9 +4,9 @@ use crate::compile::Compiler;
 use crate::compile::ir::{Ir, IrId, SplineIr};
 use crate::context::Field;
 use crate::compile::lower_ops::unary_node;
-use crate::definition::{Axis, Binary};
+use crate::definition::{Axis, Binary, UpscaleMode};
 use crate::noise::BlendedNoise;
-use crate::sampler::{GradientNode, MAX_COORDINATES, Node, NodeId, SplineNode, SplineProgram};
+use crate::sampler::{GradientNode, MAX_COORDINATES, Node, NodeId, SplineNode, SplineProgram, Upscaler};
 
 impl Compiler<'_> {
     pub(super) fn lower(&mut self, id: IrId) -> NodeId {
@@ -64,9 +64,18 @@ impl Compiler<'_> {
             Ir::Pow(base, exponent) => self.lower_pow(base, exponent),
             Ir::Binary(binary, left, right) => self.lower_binary(binary, left, right),
             Ir::Clamp { input, min, max } => {
+                let range = self.arena.range(input);
+                let (min, max) = (f32::from_bits(min), f32::from_bits(max));
                 let input = self.lower(input);
-                self.program
-                    .push(Node::Clamp(input, f32::from_bits(min), f32::from_bits(max)))
+                if min <= range.min && max >= range.max {
+                    input
+                } else if max >= range.max {
+                    self.program.push(Node::ConstMax(input, min))
+                } else if min <= range.min {
+                    self.program.push(Node::ConstMin(input, max))
+                } else {
+                    self.program.push(Node::Clamp(input, min, max))
+                }
             }
             Ir::Lerp([alpha, first, second]) => {
                 let alpha_node = self.lower(alpha);
@@ -132,20 +141,16 @@ impl Compiler<'_> {
                 let input = self.lower(input);
                 self.program.push(Node::BlendDensity(input))
             }
-            Ir::Interpolated {
-                input,
-                cell_xz,
-                cell_y,
-            } => {
+            Ir::Upscale { input, axes } => {
                 let input = self.lower(input);
-                self.program.push(Node::Interpolated {
-                    input,
-                    cell_xz,
-                    cell_y,
-                    inverse_xz: 1.0 / cell_xz as f32,
-                    inverse_y: 1.0 / cell_y as f32,
-                })
+                let node = if axes.iter().all(|axis| axis.mode == UpscaleMode::NearestNeighbor) {
+                    Node::UpscaleNearest { input, cells: axes.map(|axis| axis.cell_size) }
+                } else {
+                    Node::Upscale { input, upscaler: Box::new(Upscaler::new(axes)) }
+                };
+                self.program.push(node)
             }
+            Ir::DomainWarp { input, offsets } => self.lower_domain_warp(input, offsets),
             Ir::Slice {
                 axis,
                 coordinate,

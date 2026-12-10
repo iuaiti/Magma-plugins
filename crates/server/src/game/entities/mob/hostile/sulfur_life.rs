@@ -1,4 +1,6 @@
+use calcite_data::FluidType;
 use calcite_items::{EquipmentSlot, ItemStack};
+use calcite_random::LegacyRandom;
 
 use super::super::{MobKind, MobState};
 use super::Hostile;
@@ -6,6 +8,7 @@ use super::sulfur::{FROM_BUCKET, Sulfur};
 use super::sulfur_goals::follow_swallowing;
 use crate::game::entities::entity::{Behavior, Entity};
 use crate::game::entities::tick::Effect;
+use crate::world::World;
 use super::super::ageable::baby_start_age;
 
 const ADULT_SIZE: i32 = 2;
@@ -52,7 +55,7 @@ pub fn float_in_fluid(entity: &mut Entity) {
         return;
     }
     let vibe = FLOAT_VIBE * calcite_java::mth::sin(f64::from(entity.tick_count as f32 * FLOAT_VIBE_SPEED));
-    let height = entity.fluid_height(entity.in_water());
+    let height = entity.fluid_height(if entity.in_water() { FluidType::is_water } else { FluidType::is_lava });
     let immersion = height - entity.fluid_jump_threshold() + f64::from(vibe);
     if immersion > 0.0 {
         entity.body.delta[1] += immersion.min(1.0) * f64::from(FLOAT_LIFT);
@@ -76,7 +79,7 @@ pub fn follow_age(entity: &mut Entity, was_baby: bool, effects: &mut Vec<Effect>
     }
 }
 
-pub fn follow_body(entity: &mut Entity, changed: &[(EquipmentSlot, Option<ItemStack>)]) {
+pub fn follow_body(entity: &mut Entity, changed: &[(EquipmentSlot, Option<ItemStack>)], around: (&World, usize), random: &mut LegacyRandom, effects: &mut Vec<Effect>) {
     let Some((_, previous)) = changed.iter().find(|(slot, _)| *slot == EquipmentSlot::Body) else {
         return;
     };
@@ -88,6 +91,7 @@ pub fn follow_body(entity: &mut Entity, changed: &[(EquipmentSlot, Option<ItemSt
     }
     let current = mob.equipment.get(EquipmentSlot::Body).cloned();
     apply_body_change(mob, previous.as_ref(), current.as_ref());
+    super::sulfur_locations::body_changed(entity, previous.as_ref(), around, random, effects);
 }
 
 pub fn apply_body_change(mob: &mut MobState, previous: Option<&ItemStack>, current: Option<&ItemStack>) {

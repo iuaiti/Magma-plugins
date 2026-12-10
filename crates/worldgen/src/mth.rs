@@ -1,31 +1,3 @@
-pub fn min(a: f32, b: f32) -> f32 {
-    if a.is_nan() {
-        return a;
-    }
-    if a == 0.0 && b == 0.0 && b.is_sign_negative() {
-        return b;
-    }
-    if a <= b { a } else { b }
-}
-
-pub fn max(a: f32, b: f32) -> f32 {
-    if a.is_nan() {
-        return a;
-    }
-    if a == 0.0 && b == 0.0 && a.is_sign_negative() {
-        return b;
-    }
-    if a >= b { a } else { b }
-}
-
-pub fn clamp(value: f32, min_value: f32, max_value: f32) -> f32 {
-    if value < min_value {
-        min_value
-    } else {
-        min(value, max_value)
-    }
-}
-
 pub fn floor(value: f64) -> i32 {
     let truncated = value as i32;
     if value < f64::from(truncated) {
@@ -103,24 +75,6 @@ pub fn kahan_sum(values: impl Iterator<Item = f64>) -> f64 {
         simple
     } else {
         total
-    }
-}
-
-pub fn min_f64(a: f64, b: f64) -> f64 {
-    if a.is_nan() {
-        return a;
-    }
-    if a == 0.0 && b == 0.0 && b.is_sign_negative() {
-        return b;
-    }
-    if a <= b { a } else { b }
-}
-
-pub fn clamp_f64(value: f64, min_value: f64, max_value: f64) -> f64 {
-    if value < min_value {
-        min_value
-    } else {
-        min_f64(value, max_value)
     }
 }
 

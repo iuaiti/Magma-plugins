@@ -61,9 +61,9 @@ impl Custom for FluidState {
             };
             decode(decoding, &FLUIDS, id).map(|fluid| {
                 let properties = json::get(members, "properties");
-                let falling = property(properties, "falling") != Some("false");
-                let level = property(properties, "level").and_then(|level| level.parse::<i32>().ok()).filter(|level| (1..=8).contains(level)).unwrap_or(1);
-                Value::Record(vec![Some(fluid), Some(Value::Bool(falling)), Some(Value::Int(level))])
+                let source = property(properties, "source") != Some("false");
+                let level = property(properties, "level").and_then(|level| level.parse::<i32>().ok()).filter(|level| (1..=8).contains(level)).unwrap_or(8);
+                Value::Record(vec![Some(fluid), Some(Value::Bool(source)), Some(Value::Int(level))])
             })
         })
     }

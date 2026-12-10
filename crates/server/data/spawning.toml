@@ -1,4 +1,4 @@
-# Vanilla 26.3's natural spawning (NaturalSpawner, SpawnPlacements, the custom spawners). Built into
+# Vanilla 26.4's natural spawning (NaturalSpawner, SpawnPlacements, the custom spawners). Built into
 # the binary and checked at startup against the spawn placements the data generator exported.
 
 [natural]
@@ -168,6 +168,7 @@ patrol-max-block-light = 8
 "minecraft:endermite" = { rule = "lone-pest" }
 "minecraft:ender_dragon" = { rule = "mob" }
 "minecraft:frog" = { rule = "bright-on", tag = "minecraft:frogs_spawnable_on" }
+"minecraft:frostbite" = { rule = "cold-variant" }
 "minecraft:ghast" = { rule = "ghast" }
 "minecraft:happy_ghast" = { rule = "animal", tag = "minecraft:animals_spawnable_on" }
 "minecraft:giant" = { rule = "monster" }
@@ -197,7 +198,7 @@ patrol-max-block-light = 8
 "minecraft:slime" = { rule = "slime" }
 "minecraft:snow_golem" = { rule = "mob" }
 "minecraft:spider" = { rule = "monster" }
-"minecraft:stray" = { rule = "stray" }
+"minecraft:stray" = { rule = "cold-variant" }
 "minecraft:parched" = { rule = "surface-monster" }
 "minecraft:strider" = { rule = "strider" }
 "minecraft:turtle" = { rule = "turtle" }

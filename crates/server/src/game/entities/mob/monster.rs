@@ -68,7 +68,7 @@ fn sun_burn_tick(entity: &mut Entity, world: &World, level: usize) -> bool {
     if brightness <= BRIGHT || entity.random.next_float() * BURN_ROLL >= (brightness - BURN_THRESHOLD) * BURN_SCALE {
         return false;
     }
-    let sheltered = entity.wetness.touching_water || entity.in_rain(&world.levels[level]) || entity.in_powder_snow || entity.was_in_powder_snow;
+    let sheltered = entity.wetness.in_water() || entity.in_rain(&world.levels[level]) || entity.in_powder_snow || entity.was_in_powder_snow;
     !sheltered && world.levels[level].brightness(LightLayer::Sky, eye_block(entity)) >= OPEN_SKY
 }
 

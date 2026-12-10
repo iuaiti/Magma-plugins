@@ -1,7 +1,9 @@
 mod component;
 mod compression;
 pub mod configuration;
+pub mod connection_details;
 mod cookie;
+pub mod custom_payload;
 pub mod crypto;
 mod frame;
 pub mod handshake;
@@ -12,6 +14,7 @@ mod plain;
 mod profile;
 pub mod play;
 mod reader;
+pub mod session_keys;
 pub mod status;
 mod writer;
 

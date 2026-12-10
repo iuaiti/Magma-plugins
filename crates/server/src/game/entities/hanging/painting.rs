@@ -8,7 +8,7 @@ use calcite_nbt::Tag;
 use calcite_protocol::play::EntityValue;
 use calcite_random::RandomSource;
 
-use super::{Hanging, coexists, collides, drop_position, horizontal_index, is_supporting, of_size, set_direction_data, sound, face_sideways, wall_center};
+use super::{Hanging, can_be_placed, coexists, collides_with_blocks, drop_position, horizontal_index, is_supporting, of_size, set_direction_data, sound, face_sideways, wall_center};
 use crate::game::entities::Entities;
 use crate::game::entities::data::{SynchedData, holder_wire};
 use crate::game::entities::entity::{Behavior, Entity};
@@ -131,7 +131,7 @@ pub fn create(entity: &mut Entity, pos: [i32; 3], direction: Direction, (world, 
         .into_iter()
         .filter(|&variant| {
             set_variant(entity, variant);
-            survives(entity, world, level, store)
+            can_be_placed(entity, world, level, store)
         })
         .collect();
     let area = |variant: usize| {
@@ -162,7 +162,7 @@ pub fn apply_stack(entity: &mut Entity, stack: &ItemStack) {
 
 pub fn survives(entity: &Entity, world: &World, level: usize, store: &Entities) -> bool {
     let area = bounding_box(painting(entity));
-    if collides(world, level, entity.body.position, area) {
+    if collides_with_blocks(world, level, area) {
         return false;
     }
     let direction = painting(entity).hanging.direction;

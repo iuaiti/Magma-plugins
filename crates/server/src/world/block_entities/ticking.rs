@@ -11,6 +11,7 @@ use crate::world::containers::ShulkerPush;
 use crate::world::pistons::PistonStep;
 
 const HAS_RECORD: &str = "has_record";
+const PLAYLIST_MODE: &str = "playlist_mode";
 const POTENT_SULFUR_STATE: &str = "potent_sulfur_state";
 const DRY: &str = "dry";
 const CREAKING_HEART_STATE: &str = "creaking_heart_state";
@@ -39,6 +40,7 @@ pub enum Ticker {
     Furnace,
     Brewing,
     Jukebox,
+    JukeboxPlaylist,
     Campfire,
     Gateway,
     Vibrations,
@@ -58,6 +60,7 @@ pub enum Ticker {
 fn ticker(kind: u16, state: BlockState) -> Option<Ticker> {
     match type_name(kind) {
         "minecraft:jukebox" if is_true(state, HAS_RECORD) => Some(Ticker::Jukebox),
+        "minecraft:jukebox" if is_true(state, PLAYLIST_MODE) => Some(Ticker::JukeboxPlaylist),
         "minecraft:piston" => Some(Ticker::MovingPiston),
         "minecraft:hopper" => Some(Ticker::Hopper),
         "minecraft:shulker_box" => Some(Ticker::ShulkerBox),
@@ -263,6 +266,7 @@ impl Level {
             Ticker::Beacon => self.tick_beacon(pos),
             Ticker::Crafter => self.tick_crafter(pos),
             Ticker::Jukebox => self.tick_jukebox(pos),
+            Ticker::JukeboxPlaylist => self.tick_jukebox_playlist(pos),
             Ticker::Campfire => self.tick_campfire(pos, id),
             Ticker::Gateway => self.tick_gateway(pos),
             Ticker::Vibrations => self.tick_vibrations(pos),

@@ -7,7 +7,7 @@ static RULES: Schema = Schema::Record(&[required("rules", &list(&RULE_TEST))]);
 
 pub static RULE_TEST: Schema = Schema::Dispatch(Dispatch {
     key: "predicate_type",
-    kinds: Kinds::Registry("minecraft:rule_test"),
+    kinds: Kinds::Registry("minecraft:rule_test_type"),
     cases: &[
         case("minecraft:all_of", &RULES),
         case("minecraft:always_true", &Schema::Unit),

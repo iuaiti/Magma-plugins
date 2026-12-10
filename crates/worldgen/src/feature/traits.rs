@@ -6,7 +6,7 @@ use crate::feature::survive::SurviveClass;
 
 const SOLID: u32 = 1;
 const REPLACEABLE: u32 = 2;
-const FALLING: u32 = 4;
+const SOURCE: u32 = 4;
 const LIQUID: u32 = 8;
 const OCCLUDES: u32 = 1 << 12;
 const CENTER: u32 = 1 << 18;
@@ -27,9 +27,7 @@ include!(concat!(env!("OUT_DIR"), "/traits.rs"));
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FluidKind {
     Empty,
-    FlowingWater,
     Water,
-    FlowingLava,
     Lava,
 }
 
@@ -37,7 +35,7 @@ pub enum FluidKind {
 pub struct Fluid {
     pub kind: FluidKind,
     pub amount: u8,
-    pub falling: bool,
+    pub source: bool,
 }
 
 impl Fluid {
@@ -46,15 +44,23 @@ impl Fluid {
     }
 
     pub fn is_water(self) -> bool {
-        matches!(self.kind, FluidKind::Water | FluidKind::FlowingWater)
+        self.kind == FluidKind::Water
     }
 
     pub fn is_lava(self) -> bool {
-        matches!(self.kind, FluidKind::Lava | FluidKind::FlowingLava)
+        self.kind == FluidKind::Lava
     }
 
     pub fn is_source(self) -> bool {
-        matches!(self.kind, FluidKind::Water | FluidKind::Lava)
+        self.source && !self.is_empty()
+    }
+
+    pub fn is_source_of(self, kind: FluidKind) -> bool {
+        self.kind == kind && self.is_source()
+    }
+
+    pub fn is_falling(self) -> bool {
+        !self.source && self.amount == 8 && !self.is_empty()
     }
 }
 
@@ -98,15 +104,13 @@ pub fn fluid(state: BlockState) -> Fluid {
     let traits = traits(state);
     let kind = match traits >> 4 & 15 {
         0 => FluidKind::Empty,
-        1 => FluidKind::FlowingWater,
-        2 => FluidKind::Water,
-        3 => FluidKind::FlowingLava,
+        1 => FluidKind::Water,
         _ => FluidKind::Lava,
     };
     Fluid {
         kind,
         amount: (traits >> 8) as u8,
-        falling: traits & FALLING != 0,
+        source: traits & SOURCE != 0,
     }
 }
 

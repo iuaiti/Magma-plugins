@@ -14,7 +14,8 @@ use calcite_structures::references::summaries;
 use calcite_structures::{Beardifier, Dimension, StructureState, create_references};
 use calcite_worldgen::definition::settings;
 use calcite_worldgen::feature::Decorator;
-use calcite_worldgen::{BiomeRegion, BiomeSource, CarverBiomes, LastResult, NoiseGenerator, ParameterList, ProtoChunk, RandomState};
+use calcite_worldgen::biome_manager::obfuscate_seed;
+use calcite_worldgen::{BiomeSource, CachedBiomes, CarverBiomes, LastResult, NoiseGenerator, NoiseGrid, ParameterList, ProtoChunk, RandomState};
 
 use placing::{Collected, Placing, Starts, Timing, place_targets, starts_in};
 
@@ -55,26 +56,34 @@ fn terrain(noise: &Noise, last: &mut LastResult, generated: &Starts, [x, z]: [i3
     let mut chunks: Vec<Option<ProtoChunk>> = (0..25)
         .map(|index| {
             let mut chunk = ProtoChunk::new(x + index % 5 - 2, z + index / 5 - 2, min_y, height);
-            noise.source.create_biomes(noise.state, &mut chunk, last);
+            noise.source.create_noise_biomes(noise.state, None, &mut chunk, last);
             Some(chunk)
         })
         .collect();
     let around = |index: usize, k: usize| (index / 3 + k / 3) * 5 + index % 3 + k % 3;
-    let biomes: Vec<BiomeRegion> = (0..9)
-        .map(|index| BiomeRegion::new(noise.seed, std::array::from_fn(|k| chunks[around(index, k)].as_ref().expect("the chunk is here"))))
+    let grids: Vec<NoiseGrid> = (0..9)
+        .map(|index| {
+            let center = chunks[around(index, 4)].as_ref().expect("the chunk is here");
+            let [center_x, center_z] = [center.x(), center.z()];
+            NoiseGrid::gather([center_x, center_z], min_y >> 4, center.section_count(), |quart| {
+                let k = (((quart[2] >> 2) - center_z + 1) * 3 + (quart[0] >> 2) - center_x + 1) as usize;
+                let chunk = chunks[around(index, k)].as_ref().expect("the chunk is here");
+                chunk.noise_biomes().expect("every chunk has noise biomes").noise_biome(quart)
+            })
+        })
         .collect();
     let mut region = Vec::new();
     let mut carver_biomes = CarverBiomes::default();
-    for (index, biomes) in biomes.iter().enumerate() {
+    for (index, grid) in grids.into_iter().enumerate() {
         let mut chunk = chunks[around(index, 4)].take().expect("each chunk gets its terrain once");
+        let cached = CachedBiomes::new(grid, obfuscate_seed(noise.seed));
+        chunk.fill_biomes(|min, _| cached.fill_section(min));
         let position = [chunk.x(), chunk.z()];
         let references = create_references(position, |source| summaries(starts_in(generated, source)));
         let beardifier = Beardifier::for_structures_in_chunk(position, &references, |structure, source| {
             starts_in(generated, source).iter().find(|start| start.structure == structure)
         });
-        noise
-            .noise
-            .build_terrain_near_structures(noise.state, biomes, noise.source, (last, &mut carver_biomes), Some(&beardifier), &mut chunk);
+        noise.noise.build_terrain(noise.state, (noise.source, last, &mut carver_biomes), (Some(&beardifier), None), &mut chunk);
         region.push(chunk);
     }
     region
@@ -108,6 +117,7 @@ fn run(run: &Run, list: &ParameterList, last: &mut LastResult, collected: Collec
 #[test]
 fn placed_structures_match_vanilla() {
     calcite_parity::install_reference();
+    calcite_registries::install_vanilla();
     let structures: Vec<&str> = ported_structures().collect();
     let ported: HashSet<&str> = structures.iter().copied().collect();
     let overworld = ParameterList::preset("minecraft:overworld").expect("the overworld preset exists");

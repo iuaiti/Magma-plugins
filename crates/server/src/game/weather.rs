@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_data::game_rule_ids::ADVANCE_WEATHER;
 use calcite_protocol::play;
 use calcite_random::{LegacyRandom, RandomSource};
@@ -21,7 +22,7 @@ pub fn sample(random: &mut LegacyRandom, (min, max): (i32, i32)) -> i32 {
 
 fn step(level: f32, rising: bool) -> f32 {
     let moved = if rising { level + LEVEL_STEP } else { level - LEVEL_STEP };
-    moved.clamp(0.0, 1.0)
+    moved.java_clamp(0.0, 1.0)
 }
 
 fn advance_timers(weather: &mut Weather, random: &mut LegacyRandom) {

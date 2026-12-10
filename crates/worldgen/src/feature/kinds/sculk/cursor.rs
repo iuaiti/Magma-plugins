@@ -73,7 +73,7 @@ impl Cursor {
                 state = LevelReader::block(level, self.position);
                 kind = Behaviour::of(state);
             }
-            level.play_sound(self.position, known().spread_sound);
+            level.play_sound(self.position, known().spread_sound.into());
         }
         self.charge = use_charge(level, random, kind, self, origin, spread_veins, config);
         if self.charge <= 0 {

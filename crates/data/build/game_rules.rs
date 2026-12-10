@@ -21,16 +21,20 @@ pub fn generate(out_dir: &Path, out: &mut String) {
                 .and_then(|value| i32::try_from(value).ok())
                 .unwrap_or_else(|| panic!("game rule {name} lacks an int {key}"))
         };
+        let bound = |key: &str| match &entry[key] {
+            Value::Null => "None".to_owned(),
+            value => format!("Some({})", value.as_i64().and_then(|value| i32::try_from(value).ok()).unwrap_or_else(|| panic!("game rule {name} has a non-int {key}"))),
+        };
         let kind = match entry["type"].as_str() {
             Some("bool") => format!(
                 "GameRuleKind::Bool {{ default: {} }}",
                 entry["default"].as_bool().expect("boolean rules default to a flag")
             ),
             Some("int") => format!(
-                "GameRuleKind::Int {{ default: {}, min: {}, max: {} }}",
+                "GameRuleKind::Int(IntRule {{ default: {}, min: {}, max: {} }})",
                 int("default"),
-                int("min"),
-                int("max")
+                bound("min"),
+                bound("max")
             ),
             other => panic!("game rule {name} has an unknown type {other:?}"),
         };

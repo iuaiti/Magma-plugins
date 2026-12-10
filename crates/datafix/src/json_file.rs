@@ -18,16 +18,24 @@ pub fn upgrade_advancements_text(text: &str) -> Option<String> {
 }
 
 fn upgrade_text(ty: Ty, text: &str, drop_version: bool) -> Option<String> {
-    let Tag::Compound(mut root) = json_to_tag(&parse_strict(text).ok()?) else { return None };
+    let mut json = parse_strict(text).ok()?;
+    let Tag::Compound(mut root) = json_to_tag(&json) else { return None };
     let from = data_version(&root, JSON_DEFAULT);
     if from >= CURRENT {
         return None;
     }
     if drop_version {
         root.remove("DataVersion");
+        if let JsonElement::Object(members) = &mut json {
+            members.retain(|(key, _)| key != "DataVersion");
+        }
     }
-    let mut tag = Tag::Compound(root);
+    let untouched = Tag::Compound(root);
+    let mut tag = untouched.clone();
     let _ = run(ty, &mut tag, from, CURRENT);
+    if tag == untouched {
+        return drop_version.then(|| json.to_string());
+    }
     Some(stable_json(&tag_to_json(&tag)))
 }
 

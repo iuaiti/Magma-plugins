@@ -1,5 +1,6 @@
 use crate::context::SamplerContext;
-use crate::mth::{clamp, floor_f32, lerp, max, min};
+use crate::mth::{floor_f32, lerp};
+use calcite_math::{java_clamp, java_max, java_min};
 use crate::sampler::islands::island_density;
 use crate::sampler::ops::distance;
 use crate::sampler::{Node, NodeId, Program};
@@ -100,20 +101,20 @@ impl Program {
                 if left <= *right_min {
                     left
                 } else {
-                    min(left, self.sample(ctx, *right, x, y, z))
+                    java_min(left, self.sample(ctx, *right, x, y, z))
                 }
             }
-            Node::ConstMin(input, value) => min(self.sample(ctx, *input, x, y, z), *value),
+            Node::ConstMin(input, value) => java_min(self.sample(ctx, *input, x, y, z), *value),
             Node::Max(left, right, right_max) => {
                 let left = self.sample(ctx, *left, x, y, z);
                 if left >= *right_max {
                     left
                 } else {
-                    max(left, self.sample(ctx, *right, x, y, z))
+                    java_max(left, self.sample(ctx, *right, x, y, z))
                 }
             }
-            Node::ConstMax(input, value) => max(self.sample(ctx, *input, x, y, z), *value),
-            Node::Clamp(input, low, high) => clamp(self.sample(ctx, *input, x, y, z), *low, *high),
+            Node::ConstMax(input, value) => java_max(self.sample(ctx, *input, x, y, z), *value),
+            Node::Clamp(input, low, high) => java_clamp(self.sample(ctx, *input, x, y, z), *low, *high),
             Node::Lerp(alpha, first, second) => {
                 let alpha = self.sample(ctx, *alpha, x, y, z);
                 if alpha == 0.0 {
@@ -210,12 +211,13 @@ impl Program {
                     None => value,
                 }
             }
-            Node::Interpolated {
-                input,
-                cell_xz,
-                cell_y,
-                ..
-            } => self.sample_interpolated(ctx, *input, [*cell_xz, *cell_y], x, y, z),
+            Node::Upscale { input, upscaler } => self.sample_upscaled(ctx, *input, upscaler, [x, y, z]),
+            Node::UpscaleNearest { input, cells } => self.sample_nearest(ctx, *input, *cells, [x, y, z]),
+            Node::WarpConst { input, offset } => {
+                self.sample(ctx, *input, x.wrapping_add(offset[0]), y.wrapping_add(offset[1]), z.wrapping_add(offset[2]))
+            }
+            Node::WarpXz { input, offset_x, offset_z } => self.sample_warped_xz(ctx, [*input, *offset_x, *offset_z], [x, y, z]),
+            Node::Warp { input, offsets } => self.sample_warped(ctx, *input, *offsets, [x, y, z]),
             Node::SliceX(input, slice) => self.sample(ctx, *input, *slice, y, z),
             Node::SliceY(input, slice) => self.sample(ctx, *input, x, *slice, z),
             Node::SliceZ(input, slice) => self.sample(ctx, *input, x, y, *slice),
@@ -264,7 +266,7 @@ pub(crate) fn leaky_relu(value: f32, factor: f32) -> f32 {
 }
 
 pub(crate) fn squeeze(value: f32) -> f32 {
-    let clamped = clamp(value, -1.0, 1.0);
+    let clamped = java_clamp(value, -1.0, 1.0);
     clamped / 2.0 - clamped * clamped * clamped / 24.0
 }
 

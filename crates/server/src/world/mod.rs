@@ -1,6 +1,7 @@
 pub mod bell;
 pub use calcite_world::pos_hash;
 pub mod hatching;
+pub mod destroy_event;
 mod dried_ghast;
 pub mod golem_building;
 pub mod wither_breaking;
@@ -168,7 +169,6 @@ use calcite_world::{
 use crate::log::{MAIN_THREAD, SERVER_THREAD};
 use saved_reads::load_saved;
 
-use calcite_worldgen::biome_manager::obfuscate_seed;
 
 use block_entities::{BlockEntities, Tickers};
 use block_events::BlockEvents;
@@ -241,7 +241,6 @@ pub struct Level {
     pub fixed_environment: environment::Environment,
     pub command_blocks: command_block::CommandBlocks,
     pub block_entity_rules: block_entities::BlockEntityRules,
-    pub biome_seed: i64,
     pub sound_seeds: RefCell<LegacyRandom>,
     pub path_types: RefCell<PathTypeCache>,
     pub poi: RefCell<PoiManager>,
@@ -278,7 +277,6 @@ pub struct Level {
     generator: Generator,
     protos: crate::world::pos_hash::PosMap<(i32, i32), Proto>,
     drafts: crate::world::pos_hash::PosMap<(i32, i32), Draft>,
-    biome_copies: crate::world::pos_hash::PosMap<(i32, i32), calcite_worldgen::ChunkBiomes>,
     blending: generation::BlendingCache,
     worldgen_entities: WorldgenEntities,
     light: light::LevelLight,
@@ -320,7 +318,6 @@ pub struct World {
     pub maps: maps::SharedMaps,
     pub templates: templates::SharedTemplates,
     pub seed: i64,
-    pub hashed_seed: i64,
     pub is_flat: bool,
     pub is_debug: bool,
     pub levels: Vec<Level>,
@@ -451,8 +448,6 @@ impl World {
                 sea_level,
                 border,
                 weather: LevelWeather::new(&dimension.name, dimension_type, &weather),
-                debug: overworld_generator == DEBUG,
-                biome_seed: obfuscate_seed(settings.seed),
                 sequences: random_sequences.clone(),
                 loot: loot.clone(),
                 follow_ups: follow_ups.clone(),
@@ -500,7 +495,6 @@ impl World {
             maps,
             templates,
             seed: settings.seed,
-            hashed_seed: obfuscate_seed(settings.seed),
             is_flat: overworld_generator == FLAT,
             is_debug: overworld_generator == DEBUG,
             respawn_data: data_spawn.clone(),
@@ -611,8 +605,6 @@ pub struct LevelSetup {
     pub sea_level: i32,
     pub border: WorldBorder,
     pub weather: LevelWeather,
-    pub debug: bool,
-    pub biome_seed: i64,
     pub sequences: SharedSequences,
     pub loot: loot_world::LootWorld,
     pub follow_ups: follow_ups::FollowUps,
@@ -648,9 +640,8 @@ impl Level {
             fixed_environment: environment::Environment::fixed(setup.dimension_type),
             command_blocks: command_block::CommandBlocks::default(),
             block_entity_rules: block_entities::BlockEntityRules::default(),
-            biome_seed: setup.biome_seed,
             sound_seeds: RefCell::new(LegacyRandom::new(unique_seed())),
-            blocks: LevelBlocks::new(setup.debug),
+            blocks: LevelBlocks::new(),
             handling_tick: false,
             piston_no_clip: std::cell::Cell::new(None),
             empty_time: 0,
@@ -676,7 +667,6 @@ impl Level {
             generator: setup.generator,
             protos: Default::default(),
             drafts: Default::default(),
-            biome_copies: Default::default(),
             blending: generation::BlendingCache::default(),
             worldgen_entities: WorldgenEntities::default(),
             light: light::LevelLight::new(setup.dimension_type),

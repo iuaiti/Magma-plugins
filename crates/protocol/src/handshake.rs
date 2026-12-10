@@ -3,8 +3,7 @@ use calcite_data::packets::handshake::serverbound::INTENTION;
 use crate::reader::{DecodeError, Reader};
 use crate::writer::{EncodeError, write_utf, write_varint};
 
-const MAX_HOST_LENGTH: usize = 255;
-const MAX_WRITTEN_STRING: usize = 32767;
+const MAX_HOST_LENGTH: usize = 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Intent {
@@ -61,7 +60,7 @@ impl Intention {
         let mut out = Vec::new();
         write_varint(&mut out, INTENTION);
         write_varint(&mut out, self.protocol_version);
-        write_utf(&mut out, &self.host, MAX_WRITTEN_STRING)?;
+        write_utf(&mut out, &self.host, MAX_HOST_LENGTH)?;
         out.extend_from_slice(&self.port.to_be_bytes());
         write_varint(&mut out, self.intent.id());
         Ok(out)

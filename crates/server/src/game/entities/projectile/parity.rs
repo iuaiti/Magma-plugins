@@ -89,14 +89,14 @@ fn tick_once(entity: &mut Entity, level: &Level, targets: &[Aabb], label: &str, 
         tick_arrow(entity, level, targets, label, out);
         return;
     }
-    let owner = state(entity).owner_id.map(|index| Party { root: index as usize, pickable: vec![targets[index as usize]] });
+    let owner = state(entity).owner_id.map(|index| Party { root: index as usize, areas: vec![targets[index as usize]] });
     let mut effects = Vec::new();
     let landing = tick(entity, &Space { level, targets }, owner.as_ref(), &mut effects);
     let Some(landing) = landing else {
         return;
     };
     let mut hatched = Vec::new();
-    for impact in impacts(entity, &landing, (false, false)) {
+    for impact in impacts(entity, &landing, false) {
         match impact {
             Impact::Strike { target, damage_type, amount } => {
                 out.push(format!("{label} hurt {target} {} {}", damage_types()[damage_type].name, amount.to_bits() as i32));
@@ -125,7 +125,7 @@ fn tick_once(entity: &mut Entity, level: &Level, targets: &[Aabb], label: &str, 
                     hatched.push(format!("{label} orb {} value={value}", bits(orb.body.position)));
                 }
             }
-            Impact::Splash(..) | Impact::Breath(..) | Impact::Wither(_) | Impact::SkullBlast => {}
+            Impact::Splash(..) | Impact::Breath(..) | Impact::Wither(_) | Impact::SkullBlast | Impact::Sound(..) => {}
             Impact::Burst(center) => out.push(format!("{label} burst {} radius={} TRIGGER", bits(center), burst(entity.kind).radius.to_bits() as i32)),
             Impact::TeleportOwner(to) => {
                 if let Some(owner) = state(entity).owner_id {

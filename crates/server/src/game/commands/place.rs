@@ -117,9 +117,7 @@ fn place_feature(game: &mut Game, context: &Ctx, given: usize) -> Result<i32, Co
 
 fn place_jigsaw(game: &mut Game, context: &Ctx, given: usize) -> Result<i32, CommandError> {
     let id = identifier(context, "pool");
-    let Some(pool) = find(id).filter(|pool| pool_names().contains(pool)) else {
-        return Err(failure("commands.place.jigsaw.invalid", vec![Tag::String(id.to_owned())]));
-    };
+    let pool = find(id).filter(|pool| pool_names().contains(pool)).expect("the pool argument names a loaded template pool");
     let target = identifier(context, "target");
     let max_depth = integer(context, "max_depth");
     let pos = position_named(game, context, given, "position")?;
@@ -146,9 +144,7 @@ fn place_jigsaw(game: &mut Game, context: &Ctx, given: usize) -> Result<i32, Com
 
 fn place_structure(game: &mut Game, context: &Ctx, given: usize) -> Result<i32, CommandError> {
     let id = identifier(context, "structure").to_owned();
-    let Some(structure) = structure_index(&id) else {
-        return Err(failure("commands.place.structure.invalid", vec![Tag::String(id)]));
-    };
+    let structure = structure_index(&id).expect("the structure argument names a loaded structure");
     let pos = position(game, context, given)?;
     let level = context.source.level;
     if !game.shared.world.levels[level].has_worldgen() {

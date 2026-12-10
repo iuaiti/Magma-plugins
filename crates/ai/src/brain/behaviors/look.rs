@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_random::RandomSource;
 
 use crate::brain::behavior::{Conditions, Task, Trigger};
@@ -202,7 +203,7 @@ impl<C: BrainMob> Task<C> for RandomLookAround {
     }
 
     fn start(&mut self, mob: &mut C, _time: i64) {
-        let pitch = (mob.random().next_float() * self.pitch_range + self.min_pitch).clamp(-MAX_PITCH, MAX_PITCH);
+        let pitch = (mob.random().next_float() * self.pitch_range + self.min_pitch).java_clamp(-MAX_PITCH, MAX_PITCH);
         let turn = 2.0 * mob.random().next_float() * self.max_yaw;
         let rotation = mth::wrap_degrees(mob.body().y_rot() + turn - self.max_yaw);
         let [x, y, z] = direction_from_rotation(pitch, rotation);

@@ -9,21 +9,22 @@ use super::Fauna;
 use super::turtle::{self, TurtleState};
 use crate::game::entities::Entities;
 use crate::game::entities::entity::{Behavior, Entity};
+use crate::game::entities::data::SILENT;
 use crate::game::entities::tick::Effect;
 use crate::game::entities::game_event;
 use crate::game::play::body::{Footstep, Physique, Place};
 use crate::world::ChunkState;
+use crate::world::destroy_event::destroyed_by;
 
 const WATER: &str = "minecraft:water";
 const LAY_VOLUME: f32 = 0.3;
 const LAY_PITCH: f32 = 0.9;
 const LAY_PITCH_SPREAD: f32 = 0.2;
 const EGG_KINDS: i32 = 4;
-const DESTROY_EVENT: i32 = 2001;
 const ENTITY_ACTION: &str = "minecraft:entity_action";
 
 pub struct LaidEgg {
-    pub sound: Footstep,
+    pub sound: Option<Footstep>,
     pub egg: [i32; 3],
     pub eggs: i32,
 }
@@ -78,7 +79,7 @@ pub fn lay_egg_events(entity: &Entity, level: &crate::world::Level, alive: bool,
         return;
     }
     let below = level.block([x, y - 1, z]);
-    effects.push(Effect::LevelEvent(DESTROY_EVENT, [x, y, z], i32::from(below.id())));
+    effects.push(Effect::LevelEvent(destroyed_by(entity.silent()), [x, y, z], i32::from(below.id())));
     effects.push(game_event(entity, ENTITY_ACTION));
 }
 
@@ -163,9 +164,11 @@ impl TurtleView for MobCtx<'_> {
     }
 
     fn lay_egg(&mut self, egg: [i32; 3]) {
-        let position = self.me.body.block_position().map(|axis| f64::from(axis) + 0.5);
-        let pitch = LAY_PITCH + self.level_random.next_float() * LAY_PITCH_SPREAD;
-        let sound = Footstep { sound: crate::game::sounds::sound_id(turtle::LAY_EGG_SOUND), volume: LAY_VOLUME, pitch, position };
+        let sound = (!self.data.boolean(SILENT)).then(|| {
+            let position = self.me.body.block_position().map(|axis| f64::from(axis) + 0.5);
+            let pitch = LAY_PITCH + self.level_random.next_float() * LAY_PITCH_SPREAD;
+            Footstep { sound: crate::game::sounds::sound_id(turtle::LAY_EGG_SOUND).into(), volume: LAY_VOLUME, pitch, position }
+        });
         let eggs = self.random.next_int_bounded(EGG_KINDS) + 1;
         self.strike(Effect::LayEgg(Box::new(LaidEgg { sound, egg, eggs })));
         self.synched.push((TURTLE_HAS_EGG, EntityValue::Bool(false)));

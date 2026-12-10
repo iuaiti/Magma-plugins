@@ -4,6 +4,7 @@ use crate::compile::{Compiler, Function};
 use crate::context::{BufferPool, SamplerContext};
 use crate::definition::SettingsDef;
 use crate::material::MaterialSystem;
+use crate::providers::Generation;
 use crate::sampler::Program;
 use crate::seeding::{Positional, Seeding};
 use crate::volume::Volume;
@@ -22,6 +23,7 @@ pub struct RandomState {
     aquifer_random: Positional,
     materials: MaterialSystem,
     spawn_target: Vec<Vec<SpawnBound>>,
+    anchors: Generation,
     buffer_pools: Mutex<Vec<BufferPool>>,
 }
 
@@ -32,8 +34,13 @@ const MAX_BUFFER_POOLS: usize = 16;
 
 impl RandomState {
     pub fn new(seed: i64, settings: &SettingsDef) -> RandomState {
+        let anchors = Generation { min_y: settings.min_y, depth: settings.height, sea_level: settings.sea_level };
+        RandomState::for_level(seed, settings, anchors)
+    }
+
+    pub fn for_level(seed: i64, settings: &SettingsDef, anchors: Generation) -> RandomState {
         let seeding = Seeding::new(seed, settings.legacy_random_source);
-        let mut compiler = Compiler::new(&seeding);
+        let mut compiler = Compiler::new(&seeding, anchors);
         let mut compile = |def| compiler.compile(def);
         let router = settings.router.map(&mut compile);
         let aquifers = settings.aquifers.map(|aquifers| aquifers.map(&mut compile));
@@ -51,6 +58,7 @@ impl RandomState {
             aquifer_random: seeding.random_factory(AQUIFER_RANDOM),
             materials,
             spawn_target,
+            anchors,
             buffer_pools: Mutex::new(Vec::new()),
         }
     }
@@ -70,6 +78,10 @@ impl RandomState {
 
     pub fn seed(&self) -> i64 {
         self.seed
+    }
+
+    pub fn anchors(&self) -> Generation {
+        self.anchors
     }
 
     pub fn router(&self) -> &[Function; 8] {

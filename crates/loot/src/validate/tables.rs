@@ -1,6 +1,6 @@
 use crate::{EntryKind, LootEntry, LootPool, LootTable, NestedTable};
 
-use super::conditions::optional;
+use super::conditions::optional_can_pass;
 use super::functions::modifiers;
 use super::numbers::{float, int};
 use super::{Checker, Scope, TABLES};
@@ -13,7 +13,9 @@ pub fn table(checker: &mut Checker<'_>, scope: &Scope, table: &LootTable) {
 }
 
 fn pool(checker: &mut Checker<'_>, scope: &Scope, pool: &LootPool) {
-    optional(checker, scope, pool.condition.as_deref());
+    if !optional_can_pass(checker, scope, pool.condition.as_deref()) {
+        return;
+    }
     modifiers(checker, scope, &pool.modifier);
     for (index, found) in pool.entries.iter().enumerate() {
         entry(checker, &scope.indexed("entries", index), found);
@@ -23,8 +25,9 @@ fn pool(checker: &mut Checker<'_>, scope: &Scope, pool: &LootPool) {
 }
 
 pub fn entry(checker: &mut Checker<'_>, scope: &Scope, entry: &LootEntry) {
-    optional(checker, scope, entry.condition.as_deref());
-    modifiers(checker, scope, &entry.modifier);
+    if optional_can_pass(checker, scope, entry.condition.as_deref()) {
+        modifiers(checker, scope, &entry.modifier);
+    }
     if !matches!(entry.kind, EntryKind::Alternatives(_) | EntryKind::Sequence(_) | EntryKind::Group(_)) {
         modifiers(checker, scope, &entry.modifier);
     }
@@ -32,7 +35,7 @@ pub fn entry(checker: &mut Checker<'_>, scope: &Scope, entry: &LootEntry) {
         EntryKind::Alternatives(children) => {
             composite(checker, scope, children);
             if children.iter().take(children.len().saturating_sub(1)).any(|child| child.condition.is_none()) {
-                checker.report(scope, "Unreachable entry!".to_owned(), false);
+                checker.warn(scope, "Unreachable entry!".to_owned());
             }
         }
         EntryKind::Sequence(children) | EntryKind::Group(children) => composite(checker, scope, children),
@@ -59,7 +62,7 @@ pub fn entry(checker: &mut Checker<'_>, scope: &Scope, entry: &LootEntry) {
 
 fn composite(checker: &mut Checker<'_>, scope: &Scope, children: &[LootEntry]) {
     if children.is_empty() {
-        checker.report(scope, "Empty children list".to_owned(), false);
+        checker.warn(scope, "Empty children list".to_owned());
     }
     for (index, child) in children.iter().enumerate() {
         entry(checker, &scope.indexed("children", index), child);

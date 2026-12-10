@@ -246,7 +246,7 @@ final class SocialScene {
             case 20 -> {
                 int roll = script.nextInt(VillagerSocialParity.PLAYERS + 1);
                 MobShell.set(body, AbstractVillager.class, "tradingPlayer", roll == VillagerSocialParity.PLAYERS ? null : players.get(roll));
-                MobShell.set(body, Entity.class, "wasTouchingWater", script.nextInt(6) == 0);
+                body.inWater = script.nextInt(6) == 0;
                 MobShell.set(body, LivingEntity.class, "hurtTime", script.nextInt(6) == 0 ? 5 : 0);
             }
             case 21 -> {

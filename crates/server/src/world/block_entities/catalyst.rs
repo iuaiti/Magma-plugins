@@ -83,7 +83,7 @@ fn load_facings(tag: &Tag) -> DataResult<'_, u8> {
     codec::list(tag, |name| {
         codec::string(name).flat_map(|name| match Direction::ALL.iter().position(|direction| direction.name() == name) {
             Some(index) => DataResult::Success(index),
-            None => DataResult::error(move || format!("Unknown element name:{name}")),
+            None => DataResult::error(move || format!("Unknown element name: {name}")),
         })
     })
     .map(|indices| indices.into_iter().fold(0u8, |faces, index| faces | 1 << index))

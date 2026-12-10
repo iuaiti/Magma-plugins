@@ -107,6 +107,7 @@ pub struct Physique {
     pub(super) on_rails: bool,
     pub(super) fall_flying: bool,
     pub(super) jumping: bool,
+    pub(super) controlled: bool,
     pub(super) ladder_grip: bool,
     pub(super) climbing: Option<bool>,
     pub(super) immersion: Immersion,
@@ -152,6 +153,7 @@ impl Physique {
             on_rails: false,
             fall_flying: bearing.fall_flying,
             jumping: false,
+            controlled: false,
             ladder_grip: data.shift_key_down(),
             climbing: None,
             immersion,
@@ -197,6 +199,7 @@ impl Physique {
             on_rails: false,
             fall_flying: false,
             jumping: false,
+            controlled: false,
             ladder_grip: false,
             climbing: None,
             immersion: Immersion::default(),
@@ -250,6 +253,7 @@ impl Physique {
             on_rails: false,
             fall_flying: false,
             jumping: false,
+            controlled: false,
             ladder_grip: false,
             climbing: None,
             immersion: Immersion::default(),
@@ -382,6 +386,10 @@ impl Physique {
 
     pub fn swimming_by_flag(self, swimming: bool) -> Physique {
         Physique { swimming, ..self }
+    }
+
+    pub fn controlled_by_passenger(self, controlled: bool) -> Physique {
+        Physique { controlled, ..self }
     }
 
     pub fn railed(self, on_rails: bool) -> Physique {

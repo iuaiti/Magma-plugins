@@ -91,7 +91,7 @@ fn strategy(input: &JsonElement) -> DataResult<'_, MergeStrategy> {
         Some((_, strategy)) => DataResult::Success(*strategy),
         None => {
             let name = name.to_owned();
-            DataResult::error(move || format!("Unknown element name:{name}"))
+            DataResult::error(move || format!("Unknown element name: {name}"))
         }
     })
 }
