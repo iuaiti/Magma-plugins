@@ -378,15 +378,30 @@ mod tests {
         let parsed: toml::Value = toml::from_str(&text).expect("valid generated toml");
         let networking = parsed.get("networking").expect("networking table");
         let java = networking.get("java").expect("networking.java table");
-        assert_eq!(java.get("address").and_then(toml::Value::as_str), Some("127.0.0.1:25566"));
-        assert_eq!(java.get("online_mode").and_then(toml::Value::as_bool), Some(false));
-        assert_eq!(java.get("max_players").and_then(toml::Value::as_integer), Some(42));
+        assert_eq!(
+            java.get("address").and_then(toml::Value::as_str),
+            Some("127.0.0.1:25566")
+        );
+        assert_eq!(
+            java.get("online_mode").and_then(toml::Value::as_bool),
+            Some(false)
+        );
+        assert_eq!(
+            java.get("max_players").and_then(toml::Value::as_integer),
+            Some(42)
+        );
         let velocity = networking
             .get("proxy")
             .and_then(|p| p.get("velocity"))
             .expect("networking.proxy.velocity table");
-        assert_eq!(velocity.get("enabled").and_then(toml::Value::as_bool), Some(true));
-        assert_eq!(velocity.get("secret").and_then(toml::Value::as_str), Some(""));
+        assert_eq!(
+            velocity.get("enabled").and_then(toml::Value::as_bool),
+            Some(true)
+        );
+        assert_eq!(
+            velocity.get("secret").and_then(toml::Value::as_str),
+            Some("")
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

@@ -1020,13 +1020,9 @@ fn wasi_compat_mount_is_read_only_redacted_isolated_and_preserves_data() {
     )
     .expect("write data/state.txt");
     assert_eq!(written, 10);
-    let (read_back, _) = HostDescriptor::read(
-        &mut fs_view,
-        Resource::new_borrow(data_file.rep()),
-        64,
-        0,
-    )
-    .expect("read data/state.txt");
+    let (read_back, _) =
+        HostDescriptor::read(&mut fs_view, Resource::new_borrow(data_file.rep()), 64, 0)
+            .expect("read data/state.txt");
     assert_eq!(read_back, b"hello-data");
 
     // 2. Compat pumpkin.toml must be readable via "pumpkin.toml" & "./pumpkin.toml" and redacted.

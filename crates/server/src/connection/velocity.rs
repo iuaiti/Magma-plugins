@@ -353,12 +353,17 @@ mod tests {
         }
 
         // Invalid IP and invalid player name
-        let bad_ip =
-            build_unsigned_body(MODERN_LAZY_SESSION, "not-an-ip", 1, "Steve", &[], None);
+        let bad_ip = build_unsigned_body(MODERN_LAZY_SESSION, "not-an-ip", 1, "Steve", &[], None);
         assert!(verify_and_decode(KAT_SECRET, Some(&sign_payload(KAT_SECRET, &bad_ip))).is_err());
 
-        let bad_name =
-            build_unsigned_body(MODERN_LAZY_SESSION, "198.51.100.1", 1, "Bad Name!", &[], None);
+        let bad_name = build_unsigned_body(
+            MODERN_LAZY_SESSION,
+            "198.51.100.1",
+            1,
+            "Bad Name!",
+            &[],
+            None,
+        );
         assert!(verify_and_decode(KAT_SECRET, Some(&sign_payload(KAT_SECRET, &bad_name))).is_err());
 
         // Trailing bytes on v4
@@ -369,8 +374,14 @@ mod tests {
 
         // >16 properties rejected
         let many_props: Vec<_> = (0..=MAX_PROPERTIES).map(|_| ("k", "v", None)).collect();
-        let too_many =
-            build_unsigned_body(MODERN_LAZY_SESSION, "198.51.100.1", 1, "Steve", &many_props, None);
+        let too_many = build_unsigned_body(
+            MODERN_LAZY_SESSION,
+            "198.51.100.1",
+            1,
+            "Steve",
+            &many_props,
+            None,
+        );
         assert!(verify_and_decode(KAT_SECRET, Some(&sign_payload(KAT_SECRET, &too_many))).is_err());
     }
 
@@ -410,7 +421,10 @@ mod tests {
                     return body;
                 }
                 let n = stream.read_buf(buf).await.expect("read from server");
-                assert!(n > 0, "server closed connection unexpectedly before sending frame");
+                assert!(
+                    n > 0,
+                    "server closed connection unexpectedly before sending frame"
+                );
             }
         }
 
@@ -539,9 +553,7 @@ mod tests {
                 })
                 .expect("expected Event::Verified for valid Velocity v4 login");
             assert_eq!(verified.0, 1);
-            let fwd_ip = verified
-                .2
-                .expect("expected forwarded_ip on Velocity login");
+            let fwd_ip = verified.2.expect("expected forwarded_ip on Velocity login");
             assert_eq!(fwd_ip, IpAddr::V4(Ipv4Addr::new(203, 0, 113, 42)));
             assert_eq!(verified.1.name, "Notch");
             assert_eq!(verified.1.id, 0x069a_79f4_44e9_4726_a5be_fca9_0e38_aaf5);
@@ -561,7 +573,11 @@ mod tests {
 
                 let mut client = TcpStream::connect(addr).await.expect("connect neg client");
                 send_packet(&mut client, &handshake.encode().expect("encode handshake")).await;
-                send_packet(&mut client, &login::hello("Notch", 0).expect("encode hello")).await;
+                send_packet(
+                    &mut client,
+                    &login::hello("Notch", 0).expect("encode hello"),
+                )
+                .await;
 
                 let mut buf = Vec::new();
                 let q_body = read_one_frame(&mut client, &mut buf).await;

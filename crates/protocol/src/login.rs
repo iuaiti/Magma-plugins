@@ -55,7 +55,6 @@ impl Serverbound {
                     }
                     Some(bytes.to_vec())
                 } else {
-                    reader.finish()?;
                     None
                 };
                 Ok(Serverbound::CustomQueryAnswer { transaction_id, payload })

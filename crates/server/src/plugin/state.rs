@@ -273,7 +273,9 @@ fn build_wasi_ctx(
         fs::create_dir_all(dir)?;
         wasi.preopened_dir(dir, GUEST_DATA_FOLDER, FsPerms::ReadWrite)?;
     }
-    if let Some(compat) = compat_dir && compat.is_dir() {
+    if let Some(compat) = compat_dir
+        && compat.is_dir()
+    {
         wasi.preopened_dir(compat, ".", FsPerms::ReadOnly)?;
     }
 
