@@ -186,7 +186,7 @@ pub fn name_target(input: &JsonElement) -> DataResult<'_, NameTarget> {
         "item_name" => DataResult::Success(NameTarget::ItemName),
         other => {
             let other = other.to_owned();
-            DataResult::error(move || format!("Unknown element name:{other}"))
+            DataResult::error(move || format!("Unknown element name: {other}"))
         }
     })
 }

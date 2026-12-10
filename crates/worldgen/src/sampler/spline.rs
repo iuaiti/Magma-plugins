@@ -64,25 +64,32 @@ impl Program {
             } => (*coordinate, locations, values, derivatives),
         };
         let at = self.coordinate(ctx, program, input, coordinate);
-        let start = interval_start(locations, at);
+        if at.is_nan() {
+            return f32::NAN;
+        }
         let last = locations.len() - 1;
-        let Some(start) = start else {
+        if at <= locations[0] {
             let first = self.evaluate(ctx, program, &values[0], input);
             return linear_extend(at, locations, first, derivatives, 0);
-        };
-        if start == last {
+        }
+        if at >= locations[last] {
             let end = self.evaluate(ctx, program, &values[last], input);
             return linear_extend(at, locations, end, derivatives, last);
         }
-        let x1 = locations[start];
-        let x2 = locations[start + 1];
-        let t = (at - x1) / (x2 - x1);
-        let d1 = derivatives[start];
-        let d2 = derivatives[start + 1];
-        let y1 = self.evaluate(ctx, program, &values[start], input);
-        let y2 = self.evaluate(ctx, program, &values[start + 1], input);
-        let a = d1 * (x2 - x1) - (y2 - y1);
-        let b = -d2 * (x2 - x1) + (y2 - y1);
+        let mut i2 = 1;
+        while i2 < last && at >= locations[i2] {
+            i2 += 1;
+        }
+        let i1 = i2 - 1;
+        let x1 = locations[i1];
+        let x2 = locations[i2];
+        let y1 = self.evaluate(ctx, program, &values[i1], input);
+        let y2 = self.evaluate(ctx, program, &values[i2], input);
+        let dx = x2 - x1;
+        let dy = y2 - y1;
+        let t = (at - x1) / dx;
+        let a = derivatives[i1] * dx - dy;
+        let b = -derivatives[i2] * dx + dy;
         lerp(t, y1, y2) + t * (1.0 - t) * lerp(t, a, b)
     }
 
@@ -117,22 +124,6 @@ impl Program {
             }
         }
     }
-}
-
-fn interval_start(locations: &[f32], input: f32) -> Option<usize> {
-    let mut from = 0usize;
-    let mut len = locations.len();
-    while len > 0 {
-        let half = len / 2;
-        let middle = from + half;
-        if input < locations[middle] {
-            len = half;
-        } else {
-            from = middle + 1;
-            len -= half + 1;
-        }
-    }
-    from.checked_sub(1)
 }
 
 fn linear_extend(input: f32, locations: &[f32], value: f32, derivatives: &[f32], index: usize) -> f32 {

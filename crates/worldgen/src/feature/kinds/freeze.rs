@@ -61,7 +61,7 @@ pub fn should_freeze<L: FeatureLevel>(region: &L, biome: Biome, position: [i32; 
         return false;
     }
     let state = region.block(position);
-    region.fluid(position).kind == FluidKind::Water && state.is_liquid_block()
+    region.fluid(position).is_source_of(FluidKind::Water) && state.is_liquid_block()
 }
 
 fn should_snow<L: FeatureLevel>(region: &L, biome: Biome, position: [i32; 3]) -> bool {

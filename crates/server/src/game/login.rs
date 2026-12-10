@@ -3,11 +3,11 @@ use std::mem;
 use std::net::SocketAddr;
 
 use calcite_protocol::Component;
-use calcite_protocol::login::login_finished;
+use calcite_protocol::login::{COMPRESSION, login_finished, setup_compression};
 
 
 use super::{Shared, translatable};
-use crate::messages::{Command, Profile};
+use crate::messages::{Command, Profile, requested_compression};
 
 #[derive(Default)]
 enum Stage {
@@ -70,8 +70,8 @@ impl LoginListener {
             Err(exception) => return Verification::Failed(exception),
         }
         let threshold = shared.settings.compression_threshold;
-        if threshold >= 0 {
-            let _ = commands.send(Command::Compress(threshold));
+        if requested_compression(threshold).is_some() {
+            let _ = commands.send(Command::Send(setup_compression(threshold)));
         }
         Verification::Accepted(profile.id)
     }
@@ -103,6 +103,7 @@ impl LoginListener {
             &profile.name,
             &profile.properties,
             shared.session_id(),
+            if requested_compression(shared.settings.compression_threshold).is_some() { COMPRESSION } else { 0 },
         )
         .expect("player names are at most 16 characters");
         let _ = commands.send(Command::FinishLogin(finished));

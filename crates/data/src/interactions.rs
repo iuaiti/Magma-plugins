@@ -39,6 +39,8 @@ pub enum PlaceRule {
     WaterloggedFull,
     PillarWaterlogged,
     Chest,
+    Jukebox,
+    Icicle,
     CopperChest,
     Hopper,
     Shelf,
@@ -432,13 +434,9 @@ pub enum AfterBreakRule {
 }
 
 pub(crate) struct StateInteraction {
-    pub(crate) place_sound: u32,
-    pub(crate) volume: f32,
-    pub(crate) pitch: f32,
     pub(crate) center: u8,
     pub(crate) rigid: u8,
     pub(crate) fluid: u8,
-    pub(crate) fall_sound: u32,
 }
 
 pub struct ItemInteraction {
@@ -447,7 +445,6 @@ pub struct ItemInteraction {
     pub attachment: i32,
     pub enabled: bool,
     pub places_fluid: bool,
-    pub has_dispense_behavior: bool,
     pub spawn_egg: bool,
     pub place: ItemPlaceRule,
     pub use_rule: ItemUseRule,
@@ -508,12 +505,6 @@ pub struct OpenSounds {
     pub close: u32,
     pub by_hand: bool,
     pub by_wind: bool,
-}
-
-pub struct PlaceSound {
-    pub event: u32,
-    pub volume: f32,
-    pub pitch: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -691,24 +682,6 @@ impl Block {
 impl BlockState {
     fn interaction(self) -> &'static StateInteraction {
         &STATE_INTERACTIONS[usize::from(self.id())]
-    }
-
-    pub fn place_sound(self) -> PlaceSound {
-        let interaction = self.interaction();
-        PlaceSound {
-            event: interaction.place_sound,
-            volume: interaction.volume,
-            pitch: interaction.pitch,
-        }
-    }
-
-    pub fn fall_sound(self) -> PlaceSound {
-        let interaction = self.interaction();
-        PlaceSound {
-            event: interaction.fall_sound,
-            volume: interaction.volume,
-            pitch: interaction.pitch,
-        }
     }
 
     pub fn is_face_sturdy_center(self, direction: Direction) -> bool {

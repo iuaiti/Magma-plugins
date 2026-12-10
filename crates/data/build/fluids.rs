@@ -44,8 +44,8 @@ pub fn generate(
     let mut legacy = vec![vec!["0".to_owned(); 18]; fluids.len()];
     for state in list(&rules["fluidStates"]) {
         let fields = list(state);
-        let [fluid, amount, falling, block] = [&fields[0], &fields[1], &fields[2], &fields[3]];
-        let slot = number(amount) as usize * 2 + usize::from(flag(falling));
+        let [fluid, amount, source, block] = [&fields[0], &fields[1], &fields[2], &fields[3]];
+        let slot = number(amount) as usize * 2 + usize::from(flag(source));
         legacy[number(fluid) as usize][slot] = number(block).to_string();
     }
     let legacy: Vec<String> = legacy.iter().map(|row| format!("[{}]", row.join(","))).collect();
@@ -56,9 +56,9 @@ pub fn generate(
         .iter()
         .map(|state| {
             let fields = list(state);
-            let (fluid, amount, falling, flags) = (number(&fields[0]), number(&fields[1]), flag(&fields[2]), number(&fields[3]));
+            let (fluid, amount, source, flags) = (number(&fields[0]), number(&fields[1]), flag(&fields[2]), number(&fields[3]));
             assert!(fluid < 8 && amount < 16 && flags < 256, "a block state's fluid packs into 16 bits");
-            (fluid | amount << 3 | i64::from(falling) << 7 | flags << 8).to_string()
+            (fluid | amount << 3 | i64::from(source) << 7 | flags << 8).to_string()
         })
         .collect();
     writeln!(out, "pub static STATE_FLUIDS: [u16; {}] = [{}];", states.len(), states.join(",")).unwrap();
@@ -75,12 +75,16 @@ pub fn generate(
 
 fn fluid_rules(fluid: &Value) -> String {
     let fields = list(fluid);
-    let [source, flowing, delay, delay_fast, slope, slope_fast, drop_off, drop_off_fast, bucket, sound] =
-        std::array::from_fn(|index| number(&fields[index + 1]));
-    let is_source = flag(&fields[11]);
-    let resistance = number(&fields[12]) as u32;
+    let flowing = flag(&fields[1]);
+    let [delay, delay_fast, slope, slope_fast, drop_off, drop_off_fast, bucket, sound] =
+        std::array::from_fn(|index| number(&fields[index + 2]));
+    let resistance = number(&fields[10]) as u32;
+    let drag = number(&fields[11]) as u32;
+    let fall_multiplier = number(&fields[12]) as u32;
+    let transfer = f64::from_bits(number(&fields[13]) as u64);
+    let transfer = if transfer.is_nan() { "None".to_owned() } else { format!("Some(f64::from_bits({}))", transfer.to_bits()) };
     format!(
-        "FluidRules {{ source: {source}, flowing: {flowing}, delay: [{delay}, {delay_fast}], slope: [{slope}, {slope_fast}], drop_off: [{drop_off}, {drop_off_fast}], bucket: {bucket}, pickup_sound: {sound}, is_source: {is_source}, explosion_resistance: f32::from_bits({resistance}) }}"
+        "FluidRules {{ flowing: {flowing}, delay: [{delay}, {delay_fast}], slope: [{slope}, {slope_fast}], drop_off: [{drop_off}, {drop_off_fast}], bucket: {bucket}, pickup_sound: {sound}, explosion_resistance: f32::from_bits({resistance}), drag: f32::from_bits({drag}), fall_distance_multiplier: f32::from_bits({fall_multiplier}), dripstone_transfer: {transfer} }}"
     )
 }
 

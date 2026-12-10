@@ -15,6 +15,9 @@ use crate::physics::Aabb;
 const BREAK_EVENT: u8 = 3;
 const BLAZE: &str = "minecraft:blaze";
 const BLAZE_SNOWBALL_DAMAGE: f32 = 3.0;
+const ICE_BALL_DAMAGE_SCALE: f32 = 1.3;
+const ICE_BALL_DAMAGE_CAP: f32 = 2.147_483_6E9;
+const ICE_BALL_BREAK: &str = "minecraft:entity.ice_ball.break";
 const HATCH_CHANCE: i32 = 8;
 const BROOD_CHANCE: i32 = 32;
 const BROOD: i32 = 4;
@@ -47,6 +50,7 @@ pub enum Impact<T> {
     TeleportOwner([f64; 3]),
     Splash(Box<Splash>, Option<T>),
     Burst([f64; 3]),
+    Sound(&'static str, [f64; 3]),
     Breath([f64; 3], Aabb),
     Land,
     Discard,
@@ -54,6 +58,20 @@ pub enum Impact<T> {
 
 fn snowball_damage(kind: usize) -> f32 {
     if entity_type_id(BLAZE) == Some(kind) { BLAZE_SNOWBALL_DAMAGE } else { 0.0 }
+}
+
+fn ice_ball_damage(delta: [f64; 3]) -> f32 {
+    let speed = delta.iter().map(|axis| axis * axis).sum::<f64>().sqrt() as f32;
+    (speed * ICE_BALL_DAMAGE_SCALE).clamp(0.0, ICE_BALL_DAMAGE_CAP).ceil() as i32 as f32
+}
+
+fn ball<T: Copy>(entity: &Entity, hit: &Hit<T>, (amount, sound): (impl Fn(usize) -> f32, Option<&'static str>), out: &mut Vec<Impact<T>>) {
+    strike(hit, amount, out);
+    out.push(Impact::Land);
+    out.push(Impact::Event(BREAK_EVENT));
+    if let Some(sound) = sound.filter(|_| !entity.data.boolean(SILENT)) {
+        out.push(Impact::Sound(sound, hit.location()));
+    }
 }
 
 fn strike<T: Copy>(hit: &Hit<T>, amount: impl Fn(usize) -> f32, out: &mut Vec<Impact<T>>) {
@@ -110,14 +128,28 @@ fn breathe<T>(entity: &Entity, out: &mut Vec<Impact<T>>) {
     out.push(Impact::Breath(entity.body.position, entity.bounding_box().inflate(BREATH_REACH)));
 }
 
-pub fn impacts<T: Copy>(entity: &mut Entity, landing: &Landing<T>, (owner_struck, owner_alive): (bool, bool)) -> Vec<Impact<T>> {
+fn escape<T>(entity: &mut Entity, out: &mut Vec<Impact<T>>) {
+    match state(entity).throwable {
+        Throwable::WindCharge | Throwable::BreezeWindCharge => out.push(Impact::Burst(entity.body.position)),
+        Throwable::LargeFireball => out.push(Impact::Fireblast),
+        Throwable::WitherSkull => out.push(Impact::SkullBlast),
+        _ => {}
+    }
+    out.push(Impact::Discard);
+}
+
+pub fn impacts<T: Copy>(entity: &mut Entity, landing: &Landing<T>, owner_alive: bool) -> Vec<Impact<T>> {
     let hit = &landing.hit;
     let mut out = Vec::new();
+    if matches!(hit, HitResult::Miss(_)) {
+        escape(entity, &mut out);
+        return out;
+    }
     match state(entity).throwable {
-        Throwable::Snowball => {
-            strike(hit, snowball_damage, &mut out);
-            out.push(Impact::Land);
-            out.push(Impact::Event(BREAK_EVENT));
+        Throwable::Snowball => ball(entity, hit, (snowball_damage, None), &mut out),
+        Throwable::IceBall => {
+            let damage = ice_ball_damage(entity.body.delta);
+            ball(entity, hit, (|_| damage, Some(ICE_BALL_BREAK)), &mut out);
         }
         Throwable::Egg => {
             strike(hit, |_| 0.0, &mut out);
@@ -145,9 +177,7 @@ pub fn impacts<T: Copy>(entity: &mut Entity, landing: &Landing<T>, (owner_struck
         }
         Throwable::WindCharge | Throwable::BreezeWindCharge => {
             burst(entity, hit, &mut out);
-            if !matches!(hit, HitResult::Miss(_)) {
-                out.push(Impact::Land);
-            }
+            out.push(Impact::Land);
         }
         Throwable::SmallFireball => {
             match hit {
@@ -166,9 +196,6 @@ pub fn impacts<T: Copy>(entity: &mut Entity, landing: &Landing<T>, (owner_struck
         }
         Throwable::DragonFireball => {
             out.push(Impact::Land);
-            if owner_struck {
-                return out;
-            }
             breathe(entity, &mut out);
         }
         Throwable::LlamaSpit => {

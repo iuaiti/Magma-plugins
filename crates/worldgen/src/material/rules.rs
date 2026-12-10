@@ -7,7 +7,7 @@ use crate::mth::map_f64;
 use crate::temperature::warm_enough_to_rain;
 
 impl Context<'_, '_> {
-    pub(super) fn apply(&mut self, rule: RuleId) -> Option<BlockState> {
+    pub(crate) fn apply(&mut self, rule: RuleId) -> Option<BlockState> {
         match &material_rules()[usize::from(rule)] {
             RuleDef::Block(state) => Some(*state),
             RuleDef::Bandlands => Some(self.system.band(self.block_x, self.block_y, self.block_z)),

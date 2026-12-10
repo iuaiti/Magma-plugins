@@ -1,34 +1,17 @@
 use std::sync::{Arc, RwLock};
 
 use crate::biome::Biome;
-use crate::biome_manager::{BiomeMask, BiomeRegion, zoomed_quart};
+use crate::biome_manager::BiomeMask;
+use crate::chunk::ChunkBiomeView;
 use crate::compile::Function;
 use crate::context::{Buffer, SamplerContext};
 use crate::definition::{Anchor, ConditionDef, material_conditions};
 use crate::material::MaterialSystem;
 use crate::mth::floor_f32;
-use crate::providers::Generation;
 use crate::random_state::RandomState;
 use crate::volume::Volume;
 
 const BELOW_PRELIMINARY_SURFACE: i32 = 8;
-
-pub enum Biomes<'r> {
-    Region(&'r BiomeRegion),
-    Zoomed {
-        seed: i64,
-        resolver: &'r mut dyn FnMut([i32; 3]) -> Biome,
-    },
-}
-
-impl Biomes<'_> {
-    fn biome(&mut self, x: i32, y: i32, z: i32) -> Biome {
-        match self {
-            Biomes::Region(region) => region.biome(x, y, z),
-            Biomes::Zoomed { seed, resolver } => resolver(zoomed_quart([x, y, z], *seed)),
-        }
-    }
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum BiomeAnswer {
@@ -43,14 +26,13 @@ struct Memo {
     value: f64,
 }
 
-pub(super) struct Context<'r, 'c> {
-    pub(super) system: &'r MaterialSystem,
+pub(crate) struct Context<'r, 'c> {
+    pub(crate) system: &'r MaterialSystem,
     state: &'r RandomState,
     samplers: &'r mut SamplerContext<'c>,
-    biomes: Biomes<'r>,
-    generation: Generation,
+    biomes: ChunkBiomeView,
     expected: Volume,
-    preliminary_volume: Volume,
+    expected_2d: Volume,
     preliminary: Option<Buffer>,
     pub(super) biome_answers: Vec<BiomeAnswer>,
     pub(super) biome_masks: Arc<[crate::biome_manager::BiomeMask]>,
@@ -102,18 +84,14 @@ impl Drop for Context<'_, '_> {
 }
 
 impl<'r, 'c> Context<'r, 'c> {
-    pub(super) fn new(
+    pub(crate) fn new(
         system: &'r MaterialSystem,
         state: &'r RandomState,
         samplers: &'r mut SamplerContext<'c>,
-        biomes: Biomes<'r>,
-        generation: Generation,
+        biomes: ChunkBiomeView,
         expected: Volume,
+        possible: Option<&BiomeMask>,
     ) -> Context<'r, 'c> {
-        let possible = match &biomes {
-            Biomes::Region(region) => Some(region.possible_biomes()),
-            Biomes::Zoomed { .. } => None,
-        };
         let biome_masks = biome_masks();
         let biome_answers = material_conditions()
             .iter()
@@ -131,9 +109,8 @@ impl<'r, 'c> Context<'r, 'c> {
             state,
             samplers,
             biomes,
-            generation,
             expected,
-            preliminary_volume: Volume::blocks([expected.size_x, 1, expected.size_z], [expected.min_x, 0, expected.min_z]),
+            expected_2d: Volume::stepped([expected.size_x, 1, expected.size_z], [expected.min_x, 0, expected.min_z], [expected.step_x, 1, expected.step_z]),
             preliminary: None,
             biome_answers,
             biome_masks,
@@ -169,7 +146,11 @@ impl<'r, 'c> Context<'r, 'c> {
         buffer
     }
 
-    pub(super) fn update_xz(&mut self, block_x: i32, block_z: i32, gradient_x: i32, gradient_z: i32) {
+    pub(crate) fn samplers(&mut self) -> &mut SamplerContext<'c> {
+        self.samplers
+    }
+
+    pub(crate) fn update_xz(&mut self, block_x: i32, block_z: i32, gradient_x: i32, gradient_z: i32) {
         self.xz_stamp += 1;
         self.y_stamp += 1;
         self.block_x = block_x;
@@ -179,7 +160,7 @@ impl<'r, 'c> Context<'r, 'c> {
         self.surface_depth = self.system.surface_depth(block_x, block_z);
     }
 
-    pub(super) fn update_y(&mut self, stone_above: i32, stone_below: i32, water_height: i32, block_y: i32) {
+    pub(crate) fn update_y(&mut self, stone_above: i32, stone_below: i32, water_height: i32, block_y: i32) {
         self.y_stamp += 1;
         self.biome = None;
         self.block_y = block_y;
@@ -208,14 +189,14 @@ impl<'r, 'c> Context<'r, 'c> {
         biome
     }
 
-    pub(super) fn min_surface_level(&mut self) -> i32 {
+    pub(crate) fn min_surface_level(&mut self) -> i32 {
         if self.min_surface_level.0 != self.xz_stamp {
             let function = self.system.preliminary_surface;
-            let level = match self.preliminary_volume.index_of_block(self.block_x, 0, self.block_z) {
+            let level = match self.expected_2d.index_of_block(self.block_x, 0, self.block_z) {
                 Some(index) => {
                     if self.preliminary.is_none() {
-                        let mut buffer = self.samplers.take(self.preliminary_volume.len());
-                        self.state.sample_volume(self.samplers, function, &mut buffer, &self.preliminary_volume);
+                        let mut buffer = self.samplers.take(self.expected_2d.len());
+                        self.state.sample_volume(self.samplers, function, &mut buffer, &self.expected_2d);
                         self.preliminary = Some(buffer);
                     }
                     self.preliminary.as_ref().expect("the buffer is filled")[index]
@@ -262,6 +243,6 @@ impl<'r, 'c> Context<'r, 'c> {
     }
 
     pub(super) fn resolve(&self, anchor: Anchor) -> i32 {
-        self.generation.resolve(anchor)
+        self.state.anchors().resolve(anchor)
     }
 }

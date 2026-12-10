@@ -143,7 +143,7 @@ pub fn land(entity: &mut Entity, effects: &mut Vec<Effect>) {
         }
         let pitch = ((random.next_float() - random.next_float()) * PITCH_SPREAD + 1.0) / SQUISH_PITCH_DIVISOR;
         if !silent {
-            let step = Footstep { sound: cube.squish_sound(swallowed), volume: cube.sound_volume(), pitch, position };
+            let step = Footstep { sound: cube.squish_sound(swallowed).into(), volume: cube.sound_volume(), pitch, position };
             effects.push(Effect::Sound(step, source));
         }
     }
@@ -179,7 +179,7 @@ pub fn attack_sound(entity: &mut Entity) -> Option<Effect> {
     let source = super::super::state(entity)?.sound_source();
     is_cube(entity).then_some(())?;
     let pitch = (entity.random.next_float() - entity.random.next_float()) * PITCH_SPREAD + 1.0;
-    let step = Footstep { sound: sound_id(ATTACK_SOUND), volume: ATTACK_VOLUME, pitch, position };
+    let step = Footstep { sound: sound_id(ATTACK_SOUND).into(), volume: ATTACK_VOLUME, pitch, position };
     (!silent).then_some(Effect::Sound(step, source))
 }
 

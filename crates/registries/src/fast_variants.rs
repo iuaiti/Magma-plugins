@@ -82,7 +82,8 @@ fn sound_event(value: &Value) -> &'static str {
 }
 
 fn sound_set(schema: &'static crate::schema::Schema, value: &Value) -> &'static [(&'static str, &'static str)] {
-    let sounds: Vec<(&'static str, &'static str)> = schema.fields().iter().enumerate().map(|(index, field)| (field.name, sound_event(value.at(index)))).collect();
+    let present = schema.fields().iter().enumerate().filter_map(|(index, field)| Some((field.name, value.field(index)?)));
+    let sounds: Vec<(&'static str, &'static str)> = present.map(|(name, sound)| (name, sound_event(sound))).collect();
     sounds.leak()
 }
 
@@ -91,9 +92,9 @@ fn sound(registry: &LoadedRegistry, id: &str, value: &Value) -> SoundVariant {
     let (adult, baby) = match (schema.field_index("adult_sounds"), schema.field_index("baby_sounds")) {
         (Some(adult), Some(baby)) => {
             let set = schema.fields()[adult].schema;
-            (sound_set(set, value.at(adult)), sound_set(set, value.at(baby)))
+            (sound_set(set, value.at(adult)), Some(sound_set(set, value.at(baby))))
         }
-        _ => (sound_set(schema, value), &[][..]),
+        _ => (sound_set(schema, value), None),
     };
     SoundVariant { registry: registry.data.name, key: leaked(id), adult, baby }
 }

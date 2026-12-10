@@ -46,7 +46,7 @@ const LOOK_DISTANCE: f32 = 6.0;
 const WOLF_INTERVAL: i32 = 16;
 const WOLF_FOLLOW_SCALE: f64 = 0.25;
 const WOLVES: &[&str] = &["minecraft:wolf"];
-const TRADER_ZOMBIES: &[&str] = &["minecraft:zombie", "minecraft:husk", "minecraft:drowned", "minecraft:zombie_villager"];
+const TRADER_ZOMBIES: &[&str] = &["minecraft:zombie", "minecraft:husk", "minecraft:drowned", "minecraft:zombie_villager", "minecraft:frostbite"];
 const ILLAGER: &str = "AbstractIllager";
 const REQUIRED_PATH_LENGTH: f32 = 40.0;
 

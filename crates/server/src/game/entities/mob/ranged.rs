@@ -23,6 +23,9 @@ impl RangedAttackMob for MobCtx<'_> {
         if self.zombie.as_deref().is_some_and(super::zombie::Zombie::drowned) {
             super::drowned::throw_trident(self, target);
         }
+        if self.zombie.as_deref().is_some_and(super::zombie::Zombie::frostbite) {
+            super::frostbite::throw_ice_ball(self, target);
+        }
         if matches!(self.hostile.as_deref(), Some(Hostile::Wither(_))) {
             self.wither_ranged_attack(target);
         }

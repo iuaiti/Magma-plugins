@@ -109,7 +109,7 @@ impl HopperView for MobCtx<'_> {
         if self.data.boolean(SILENT) {
             return;
         }
-        let sound = Footstep { sound: sound_id(JUMP_SOUND), volume: JUMP_VOLUME, pitch, position: self.me.body.position };
+        let sound = Footstep { sound: sound_id(JUMP_SOUND).into(), volume: JUMP_VOLUME, pitch, position: self.me.body.position };
         let source = if self.hopper().evil { super::monster::HOSTILE } else { crate::game::sounds::NEUTRAL };
         self.effects.push(Effect::Sound(sound, source));
     }

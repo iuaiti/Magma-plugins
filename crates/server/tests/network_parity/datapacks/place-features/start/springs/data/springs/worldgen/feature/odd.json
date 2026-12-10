@@ -1,6 +1,6 @@
 {
   "type": "minecraft:spring_feature",
-  "state": { "id": "minecraft:flowing_water", "properties": { "falling": "maybe", "level": "9" } },
+  "state": { "id": "minecraft:water", "properties": { "source": "maybe", "level": "9" } },
   "rock_count": 1,
   "hole_count": 4,
   "valid_blocks": "minecraft:stone"

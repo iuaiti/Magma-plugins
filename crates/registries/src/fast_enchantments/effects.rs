@@ -1,5 +1,6 @@
 use calcite_data::{
-    BlastInteraction, Blasting, BlockParticle, BlockReplacement, Disk, DiskTest, EntityEffect, FloatProvider, LevelValue, ParticleSpawn, PositionKind, PositionSource, SoundHolder, VelocitySource,
+    BlastInteraction, Blasting, BlockParticle, BlockReplacement, Disk, DiskTest, EntityEffect, FloatProvider, FluidStateTest, LevelValue, ParticleSpawn, PositionKind, PositionSource,
+    SoundHolder, ValueMatch, VelocitySource,
 };
 
 use super::json::{Json, boolean, float, float_provider, get, holder_set, id, kind, leak, level_value, list, listed, members, name, number, offset, text};
@@ -97,10 +98,34 @@ fn block_test(value: &Json) -> Option<DiskTest> {
         }
         "minecraft:matching_block_tag" => Some(DiskTest::BlockTag { offset: at, tag: name(get(value, "tag").and_then(text)?) }),
         "minecraft:matching_blocks" => Some(DiskTest::Blocks { offset: at, blocks: ids(value, "blocks", BLOCKS)? }),
-        "minecraft:matching_fluids" => Some(DiskTest::Fluids { offset: at, fluids: ids(value, "fluids", "minecraft:fluid")? }),
+        "minecraft:matching_fluids" => Some(DiskTest::Fluids {
+            offset: at,
+            fluids: ids(value, "fluids", "minecraft:fluid")?,
+            state: get(value, "state").map_or(Some(FluidStateTest::default()), fluid_state_test)?,
+        }),
         "minecraft:unobstructed" => Some(DiskTest::Unobstructed { offset: at }),
         _ => None,
     }
+}
+
+fn fluid_state_test(value: &Json) -> Option<FluidStateTest> {
+    let tests: Option<Vec<(&'static str, ValueMatch)>> = members(value)
+        .iter()
+        .map(|(property, matcher)| {
+            let test = match text(matcher) {
+                Some(exact) => ValueMatch::Exact(name(exact)),
+                None => {
+                    let bound = |key: &str| match get(matcher, key) {
+                        None => Some(None),
+                        Some(bound) => text(bound).map(|bound| Some(name(bound))),
+                    };
+                    ValueMatch::Range(bound("min")?, bound("max")?)
+                }
+            };
+            Some((name(property), test))
+        })
+        .collect();
+    Some(FluidStateTest(leak(tests?)))
 }
 
 fn simple_disk(effect: &Json) -> Option<Disk> {
@@ -169,10 +194,13 @@ fn explode(effect: &Json) -> Option<EntityEffect> {
         radius: values(effect, "radius"),
         create_fire: flag("create_fire"),
         interaction: interaction(effect),
-        small_particle: particle(get(effect, "small_particle")?),
-        large_particle: particle(get(effect, "large_particle")?),
+        small_particle: get(effect, "small_particle").map(particle),
+        large_particle: get(effect, "large_particle").map(particle),
         block_particles: leak(get(effect, "block_particles").map_or(&[][..], list).iter().filter_map(block_particle).collect()),
-        sound: sound_holder(get(effect, "sound")?)?,
+        sound: match get(effect, "sound") {
+            Some(sound) => Some(sound_holder(sound)?),
+            None => None,
+        },
     }))
 }
 

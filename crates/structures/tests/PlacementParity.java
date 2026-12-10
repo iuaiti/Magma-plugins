@@ -273,7 +273,7 @@ public class PlacementParity {
 
     static void run(Run run, HolderLookup<StructureSet> structureSets, HolderGetter<NormalNoise> noises, boolean print) throws Exception {
         StructureParity.Dimension dimension = StructureParity.dimension(run.dimension());
-        RandomState state = RandomState.create(noises, run.seed(), dimension.settings());
+        RandomState state = RandomState.createForTesting(noises, run.seed(), dimension.settings());
         ChunkGeneratorStructureState structureState = ChunkGeneratorStructureState.createForNormal(state, run.seed(), ChunkPos.ZERO, dimension.generator().getBiomeSource(), structureSets);
         place(run, dimension, state, structureState, print);
     }

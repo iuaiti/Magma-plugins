@@ -116,7 +116,7 @@ public class WorldgenParity {
     }
 
     static void script(HolderGetter<NormalNoise> noises, NoiseGeneratorSettings settings, long seed, String label, ContextMap blending) {
-        RandomState state = RandomState.create(noises, seed, settings);
+        RandomState state = RandomState.createForTesting(noises, seed, settings);
         NoiseRouter router = settings.noiseRouter();
         DensityFunction[] routerFunctions = {
             router.temperature(), router.vegetation(), router.continents(), router.erosion(),
@@ -223,7 +223,7 @@ public class WorldgenParity {
             for (long seed : new long[] {0L, 42L}) {
                 for (boolean legacy : new boolean[] {false, true}) {
                     NoiseGeneratorSettings settings = settingsLookup.getOrThrow(ResourceKey.create(Registries.NOISE_SETTINGS, Identifier.withDefaultNamespace(legacy ? "nether" : "overworld"))).value();
-                    RandomState state = RandomState.create(noises, seed, settings);
+                    RandomState state = RandomState.createForTesting(noises, seed, settings);
                     List<String> names = new ArrayList<>(lookup.lookupOrThrow(Registries.NOISE).listElementIds().map(key -> key.identifier().toString()).toList());
                     names.sort(null);
                     for (String name : names) {

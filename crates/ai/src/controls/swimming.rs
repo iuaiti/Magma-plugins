@@ -2,7 +2,8 @@ use calcite_java::mth::{self, DEG_TO_RAD, wrap_degrees};
 
 use super::movement::{MAX_TURN, MIN_SPEED_SQR, SmoothSwimming, x_rot_towards, y_rot_towards};
 use super::{Controlled, MoveControl, Operation};
-use crate::rotation::{clamp, rotate_towards, rotlerp};
+use crate::rotation::{rotate_towards, rotlerp};
+use calcite_math::java_clamp;
 
 const NEAR: f64 = 1.0e-5f32 as f64;
 const BUOYANCY: [f64; 3] = [0.0, 0.005, 0.0];
@@ -70,7 +71,7 @@ impl MoveControl {
 fn swim_towards(mob: &mut (impl Controlled + ?Sized), [speed, modifier]: [f32; 2], (yd, sd): (f64, f64), max_turn_x: f32) {
     mob.set_speed(speed * modifier);
     if yd.abs() > NEAR || sd.abs() > NEAR {
-        let x_rot_d = clamp(wrap_degrees(x_rot_towards(yd, sd)), -max_turn_x, max_turn_x);
+        let x_rot_d = java_clamp(wrap_degrees(x_rot_towards(yd, sd)), -max_turn_x, max_turn_x);
         mob.set_x_rot(rotate_towards(mob.x_rot(), x_rot_d, PITCH_TURN));
     }
     let pitch = f64::from(mob.x_rot() * DEG_TO_RAD);
@@ -80,5 +81,5 @@ fn swim_towards(mob: &mut (impl Controlled + ?Sized), [speed, modifier]: [f32; 2
 }
 
 fn turning_speed_factor(left_to_turn: f32) -> f32 {
-    1.0 - clamp((left_to_turn - FULL_SPEED_TURN_THRESHOLD) / STOP_TURN_RANGE, 0.0, 1.0)
+    1.0 - java_clamp((left_to_turn - FULL_SPEED_TURN_THRESHOLD) / STOP_TURN_RANGE, 0.0, 1.0)
 }

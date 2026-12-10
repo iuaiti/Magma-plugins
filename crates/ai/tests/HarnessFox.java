@@ -312,8 +312,8 @@ final class HarnessFox extends Fox implements MobShell.Recorded {
     }
 
     @Override
-    public boolean isInFluidDeeperThan(double depth, TagKey<Fluid> fluid) {
-        return this.floating;
+    public double getFluidHeight(TagKey<Fluid> fluid) {
+        return this.floating ? Double.POSITIVE_INFINITY : 0.0;
     }
 
     @Override

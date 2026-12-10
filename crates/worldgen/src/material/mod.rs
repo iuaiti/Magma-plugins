@@ -1,9 +1,8 @@
 mod bands;
 mod context;
 mod rules;
-mod surface;
 
-pub use context::Biomes;
+pub(crate) use context::Context;
 
 use calcite_data::{Block, BlockState};
 use calcite_random::PositionalRandomFactory;
@@ -29,26 +28,25 @@ struct OreVein {
     filler_gap: Function,
 }
 
-struct ExtensionNoises {
-    badlands_pillar: NoiseStack,
-    badlands_pillar_roof: NoiseStack,
-    badlands_surface: NoiseStack,
-    iceberg_pillar: NoiseStack,
-    iceberg_pillar_roof: NoiseStack,
-    iceberg_surface: NoiseStack,
+pub(crate) struct ExtensionNoises {
+    pub(crate) badlands_pillar: NoiseStack,
+    pub(crate) badlands_pillar_roof: NoiseStack,
+    pub(crate) badlands_surface: NoiseStack,
+    pub(crate) iceberg_pillar: NoiseStack,
+    pub(crate) iceberg_pillar_roof: NoiseStack,
+    pub(crate) iceberg_surface: NoiseStack,
 }
 
 pub struct MaterialSystem {
-    default_block: BlockState,
-    sea_level: i32,
-    root: RuleId,
+    pub(crate) sea_level: i32,
+    pub(crate) root: RuleId,
     preliminary_surface: Function,
-    noise_random: Positional,
+    pub(crate) noise_random: Positional,
     clay_bands: [BlockState; bands::BAND_COUNT],
     clay_bands_offset: NoiseStack,
     surface: NoiseStack,
     surface_secondary: NoiseStack,
-    extensions: ExtensionNoises,
+    pub(crate) extensions: ExtensionNoises,
     condition_noises: Vec<Option<NoiseStack>>,
     gradient_randoms: Vec<Option<Positional>>,
     ore_random: Positional,
@@ -74,7 +72,6 @@ impl MaterialSystem {
     ) -> MaterialSystem {
         let noise_random = seeding.positional();
         let mut system = MaterialSystem {
-            default_block: settings.default_block,
             sea_level: settings.sea_level,
             root: settings.material_rule,
             preliminary_surface,

@@ -5,6 +5,7 @@ use calcite_protocol::{Reader, write_varint, write_varlong};
 const AGE: &str = "age";
 const UNAGED: &str = "0";
 const SECTION_POSITION_BITS: u32 = 12;
+const DESTROY_BLOCK_EVENT: i32 = 2001;
 const SECTION_POSITION_MASK: i64 = (1 << SECTION_POSITION_BITS) - 1;
 
 fn unaged(state: i64) -> i64 {
@@ -51,5 +52,24 @@ pub fn masked(packet: &[u8]) -> Option<Vec<u8>> {
         let state = unaged(change >> SECTION_POSITION_BITS);
         write_varlong(&mut out, state << SECTION_POSITION_BITS | change & SECTION_POSITION_MASK);
     }
+    Some(out)
+}
+
+pub fn masked_event(packet: &[u8]) -> Option<Vec<u8>> {
+    let mut reader = Reader::new(packet);
+    let id = reader.varint().ok()?;
+    let kind = reader.i32().ok()?;
+    if id != play_out::LEVEL_EVENT || kind != DESTROY_BLOCK_EVENT {
+        return None;
+    }
+    let position = reader.i64().ok()?;
+    let state = reader.i32().ok()?;
+    let global = reader.u8().ok()?;
+    let mut out = Vec::new();
+    write_varint(&mut out, id);
+    out.extend(kind.to_be_bytes());
+    out.extend(position.to_be_bytes());
+    out.extend(i32::try_from(unaged(i64::from(state))).ok()?.to_be_bytes());
+    out.push(global);
     Some(out)
 }

@@ -215,6 +215,7 @@ pub struct DebugPath<'a> {
     pub closed_set: &'a [DebugNode],
     pub targets: &'a [DebugNode],
     pub max_node_distance: f32,
+    pub stuck_countdown: i32,
 }
 
 pub fn debug_path(path: &DebugPath<'_>) -> Vec<u8> {
@@ -236,6 +237,7 @@ pub fn debug_path(path: &DebugPath<'_>) -> Vec<u8> {
         }
     }
     value.extend_from_slice(&path.max_node_distance.to_be_bytes());
+    crate::writer::write_varint(&mut value, path.stuck_countdown);
     value
 }
 

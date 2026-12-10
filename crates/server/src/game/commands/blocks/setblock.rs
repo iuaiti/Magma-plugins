@@ -26,7 +26,7 @@ fn set_block<const DESTROY: bool, const KEEP: bool, const STRICT: bool>(
     let pos = loaded_block_pos(game, context, level_index, POS)?;
     let input = block_input(context, BLOCK);
     let level = &mut game.shared.world.levels[level_index];
-    if level.is_debug() || KEEP && !level.is_empty_block(pos) {
+    if KEEP && !level.is_empty_block(pos) {
         return Err(failure(FAILED, Vec::new()));
     }
     let place_needed = if DESTROY {

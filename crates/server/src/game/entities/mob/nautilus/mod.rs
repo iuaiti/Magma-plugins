@@ -7,7 +7,6 @@ mod view;
 use calcite_ai::brain::MemoryKind;
 use calcite_ai::{LookStyle, MoveStyle, SmoothSwimming};
 use calcite_data::damage_type_ids::DRY_OUT;
-use calcite_data::effect_ids::POISON;
 use calcite_data::entity_data_ids::ZOMBIE_NAUTILUS_DATA_VARIANT_ID;
 use calcite_items::{EquipmentSlot, ItemStack};
 use calcite_nbt::{Compound, Tag};
@@ -237,10 +236,6 @@ pub fn handle_air_supply(entity: &mut Entity, before: i32, place: &Place, effect
         entity.data.set_air(0);
         hurt(entity, &DamageSource::of(DRY_OUT.get()), DRY_OUT_DAMAGE, place, effects);
     }
-}
-
-pub fn ignores_effect(kind: usize, effect: usize) -> bool {
-    matches!(calcite_data::entity_types()[kind].name, NAUTILUS | ZOMBIE_NAUTILUS) && effect == POISON
 }
 
 pub fn pass_on(child: &mut Entity, breeder: &Entity) {

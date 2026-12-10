@@ -1,5 +1,5 @@
 use calcite_ai::{MoveControl, PlayerGlimpse};
-use calcite_data::BlockState;
+use calcite_data::{BlockState, FluidType};
 use calcite_data::attribute_ids::{FOLLOW_RANGE, STEP_HEIGHT};
 use calcite_physics::BlockEntityShape;
 use calcite_pathfinding::{
@@ -132,7 +132,7 @@ pub fn footing(entity: &Entity, mob: &MobState, around: (&Entities, &[PlayerGlim
     Footing {
         size: entity.size(),
         passenger: entity.vehicle.is_some(),
-        soaking: Soaking::of(&entity.wetness, entity.first_tick),
+        soaking: Soaking::of(&entity.wetness),
         walks_on_powder_snow: entity.collider().walks_on_powder_snow,
         on_fire: entity.on_fire(),
         max_fall_distance: max_fall_distance(&fall),
@@ -270,11 +270,11 @@ pub struct Soaking {
 }
 
 impl Soaking {
-    pub fn of(wetness: &Wetness, first_tick: bool) -> Soaking {
+    pub fn of(wetness: &Wetness) -> Soaking {
         Soaking {
-            in_water: wetness.touching_water,
-            in_lava: wetness.in_lava(first_tick),
-            in_floatable_fluid: wetness.contact.is_in(true),
+            in_water: wetness.in_water(),
+            in_lava: wetness.in_lava(),
+            in_floatable_fluid: wetness.contact.is_in(FluidType::is_entity_floatable),
         }
     }
 

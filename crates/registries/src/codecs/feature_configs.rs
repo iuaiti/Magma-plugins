@@ -2,7 +2,7 @@ use super::block_predicates::{BLOCK_PREDICATE, TRUE};
 use super::block_states::BLOCK_STATE;
 use super::checked::{Checked, Validated, non_empty_set};
 use super::features::{PLACED_FEATURE, PLACED_LIST};
-use super::int_providers::{INT_PROVIDER, NON_NEGATIVE_INT_PROVIDER};
+use super::int_providers::{INT_PROVIDER, NON_NEGATIVE_INT_PROVIDER, POSITIVE_INT_PROVIDER};
 use super::placements::{CHANCE, VERTICAL_DIRECTION};
 use super::positions::{DIRECTION, VEC3I};
 use super::rule_tests::RULE_TEST;
@@ -10,7 +10,8 @@ use super::state_providers::BLOCK_STATE_PROVIDER;
 use super::tree_parts::{FEATURE_SIZE, FOLIAGE_PLACER, ROOT_PLACER, TREE_DECORATOR};
 use super::trees::TRUNK_PLACER;
 use crate::schema::{
-    Field, INT, NON_NEGATIVE_INT, Preset, Schema, codec_double_range, codec_float_range, codec_int_range, defaulted, lenient, list, non_empty_list, optional, required,
+    Field, INT, NON_NEGATIVE_INT, POSITIVE_INT, Preset, Schema, codec_double_range, codec_float_range, codec_int_range, defaulted, float_range, int_range, lenient, list,
+    non_empty_list, optional, required,
 };
 use crate::value::Value;
 
@@ -117,7 +118,8 @@ pub static HUGE_MUSHROOM: Schema = Schema::Record(&[
     required("can_place_on", &BLOCK_PREDICATE),
 ]);
 
-pub static LARGE_DRIPSTONE: Schema = Schema::Record(&[
+pub static LARGE_SPELEOTHEM: Schema = Schema::Record(&[
+    required("base_block", &BLOCK_STATE),
     required("replaceable_blocks", &BLOCKS),
     defaulted("floor_to_ceiling_search_range", &codec_int_range(1, 512), Preset::Int(30)),
     required("column_radius", &int_provider!(1, 16)),
@@ -193,6 +195,37 @@ pub static SPELEOTHEM_CLUSTER: Schema = Schema::Record(&[
     required("chance_of_speleothem_at_max_distance_from_center", &CHANCE),
     required("max_distance_from_edge_affecting_chance_of_speleothem", &codec_int_range(1, 64)),
     required("max_distance_from_center_affecting_height_bias", &codec_int_range(1, 64)),
+    defaulted("placement_options", &CLUSTER_PLACEMENT, DEFAULT_CLUSTER_PLACEMENT),
+]);
+
+static CLUSTER_PLACEMENT: Schema = Schema::Record(&[
+    required("placement_mode", &Schema::Enum(&["floor_and_ceiling", "floor_only", "ceiling_only"])),
+    required("base_block_transformer", &Schema::Enum(&["none", "set_attached"])),
+    required("allow_water_placement", &Schema::Bool),
+]);
+const DEFAULT_CLUSTER_PLACEMENT: Preset = Preset::Built(|| {
+    Value::Record(vec![
+        Some(Value::String("floor_and_ceiling".to_owned())),
+        Some(Value::String("none".to_owned())),
+        Some(Value::Bool(true)),
+    ])
+});
+
+pub static CREVASSE: Schema = Schema::Record(&[
+    required("max_width", &int_range(2, 8)),
+    required("max_length", &int_range(4, 16)),
+    required("min_footprint", &int_range(1, 32)),
+    required("cursor_surface_search_range", &POSITIVE_INT),
+    required("column_surface_search_range", &POSITIVE_INT),
+    required("twistiness", &float_range(0.0, 16.0)),
+    required("tapering", &float_range(0.0, 1.0)),
+    required("turn_factor", &float_range(0.0, 1.0)),
+    required("carve_depth", &POSITIVE_INT_PROVIDER),
+    required("fill_depth", &POSITIVE_INT_PROVIDER),
+    required("surface_block", &BLOCK_STATE_PROVIDER),
+    required("fill_block", &BLOCK_STATE_PROVIDER),
+    required("carvable_blocks", &BLOCK_PREDICATE),
+    required("acceptable_barrier", &BLOCK_PREDICATE),
 ]);
 
 pub static SPELEOTHEM: Schema = Schema::Record(&[

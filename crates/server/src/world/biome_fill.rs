@@ -11,7 +11,7 @@ impl Level {
             return;
         };
         *packet = None;
-        Arc::make_mut(chunk).fill_biomes([x << 2, z << 2], resolve);
+        Arc::make_mut(chunk).fill_biomes(resolve);
     }
 
     pub fn biome_data(&self, (x, z): (i32, i32)) -> Option<Vec<u8>> {

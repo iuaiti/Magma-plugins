@@ -1,0 +1,12 @@
+{
+  "break_sound": "minecraft:block.wool.break",
+  "fall_sound": "minecraft:block.slime_block.fall",
+  "hit_sound": "minecraft:block.wool.hit",
+  "place_sound": {
+    "sound_id": "minecraft:block.anvil.place",
+    "range": 24.0
+  },
+  "step_sound": "minecraft:block.gravel.step",
+  "volume": 0.5,
+  "pitch": 1.5
+}

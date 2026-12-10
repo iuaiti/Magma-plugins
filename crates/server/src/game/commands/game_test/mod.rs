@@ -52,8 +52,8 @@ pub const EXECUTORS: &[(&str, Executor)] = &[
     ("test run tests numberOfTimes untilFailed rotationSteps testsPerRow", run_selected),
     ("test runmultiple tests", run_multiple),
     ("test runmultiple tests amount", run_multiple),
-    ("test verify tests", |game, context| running::verify(game, &context.source, &selected(context))),
-    ("test locate tests", |game, context| locating::locate(game, &context.source, resources(context, "tests"))),
+    ("test verify tests", |game, context| running::verify(game, &context.source, &selected(context)?)),
+    ("test locate tests", |game, context| locating::locate(game, &context.source, &resources(context, "tests")?)),
     ("test resetclosest", |game, context| running::reset(game, &context.source, &Finder::Nearest)),
     ("test resetthese", |game, context| running::reset(game, &context.source, &Finder::Nearby)),
     ("test resetthat", |game, context| running::reset(game, &context.source, &Finder::LookedAt)),
@@ -110,8 +110,8 @@ fn run_options(context: &Ctx) -> RunOptions {
     options
 }
 
-fn selected(context: &Ctx) -> Finder {
-    Finder::Selected(resources(context, "tests").to_vec())
+fn selected(context: &Ctx) -> Result<Finder, CommandError> {
+    Ok(Finder::Selected(resources(context, "tests")?))
 }
 
 fn run_found(game: &mut Game, context: &Ctx, finder: Finder) -> Result<i32, CommandError> {
@@ -124,7 +124,7 @@ fn run_failed(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {
 }
 
 fn run_selected(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {
-    running::run(game, &context.source, &selected(context), &run_options(context))
+    running::run(game, &context.source, &selected(context)?, &run_options(context))
 }
 
 fn run_multiple(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {
@@ -132,7 +132,7 @@ fn run_multiple(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {
     if context.argument("amount").is_some() {
         options.copies = Some(integer(context, "amount"));
     }
-    running::run(game, &context.source, &selected(context), &options)
+    running::run(game, &context.source, &selected(context)?, &options)
 }
 
 fn suggest_test_ids(_: &Game, _: &Ctx, mut builder: Builder) -> Suggestions<Message> {

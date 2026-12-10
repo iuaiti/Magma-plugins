@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_java::mth::{self, wrap_degrees};
 
 use super::BoatState;
@@ -57,11 +58,11 @@ pub fn clamp_rider(vehicle: &Entity, boat: &BoatState, rider: &Rider, [y_rot, y_
     let body = if rider.animal && full { boat_yaw + SIDEWAYS[usize::from(rider.id % 2 != 0)] } else { boat_yaw };
     if rider.mob {
         let delta = wrap_degrees(body - y_head_rot);
-        let target = delta.clamp(-MAX_MOB_HEAD_TURN, MAX_MOB_HEAD_TURN);
+        let target = delta.java_clamp(-MAX_MOB_HEAD_TURN, MAX_MOB_HEAD_TURN);
         return Clamped { y_body_rot: body, y_rot: body, y_head_rot: Some(y_head_rot + delta - target) };
     }
     let delta = wrap_degrees(y_rot - body);
-    let target = delta.clamp(-MAX_PLAYER_TURN, MAX_PLAYER_TURN);
+    let target = delta.java_clamp(-MAX_PLAYER_TURN, MAX_PLAYER_TURN);
     Clamped { y_body_rot: body, y_rot: y_rot + target - delta, y_head_rot: None }
 }
 

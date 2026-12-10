@@ -54,7 +54,7 @@ pub fn should_apply(definition: &MobEffectDefinition, tick_count: i32, amplifier
         EffectKind::Regeneration => interval_applies(50, tick_count, amplifier),
         EffectKind::Poison => interval_applies(25, tick_count, amplifier),
         EffectKind::Wither => interval_applies(40, tick_count, amplifier),
-        EffectKind::Hunger | EffectKind::Absorption | EffectKind::BadOmen => true,
+        EffectKind::Hunger | EffectKind::Absorption | EffectKind::BadOmen | EffectKind::Freezing => true,
         EffectKind::RaidOmen => tick_count == 1,
         EffectKind::Heal | EffectKind::Harm | EffectKind::Saturation => tick_count >= 1,
         _ => false,

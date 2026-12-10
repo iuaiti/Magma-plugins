@@ -1,10 +1,11 @@
+use calcite_math::JavaFloat;
 use calcite_data::entity_type_id;
 use calcite_items::{EquipmentSlot, ItemStack};
 use calcite_random::RandomSource;
 
 use super::arrow::{ArrowKind, set_pierce_level};
 use super::mob::{self, Shot};
-use super::projectile::{shoot, with_effect_added};
+use super::projectile::{Throwable, shoot, throw_of, with_effect_added};
 use super::{Behavior, Entity, create_entity, default_stack};
 use crate::game::Game;
 use crate::game::enchanted::{item_scene, weapon_value};
@@ -14,11 +15,12 @@ use crate::game::play::item_use::is_arrow;
 
 const ARROW: &str = "minecraft:arrow";
 const TRIDENT: &str = "minecraft:trident";
+const ICE_BALL: &str = "minecraft:ice_ball";
 const POTION_CONTENTS: &str = "minecraft:potion_contents";
 const PIERCING: &str = "minecraft:projectile_piercing";
 const HAND_DROP: f32 = 0.1;
 const TARGET_HEIGHT_SHARE: f64 = 0.333_333_333_333_333_3;
-const LIFT_PER_DISTANCE: f32 = 0.2;
+const GRAVITY_TO_LIFT: f64 = 4.0;
 const VELOCITY: f32 = 1.6;
 const BASE_UNCERTAINTY: i32 = 14;
 const UNCERTAINTY_PER_DIFFICULTY: i32 = 4;
@@ -39,12 +41,12 @@ fn held_projectile(equipment: &mob::MobEquipment) -> ItemStack {
         .unwrap_or_else(|| default_stack(ARROW).expect("vanilla has arrows"))
 }
 
-fn lobbed_at(origin: [f64; 3], (target, height): ([f64; 3], f32)) -> [f64; 3] {
+fn lobbed_at(origin: [f64; 3], (target, height): ([f64; 3], f32), gravity: f64) -> [f64; 3] {
     let xd = target[0] - origin[0];
     let yd = target[1] + f64::from(height) * TARGET_HEIGHT_SHARE - origin[1];
     let zd = target[2] - origin[2];
     let distance = (xd * xd + zd * zd).sqrt();
-    [xd, yd + distance * f64::from(LIFT_PER_DISTANCE), zd]
+    [xd, yd + distance * (gravity * GRAVITY_TO_LIFT), zd]
 }
 
 fn with_effect(stack: &mut ItemStack, effect: EffectInstance) {
@@ -82,7 +84,8 @@ impl Game {
         if shot.burning {
             mob::ignite(&mut arrow, BURN_TICKS);
         }
-        shoot(&mut arrow, lobbed_at(origin, (target, height)), VELOCITY, self.mob_aim_uncertainty());
+        let gravity = arrow.gravity(super::arrow::GRAVITY);
+        shoot(&mut arrow, lobbed_at(origin, (target, height), gravity), VELOCITY, self.mob_aim_uncertainty());
         self.launch_entity(level, arrow, &projectile);
     }
 
@@ -110,8 +113,36 @@ impl Game {
             state.owner_id = Some(thrower);
         }
         crate::game::entities::arrow::settle_loyalty(&mut trident, &self.shared.world.levels[level]);
-        shoot(&mut trident, lobbed_at(origin, body), VELOCITY, self.mob_aim_uncertainty());
+        let gravity = trident.gravity(super::arrow::GRAVITY);
+        shoot(&mut trident, lobbed_at(origin, body, gravity), VELOCITY, self.mob_aim_uncertainty());
         self.launch_entity(level, trident, &stack);
+    }
+
+    pub(in crate::game) fn mob_throw_ice_ball(&mut self, level: usize, thrower: i32, target: i32, [x, y, z]: [f64; 3]) {
+        let Some((origin, stack, uuid)) = self.entities[level].get(thrower).and_then(|entity| {
+            let mob = mob::state(entity)?;
+            let held = mob.equipment.get(EquipmentSlot::MainHand).filter(|stack| mob::held_is(stack, ICE_BALL)).cloned();
+            let stack = held.or_else(|| default_stack(ICE_BALL))?;
+            Some(([x, y + f64::from(entity.size().eye_height) - f64::from(HAND_DROP), z], stack, entity.uuid))
+        }) else {
+            return;
+        };
+        let Some(body) = self.target_body(level, target) else {
+            return;
+        };
+        let Some(mut ball) = throw_of(stack.item).and_then(|throw| create_entity(throw.entity, self.shared.next_entity_id())) else {
+            return;
+        };
+        ball.body.position = origin;
+        let Entity { data, behavior, .. } = &mut ball;
+        if let Behavior::Projectile(state) = behavior {
+            state.set_item(data, &stack);
+            state.owner = Some(uuid);
+            state.owner_id = Some(thrower);
+        }
+        let gravity = ball.gravity(Throwable::IceBall.gravity());
+        shoot(&mut ball, lobbed_at(origin, body, gravity), VELOCITY, self.mob_aim_uncertainty());
+        self.launch_entity(level, ball, &stack);
     }
 
     pub(in crate::game) fn mob_aim_uncertainty(&self) -> f32 {
@@ -203,7 +234,7 @@ impl Game {
         let eye_y = position[1] + f64::from(entity.size().eye_height);
         let [y_rot, x_rot] = calcite_ai::look_at_rotation(position, eye_y, target, entity.body.rotation, VEHICLE_LOOK_SPEED);
         if x_rot.is_finite() {
-            entity.body.rotation[1] = (x_rot % FULL_TURN).clamp(-MAX_PITCH, MAX_PITCH);
+            entity.body.rotation[1] = (x_rot % FULL_TURN).java_clamp(-MAX_PITCH, MAX_PITCH);
         }
         if y_rot.is_finite() {
             entity.body.rotation[0] = y_rot;

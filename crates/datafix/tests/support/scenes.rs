@@ -13,6 +13,7 @@ pub fn commands(version: &str, spawn: (i32, i32, i32)) -> Vec<String> {
         "1.8.9" => ancient,
         "1.12.2" => legacy,
         "1.21.4" => components,
+        "26.3" => sounds_and_fluids,
         _ => flattened,
     };
     let mut commands = era(x, y, z);
@@ -131,6 +132,18 @@ fn flattened(x: i32, y: i32, z: i32) -> Vec<String> {
         format!("summon minecraft:item_frame {} {} {} {{Facing:3b,Item:{{id:\"minecraft:compass\",Count:1b}},Fixed:1b}}", x + 28, y, z),
         format!("summon minecraft:llama {} {} {} {{DecorItem:{{id:\"minecraft:red_carpet\",Count:1b}},Strength:3,{HOLD}}}", x + 30, y + 2, z + 3),
         format!("summon minecraft:panda {} {} {} {{MainGene:\"lazy\",HiddenGene:\"worried\",{HOLD}}}", x + 32, y + 2, z + 3),
+    ]
+}
+
+fn sounds_and_fluids(x: i32, y: i32, z: i32) -> Vec<String> {
+    vec![
+        format!(
+            "setblock {x} {y} {z} minecraft:chest{{Items:[{{Slot:0b,id:\"minecraft:stick\",count:1,components:{{\"minecraft:equippable\":{{slot:\"head\"}},\"minecraft:consumable\":{{consume_seconds:2.0f}}}}}},{{Slot:1b,id:\"minecraft:diamond_helmet\",count:1,components:{{\"minecraft:equippable\":{{slot:\"head\",equip_sound:\"minecraft:item.armor.equip_gold\"}}}}}},{{Slot:2b,id:\"minecraft:apple\",count:2,components:{{\"minecraft:consumable\":{{sound:\"minecraft:entity.generic.drink\"}}}}}},{{Slot:3b,id:\"minecraft:carved_pumpkin\",count:1,components:{{\"minecraft:tooltip_display\":{{hidden_components:[\"equippable\",\"minecraft:consumable\"]}},\"!minecraft:equippable\":{{}}}}}}]}}"
+        ),
+        format!("summon minecraft:zombie {} {} {} {{equipment:{{head:{{id:\"minecraft:leather_helmet\",count:1,components:{{\"minecraft:equippable\":{{slot:\"head\",shearing_sound:\"minecraft:item.shears.snip\"}}}}}}}},{HOLD}}}", x + 2, y + 2, z + 3),
+        format!("fill {} {} {} {} {} {} minecraft:stone", x - 4, y - 1, z - 4, x + 4, y - 1, z + 4),
+        format!("setblock {} {y} {z} minecraft:water", x - 3),
+        format!("setblock {} {y} {z} minecraft:lava", x + 3),
     ]
 }
 

@@ -11,6 +11,7 @@ use crate::game::entities::data::SynchedData;
 
 const SKELETON_PREFERRED_WEAPONS: &str = "minecraft:skeleton_preferred_weapons";
 const DROWNED_PREFERRED_WEAPONS: &str = "minecraft:drowned_preferred_weapons";
+const FROSTBITE_PREFERRED_WEAPONS: &str = "minecraft:frostbite_preferred_weapons";
 const PILLAGER_PREFERRED_WEAPONS: &str = "minecraft:pillager_preferred_weapons";
 const NAUTILUS_SHELL: &str = "minecraft:nautilus_shell";
 
@@ -39,6 +40,7 @@ impl MobKind {
         match self {
             MobKind::Hostile(Hostile::Skeleton(skeleton)) if skeleton.breed != SkeletonBreed::Wither => Some(SKELETON_PREFERRED_WEAPONS),
             MobKind::Zombie(zombie) if zombie.drowned() => Some(DROWNED_PREFERRED_WEAPONS),
+            MobKind::Zombie(zombie) if zombie.frostbite() => Some(FROSTBITE_PREFERRED_WEAPONS),
             MobKind::Raider(raider) if matches!(raider.class, RaiderClass::Pillager(_)) => Some(PILLAGER_PREFERRED_WEAPONS),
             _ => None,
         }

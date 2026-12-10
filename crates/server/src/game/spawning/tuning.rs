@@ -158,7 +158,7 @@ pub enum RuleKind {
     Guardian,
     PolarBear,
     Turtle,
-    Stray,
+    ColdVariant,
     Strider,
     Slime,
 }

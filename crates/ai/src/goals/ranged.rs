@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_java::mth::floor;
 
 use crate::combat::CombatView;
@@ -22,6 +23,7 @@ pub struct RangedAttackGoal {
     attack_interval_max: i32,
     attack_radius: f32,
     attack_radius_sqr: f32,
+    stop_when_in_range: bool,
 }
 
 impl RangedAttackGoal {
@@ -39,7 +41,17 @@ impl RangedAttackGoal {
             attack_interval_max,
             attack_radius,
             attack_radius_sqr: attack_radius * attack_radius,
+            stop_when_in_range: true,
         }
+    }
+
+    pub(crate) fn walking_in_range(self) -> RangedAttackGoal {
+        RangedAttackGoal { stop_when_in_range: false, ..self }
+    }
+
+    pub(crate) fn set_intervals(&mut self, [min, max]: [i32; 2]) {
+        self.attack_interval_min = min;
+        self.attack_interval_max = max;
     }
 
     pub(crate) fn target_alive<C: RangedAttackMob>(&self, mob: &C) -> bool {
@@ -58,7 +70,7 @@ impl RangedAttackGoal {
 
     fn attack<C: RangedAttackMob>(&mut self, mob: &mut C, target: i32, distance: f64) {
         let dist = distance.sqrt() as f32 / self.attack_radius;
-        mob.perform_ranged_attack(target, dist.clamp(MIN_POWER, MAX_POWER));
+        mob.perform_ranged_attack(target, dist.java_clamp(MIN_POWER, MAX_POWER));
         let spread = (self.attack_interval_max - self.attack_interval_min) as f32;
         self.attack_time = floor(f64::from(dist * spread + self.attack_interval_min as f32));
     }
@@ -98,7 +110,7 @@ impl<C: RangedAttackMob> Goal<C> for RangedAttackGoal {
         let distance = mob.distance_to_sqr(target.position);
         let sees = mob.has_line_of_sight(&target);
         self.update_sight(sees);
-        if distance <= f64::from(self.attack_radius_sqr) && self.see_time >= SEE_TIME_TO_STOP {
+        if distance <= f64::from(self.attack_radius_sqr) && self.see_time >= SEE_TIME_TO_STOP && self.stop_when_in_range {
             mob.stop_navigation();
         } else {
             mob.move_to_entity(target.id, self.speed_modifier);

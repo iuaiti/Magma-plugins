@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use calcite_data::{Block, BlockState};
 use calcite_nbt::{Compound, Tag};
 
 use crate::biome::{Biome, biome};
+use crate::biome_manager::BiomeMask;
 use crate::block_entity::BlockEntity;
 use crate::blending::OldArea;
 use crate::retrogen::Retrogen;
@@ -14,7 +15,7 @@ use crate::ticks::Ticks;
 pub const SECTION_SIZE: i32 = 16;
 pub const SECTION_QUARTS: i32 = 4;
 pub const SECTION_BLOCKS: usize = 4096;
-const SECTION_BIOMES: usize = 64;
+pub const SECTION_BIOMES: usize = 64;
 const COLUMNS: usize = 256;
 const DEFAULT_BIOME: &str = "minecraft:plains";
 const VOID_AIR: &str = "minecraft:void_air";
@@ -157,9 +158,88 @@ impl Blocks {
     }
 }
 
+#[derive(Clone)]
+pub struct BlockBiomes {
+    palette: Vec<Biome>,
+    bits: u8,
+    biomes: Option<Arc<[Biome; SECTION_BLOCKS]>>,
+}
+
+impl BlockBiomes {
+    pub fn uniform(biome: Biome) -> BlockBiomes {
+        BlockBiomes { palette: vec![biome], bits: 0, biomes: None }
+    }
+
+    pub fn sized(initial: Biome, bits: u8) -> BlockBiomes {
+        BlockBiomes { palette: vec![initial], bits, biomes: (bits > 0).then(|| Arc::new([initial; SECTION_BLOCKS])) }
+    }
+
+    pub fn loaded(palette: Vec<Biome>, bits: u8, biome: impl Fn(usize) -> Biome) -> BlockBiomes {
+        BlockBiomes { palette, bits, biomes: (bits > 0).then(|| Arc::new(std::array::from_fn(biome))) }
+    }
+
+    pub fn palette(&self) -> &[Biome] {
+        &self.palette
+    }
+
+    pub fn bits(&self) -> u8 {
+        self.bits
+    }
+
+    pub fn at(&self, index: usize) -> Biome {
+        self.biomes.as_ref().map_or(self.palette[0], |biomes| biomes[index])
+    }
+
+    pub fn get(&self, x: i32, y: i32, z: i32) -> Biome {
+        self.at(block_index(x, y, z))
+    }
+
+    fn register(&mut self, biome: Biome) {
+        if !self.palette.contains(&biome) {
+            assert!(self.palette.len() < 1 << self.bits, "a sized biome section holds every biome it is given");
+            self.palette.push(biome);
+        }
+    }
+
+    pub(crate) fn set(&mut self, x: i32, y: i32, z: i32, biome: Biome) {
+        self.register(biome);
+        if let Some(biomes) = &mut self.biomes {
+            Arc::make_mut(biomes)[block_index(x, y, z)] = biome;
+        }
+    }
+
+    pub(crate) fn fill(&mut self, from: [i32; 3], to: [i32; 3], biome: Biome) {
+        self.register(biome);
+        let Some(biomes) = &mut self.biomes else {
+            return;
+        };
+        let biomes = Arc::make_mut(biomes);
+        for z in from[2]..=to[2] {
+            for y in from[1]..=to[1] {
+                for x in from[0]..=to[0] {
+                    biomes[block_index(x, y, z)] = biome;
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct ChunkBiomeView {
+    min_y: i32,
+    sections: Vec<BlockBiomes>,
+}
+
+impl ChunkBiomeView {
+    pub fn biome(&self, x: i32, y: i32, z: i32) -> Biome {
+        let y = y.clamp(self.min_y, self.min_y + self.sections.len() as i32 * SECTION_SIZE - 1);
+        self.sections[((y - self.min_y) >> 4) as usize].get(x, y, z)
+    }
+}
+
 pub struct Section {
     blocks: Blocks,
-    biomes: [Biome; SECTION_BIOMES],
+    biomes: BlockBiomes,
     non_empty: u16,
 }
 
@@ -202,8 +282,8 @@ impl Section {
         previous
     }
 
-    pub fn biome(&self, x: i32, y: i32, z: i32) -> Biome {
-        self.biomes[biome_index(x, y, z)]
+    pub fn biomes(&self) -> &BlockBiomes {
+        &self.biomes
     }
 }
 
@@ -241,17 +321,18 @@ impl ChunkBiomes {
         self.sections[section][biome_index(x, y, z)] = biome;
     }
 
-    pub fn noise_biome(&self, [x, y, z]: [i32; 3]) -> Biome {
-        let (section, y) = quart_section(self.min_y, self.sections.len(), y);
-        self.sections[section][biome_index(x, y, z)]
+    pub fn section(&self, section: usize) -> &[Biome; SECTION_BIOMES] {
+        &self.sections[section]
     }
-}
 
-fn quart_section(min_y: i32, sections: usize, y: i32) -> (usize, i32) {
-    let min = min_y >> 2;
-    let max = min + ((sections as i32 * SECTION_SIZE) >> 2) - 1;
-    let y = y.clamp(min, max);
-    ((((y << 2) >> 4) - (min_y >> 4)) as usize, y)
+    pub fn section_count(&self) -> usize {
+        self.sections.len()
+    }
+
+    pub fn noise_biome(&self, [x, y, z]: [i32; 3]) -> Biome {
+        let quart_y = (y - (self.min_y >> 2)).clamp(0, self.sections.len() as i32 * SECTION_QUARTS - 1);
+        self.sections[(quart_y >> 2) as usize][biome_index(x, quart_y, z)]
+    }
 }
 
 fn block_index(x: i32, y: i32, z: i32) -> usize {
@@ -278,6 +359,8 @@ pub struct ProtoChunk {
     poi_changes: Vec<PoiChange>,
     pub(crate) retrogen: Option<Retrogen>,
     pub(crate) old_area: Option<OldArea>,
+    noise_biomes: Option<ChunkBiomes>,
+    biomes_filled: bool,
 }
 
 pub type PoiChange = ([i32; 3], BlockState, BlockState);
@@ -312,7 +395,7 @@ impl ProtoChunk {
         let sections = (0..count)
             .map(|_| Section {
                 blocks: Blocks::Air,
-                biomes: [plains; SECTION_BIOMES],
+                biomes: BlockBiomes::uniform(plains),
                 non_empty: 0,
             })
             .collect();
@@ -332,6 +415,8 @@ impl ProtoChunk {
             fluid_ticks: Ticks::default(),
             retrogen: None,
             old_area: None,
+            noise_biomes: None,
+            biomes_filled: false,
         }
     }
 
@@ -520,6 +605,10 @@ impl ProtoChunk {
         }
     }
 
+    pub fn copy_heightmap(&mut self, from: HeightmapKind, to: HeightmapKind) {
+        self.heightmaps[to as usize] = self.heightmaps[from as usize].clone();
+    }
+
     pub fn height_at(&self, kind: HeightmapKind, x: i32, z: i32) -> i32 {
         self.first_available(kind, x, z) - 1
     }
@@ -528,18 +617,50 @@ impl ProtoChunk {
         self.sections.iter().rposition(|section| !section.has_only_air())
     }
 
-    pub fn noise_biome(&self, [x, y, z]: [i32; 3]) -> Biome {
-        let (section, y) = quart_section(self.min_y, self.sections.len(), y);
-        self.sections[section].biome(x, y, z)
+    pub fn biome(&self, x: i32, y: i32, z: i32) -> Biome {
+        let y = y.clamp(self.min_y, self.max_y());
+        self.sections[self.section_index(y)].biomes.get(x, y, z)
     }
 
-    pub fn biomes(&self) -> ChunkBiomes {
-        let sections = self.sections.iter().map(|section| section.biomes).collect();
-        ChunkBiomes { x: self.x, z: self.z, min_y: self.min_y, sections }
+    pub fn biome_view(&self) -> ChunkBiomeView {
+        ChunkBiomeView { min_y: self.min_y, sections: self.sections.iter().map(|section| section.biomes.clone()).collect() }
     }
 
-    pub fn set_biome(&mut self, section: usize, x: i32, y: i32, z: i32, biome: Biome) {
-        self.sections[section].biomes[biome_index(x, y, z)] = biome;
+    pub fn add_possible_biomes(&self, mask: &mut BiomeMask) {
+        for section in &self.sections {
+            for &biome in section.biomes.palette() {
+                mask.insert(biome);
+            }
+        }
+    }
+
+    pub fn load_section_biomes(&mut self, section: usize, biomes: BlockBiomes) {
+        self.sections[section].biomes = biomes;
+    }
+
+    pub fn fill_biomes(&mut self, mut fill: impl FnMut([i32; 3], &BlockBiomes) -> BlockBiomes) {
+        for index in 0..self.sections.len() {
+            let min = [self.min_block_x(), self.section_y(index) << 4, self.min_block_z()];
+            self.sections[index].biomes = fill(min, &self.sections[index].biomes);
+        }
+        self.biomes_filled = true;
+    }
+
+    pub fn biomes_filled(&self) -> bool {
+        self.biomes_filled
+    }
+
+    pub fn noise_biomes(&self) -> Option<&ChunkBiomes> {
+        self.noise_biomes.as_ref()
+    }
+
+    pub fn noise_biomes_mut(&mut self) -> &mut ChunkBiomes {
+        let (x, z, min_y, height) = (self.x, self.z, self.min_y, self.height);
+        self.noise_biomes.get_or_insert_with(|| ChunkBiomes::new(x, z, min_y, height))
+    }
+
+    pub fn set_noise_biomes(&mut self, noise_biomes: Option<ChunkBiomes>) {
+        self.noise_biomes = noise_biomes;
     }
 
     pub fn first_available(&self, kind: HeightmapKind, x: i32, z: i32) -> i32 {

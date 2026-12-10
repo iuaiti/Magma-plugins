@@ -200,6 +200,6 @@ pub fn voiced_sound(data: &SynchedData, random: &mut LegacyRandom, position: [f6
 }
 
 pub fn fixed_sound(data: &SynchedData, position: [f64; 3], name: &str, volume: f32) -> Option<Effect> {
-    let step = Footstep { sound: sound_id(name), volume, pitch: FIXED_PITCH, position };
+    let step = Footstep { sound: sound_id(name).into(), volume, pitch: FIXED_PITCH, position };
     (!data.boolean(SILENT)).then_some(Effect::Sound(step, HOSTILE))
 }

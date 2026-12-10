@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_nbt::Compound;
 use calcite_data::{BlockState, DimensionType, Direction, EnvValue, Placement, Spawner, entity_types, env_ids, spawn_type};
 use calcite_lighting::LightLayer;
@@ -41,12 +42,8 @@ impl GenerationSpace<'_> {
 }
 
 impl AttributeBiomes for GenerationSpace<'_> {
-    fn attribute_noise_biome(&self, [x, y, z]: [i32; 3]) -> Option<u32> {
-        Some(u32::from(self.spawn.biomes.noise_biome(x, y, z)))
-    }
-
-    fn biome_seed(&self) -> i64 {
-        self.spawn.level.biome_seed
+    fn attribute_biome(&self, block: [i32; 3]) -> Option<u32> {
+        Some((self.spawn.biomes)(block))
     }
 }
 
@@ -89,8 +86,8 @@ impl SpawnView for GenerationSpace<'_> {
         if self.holds(x, z) { self.spawn.chunk.height(kind, (x & 15) as usize, (z & 15) as usize) + 1 } else { self.min_y() }
     }
 
-    fn biome_id(&self, [x, y, z]: [i32; 3]) -> Option<u32> {
-        Some(u32::from(self.spawn.biomes.biome(x, y, z)))
+    fn biome_id(&self, block: [i32; 3]) -> Option<u32> {
+        Some((self.spawn.biomes)(block))
     }
 
     fn sea_level(&self) -> i32 {
@@ -187,8 +184,8 @@ impl GenerationSpace<'_> {
         }
         let width = f64::from(entity_types()[kind].width);
         let [xo, zo] = [self.spawn.pos.0 << 4, self.spawn.pos.1 << 4].map(f64::from);
-        let fx = f64::from(x).clamp(xo + width, xo + 16.0 - width);
-        let fz = f64::from(z).clamp(zo + width, zo + 16.0 - width);
+        let fx = f64::from(x).java_clamp(xo + width, xo + 16.0 - width);
+        let fz = f64::from(z).java_clamp(zo + width, zo + 16.0 - width);
         let at = [fx, f64::from(pos[1]), fz];
         let block = at.map(|value| value.floor() as i32);
         let peaceful = self.spawn.conditions.difficulty == PEACEFUL;

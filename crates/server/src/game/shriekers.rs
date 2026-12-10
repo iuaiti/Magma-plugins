@@ -135,7 +135,7 @@ impl Game {
         let summons: WardenSummons = spawning.try_spawn_warden(pos);
         let agitated = sound_id(AGITATED_SOUND);
         for position in summons.agitated {
-            self.play_footstep(level, &Footstep { sound: agitated, volume: AGITATED_VOLUME, pitch: 1.0, position }, HOSTILE, None);
+            self.play_footstep(level, &Footstep { sound: agitated.into(), volume: AGITATED_VOLUME, pitch: 1.0, position }, HOSTILE, None);
         }
         let warden = summons.warden?;
         self.start_tracking_entity(level, warden, None);

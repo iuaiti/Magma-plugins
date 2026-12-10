@@ -66,7 +66,7 @@ impl Game {
     }
 
     pub(super) fn mace_smash(&mut self, level: usize, smasher: &Smasher, victim: Member) {
-        let Some(source) = self.lift_smasher(level, smasher) else {
+        let Some((source, silent)) = self.lift_smasher(level, smasher) else {
             return;
         };
         let Some(victim_on_ground) = self.standing(level, victim).map(|standing| standing.on_ground) else {
@@ -83,24 +83,28 @@ impl Game {
         } else {
             AIR_SOUND
         };
-        self.play_sound(level, &SoundEvent { name: sound, source }, smasher.position, 1.0, 1.0);
+        if !silent {
+            self.play_sound(level, &SoundEvent { name: sound, source }, smasher.position, 1.0, 1.0);
+        }
         self.mace_knockback(smasher.member, level, victim, heavy);
     }
 
-    fn lift_smasher(&mut self, level: usize, smasher: &Smasher) -> Option<i32> {
+    fn lift_smasher(&mut self, level: usize, smasher: &Smasher) -> Option<(i32, bool)> {
         match smasher.member {
             Member::Player(origin) => {
-                let packet = self.player_mut(origin)?.smash_lift();
+                let player = self.player_mut(origin)?;
+                let silent = player.silent();
+                let packet = player.smash_lift();
                 if let Some(peer) = self.peers.get(&origin) {
                     send(&peer.commands, packet);
                 }
-                Some(PLAYERS)
+                Some((PLAYERS, silent))
             }
             Member::Entity(id) => {
                 let entity = self.entities[level].get_mut(id)?;
                 let source = mob::state(entity).map(|mob| mob.sound_source())?;
                 mob::smash_lift(entity, smasher.position);
-                Some(source)
+                Some((source, entity.silent()))
             }
         }
     }

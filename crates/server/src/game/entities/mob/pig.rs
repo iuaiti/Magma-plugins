@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_ai::{
     BreedGoal, FloatGoal, FollowParentGoal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, RandomStrollGoal, TemptGoal,
 };
@@ -93,7 +94,7 @@ fn turn_with_rider(entity: &mut Entity, [y_rot, x_rot]: [f32; 2]) {
     }
     let pitch = x_rot * RIDDEN_PITCH;
     if pitch.is_finite() {
-        body.rotation[1] = (pitch % FULL_TURN).clamp(-MAX_PITCH, MAX_PITCH);
+        body.rotation[1] = (pitch % FULL_TURN).java_clamp(-MAX_PITCH, MAX_PITCH);
     }
     mob.living.y_body_rot = body.rotation[0];
     body.head = body.rotation[0];

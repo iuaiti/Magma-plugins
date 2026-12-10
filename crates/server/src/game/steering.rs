@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_java::double_to_string;
 use calcite_java::mth::wrap_degrees;
 use calcite_physics::CollisionContext;
@@ -133,7 +134,7 @@ impl Steer<'_> {
     fn apply(&self, vehicle: &mut Entity, request: &MoveVehicle, effects: &mut Vec<Effect>) -> Steered {
         let start = vehicle.body.position;
         let [x, y, z] = request.position;
-        let target = [x.clamp(-MAX_HORIZONTAL, MAX_HORIZONTAL), y.clamp(-MAX_VERTICAL, MAX_VERTICAL), z.clamp(-MAX_HORIZONTAL, MAX_HORIZONTAL)];
+        let target = [x.java_clamp(-MAX_HORIZONTAL, MAX_HORIZONTAL), y.java_clamp(-MAX_VERTICAL, MAX_VERTICAL), z.java_clamp(-MAX_HORIZONTAL, MAX_HORIZONTAL)];
         let rotation = request.rotation.map(wrap_degrees);
         let from_first = difference(target, self.first_good);
         if length_squared(from_first) - length_squared(vehicle.body.delta) > TOO_FAST {
@@ -189,14 +190,9 @@ impl Steer<'_> {
     }
 
     fn land_steered_mob(&self, vehicle: &mut Entity, place: &Place, context: &CollisionContext, (delta, on_ground): ([f64; 3], bool), effects: &mut Vec<Effect>) {
-        if mob::is_happy_ghast(vehicle) {
-            return;
-        }
-        if !vehicle.in_water() {
-            vehicle.update_fluid_interaction(&self.world.levels[self.level], effects);
-        }
-        let in_water = vehicle.in_water();
-        if let Some(landing) = vehicle.body.check_fall(place, context, delta, on_ground, in_water) {
+        let multiplier = vehicle.wetness.contact.fall_distance_multiplier();
+        let landing = vehicle.body.check_fall(place, context, delta, on_ground, multiplier);
+        if let Some(landing) = landing.filter(|_| !mob::is_happy_ghast(vehicle)) {
             match mob::state(vehicle) {
                 Some(_) => mob::land(vehicle, &landing, &mob::Place { world: self.world, level: self.level, store: None }, effects),
                 None => vehicle.body.reset_fall(),

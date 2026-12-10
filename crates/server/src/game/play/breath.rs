@@ -1,3 +1,4 @@
+use calcite_data::FluidType;
 use std::sync::LazyLock;
 
 use calcite_data::attribute_ids::OXYGEN_BONUS;
@@ -29,7 +30,7 @@ static TURTLE_HELMET: LazyLock<u32> = LazyLock::new(|| {
 
 impl PlayListener {
     pub(super) fn tick_turtle_helmet(&mut self, arena: &mut Arena) {
-        if self.movement.wetness.contact.eyes_in(true) || !self.wears(*TURTLE_HELMET) {
+        if self.movement.wetness.contact.eyes_in(FluidType::is_water) || !self.wears(*TURTLE_HELMET) {
             return;
         }
         let mut breath = EffectInstance::new(WATER_BREATHING, TURTLE_HELMET_BREATH, 0, false, false);
@@ -62,7 +63,7 @@ impl PlayListener {
     }
 
     fn eyes_under_water(&self, arena: &Arena) -> bool {
-        if !self.movement.wetness.contact.eyes_in(true) {
+        if !self.movement.wetness.contact.eyes_in(FluidType::is_water) {
             return false;
         }
         let eye = self.eye_position(arena.shared, true).map(|axis| axis.floor() as i32);

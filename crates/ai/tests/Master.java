@@ -48,6 +48,11 @@ final class Master extends ServerPlayer {
     }
 
     @Override
+    public boolean isInLiquid() {
+        return this.isInWater() || this.isInLava();
+    }
+
+    @Override
     public boolean isSpectator() {
         return this.spectator;
     }

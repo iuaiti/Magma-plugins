@@ -9,7 +9,7 @@ use super::entities::{Behavior, Entity, StoreHost, create_entity};
 use super::shared::Shared;
 use super::entity_placing::spawn_offset;
 use crate::world::World;
-use crate::world::dispensing::Source as DispenseSource;
+use crate::world::dispensing::{Outcome, Source as DispenseSource};
 use crate::world::game_events::{Context, Source};
 
 const ENTITY_DATA: &str = "minecraft:entity_data";
@@ -70,22 +70,20 @@ pub fn snapped(kind: usize, (spawn_pos, try_move_down, moved_up): ([i32; 3], boo
 }
 
 impl Game {
-    pub(in crate::game) fn dispense_spawn_egg(&mut self, level: usize, source: DispenseSource, stack: &ItemStack) -> Option<Option<ItemStack>> {
-        if !calcite_data::item_interaction(stack.item).spawn_egg {
-            return None;
-        }
-        let kind = egg_type(stack)?;
+    pub(in crate::game) fn dispense_spawn_egg(&mut self, level: usize, source: DispenseSource, stack: &mut ItemStack) -> Outcome {
+        let Some(kind) = egg_type(stack) else {
+            return Outcome::Failure;
+        };
         let id = self.shared.next_entity_id();
         let target = source.target();
         let Some(entity) = snapped(kind, (target, source.facing != Direction::Up, false), (&mut self.shared.world, level, id)) else {
-            return Some(None);
+            return Outcome::Failure;
         };
         let hatched = self.finalize_egg(level, entity, stack, SpawnReason::Dispenser);
         let at = source.pos.map(|axis| f64::from(axis) + BLOCK_CENTER);
+        stack.count -= 1;
         self.place_hatched_at(level, hatched, (at, Context::of(None, None)));
-        let mut kept = stack.clone();
-        kept.count -= 1;
-        Some(Some(kept))
+        Outcome::Success
     }
 
     fn finalize_egg(&mut self, level: usize, mut entity: Entity, stack: &ItemStack, reason: SpawnReason) -> (Entity, Option<Entity>) {

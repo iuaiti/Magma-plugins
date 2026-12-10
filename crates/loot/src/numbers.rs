@@ -4,6 +4,7 @@ use crate::conditions::test;
 use crate::context::LootContext;
 use crate::random::LootRandom;
 use crate::readers;
+use calcite_math::{java_max, java_min};
 use calcite_registries::codecs::level_values::calculate;
 
 pub struct Arithmetic(pub String);
@@ -213,26 +214,6 @@ fn uniform_float<R: LootRandom>(min: f32, max: f32, context: &mut LootContext<'_
 
 fn floats<R: LootRandom>(inputs: &[LootFloat], context: &mut LootContext<'_, R>) -> Checked<Vec<f32>> {
     inputs.iter().map(|input| float_unsafe(input, context)).collect()
-}
-
-fn java_max(left: f32, right: f32) -> f32 {
-    if left.is_nan() || right.is_nan() {
-        f32::NAN
-    } else if left == right {
-        if left.is_sign_negative() { right } else { left }
-    } else {
-        left.max(right)
-    }
-}
-
-fn java_min(left: f32, right: f32) -> f32 {
-    if left.is_nan() || right.is_nan() {
-        f32::NAN
-    } else if left == right {
-        if left.is_sign_negative() { left } else { right }
-    } else {
-        left.min(right)
-    }
 }
 
 fn unary<R: LootRandom>(input: &LootFloat, context: &mut LootContext<'_, R>, operation: fn(f32) -> f32) -> Checked<f32> {

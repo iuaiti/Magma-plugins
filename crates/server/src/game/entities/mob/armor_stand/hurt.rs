@@ -13,9 +13,10 @@ use super::super::{MobKind, MobState, loot_facts, mob_mut};
 use super::{ARMOR_STAND, ArmorStand, BREAK_SOUND};
 use crate::game::entities::entity::Entity;
 use crate::game::entities::tick::Effect;
-use crate::game::entities::{ENTITY_DAMAGE, ENTITY_DIE, attributed_event};
+use crate::game::entities::{ENTITY_DAMAGE, attributed_event};
 use crate::game::play::DamageSource;
 use crate::game::play::body::Footstep;
+use crate::world::game_events::Context;
 
 const HIT_EVENT: u8 = 32;
 const WOBBLE_TICKS: i64 = 5;
@@ -121,18 +122,19 @@ fn cause_damage(entity: &mut Entity, source: &DamageSource, damage: f32, place: 
 }
 
 
-pub fn kill(entity: &mut Entity, source: &DamageSource, place: &Place, effects: &mut Vec<Effect>) {
+fn kill(entity: &mut Entity, source: &DamageSource, place: &Place, effects: &mut Vec<Effect>) {
     entity.removed = true;
     effects.push(Effect::Discard);
-    effects.push(match &source.causing {
-        Some(_) => attributed_event(entity, ENTITY_DIE, source),
-        None => death_event(entity, None, place).0,
-    });
+    let mut died = death_event(entity, None, place).0;
+    if let Effect::GameEvent(_, _, Context { source: Some(killed), .. }) = &mut died {
+        killed.last_damager = source.causing.as_ref().map(|causing| causing.uuid);
+    }
+    effects.push(died);
 }
 
 fn broken_sound(entity: &Entity) -> Effect {
     let sound = super::super::voice::sound_id(BREAK_SOUND);
-    Effect::Sound(Footstep { sound, volume: 1.0, pitch: 1.0, position: entity.body.position }, NEUTRAL)
+    Effect::Sound(Footstep { sound: sound.into(), volume: 1.0, pitch: 1.0, position: entity.body.position }, NEUTRAL)
 }
 
 fn breaking_particles(entity: &Entity) -> Effect {

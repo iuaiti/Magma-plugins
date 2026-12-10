@@ -1,3 +1,5 @@
+use calcite_data::damage_tags::CANNOT_HURT_PERCHING_ENDER_DRAGON;
+use calcite_math::JavaFloat;
 use calcite_java::mth;
 
 use super::sight::{Combat, nearest_player};
@@ -24,8 +26,6 @@ const TURN_DAMPING: f32 = 0.8;
 const ROAR_DURATION: i32 = 40;
 const SCAN: Combat = Combat { range: Some(20.0), line_of_sight: true };
 const CHARGE: Combat = Combat { range: Some(150.0), line_of_sight: true };
-const ARROW_CLASS: &str = "AbstractArrow";
-const WIND_CHARGE_CLASS: &str = "WindCharge";
 const IGNITE_TICKS: i32 = 20;
 
 pub fn roar(me: &mut Me, effects: &mut Vec<Effect>) {
@@ -88,7 +88,7 @@ pub fn scan(me: &mut Me, arena: &Arena, effects: &mut Vec<Effect>) {
             let [hx, _, hz] = me.part(Part::Head);
             let (xa, za) = (tx - hx, tz - hz);
             let heading = 180.0 - mth::rad_to_deg(mth::atan2(xa, za)) - f64::from(me.y_rot());
-            let delta = mth::wrap_degrees_double(heading).clamp(-TURN_CLAMP, TURN_CLAMP);
+            let delta = mth::wrap_degrees_double(heading).java_clamp(-TURN_CLAMP, TURN_CLAMP);
             me.dragon.y_rot_a *= TURN_DAMPING;
             let rot_speed = (xa * xa + za * za).sqrt() as f32 + 1.0;
             let distance = rot_speed.min(TURN_LIMIT);
@@ -112,13 +112,12 @@ pub fn on_hurt(dragon: &Dragon, source: &DamageSource, damage: f32, effects: &mu
     if !matches!(dragon.phases.current(), Phase::SittingFlaming | Phase::SittingScanning | Phase::SittingAttacking) {
         return damage;
     }
-    let Some(direct) = source.direct.as_ref() else {
-        return damage;
-    };
-    if !calcite_data::entity_is(direct.kind, ARROW_CLASS) && !calcite_data::entity_is(direct.kind, WIND_CHARGE_CLASS) {
+    if !source.is(CANNOT_HURT_PERCHING_ENDER_DRAGON) {
         return damage;
     }
-    effects.push(Effect::Dragon(DragonAct::Ignite(direct.entity_id, IGNITE_TICKS)));
+    if let Some(direct) = source.direct.as_ref() {
+        effects.push(Effect::Dragon(DragonAct::Ignite(direct.entity_id, IGNITE_TICKS)));
+    }
     0.0
 }
 

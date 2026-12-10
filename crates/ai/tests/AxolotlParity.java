@@ -61,7 +61,6 @@ public class AxolotlParity {
         RabbitGoalParity.bind(EntityTypes.PIG.builtInRegistryHolder(), Set.of(EntityTypeTags.AXOLOTL_HUNT_TARGETS));
         Set<TagKey<Fluid>> water = Set.of(FluidTags.WATER, FluidTags.AXOLOTL_TRIES_TO_FIND);
         RabbitGoalParity.bind(Fluids.WATER.builtInRegistryHolder(), water);
-        RabbitGoalParity.bind(Fluids.FLOWING_WATER.builtInRegistryHolder(), water);
     }
 
     @SuppressWarnings("unchecked")

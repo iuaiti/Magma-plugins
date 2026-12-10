@@ -15,7 +15,7 @@ pub struct Blasted {
     pub eye_y: f64,
     pub knockback_resistance: f64,
     pub spectator: bool,
-    pub shown_knockback: bool,
+    pub pushed: bool,
     pub flying: bool,
 }
 
@@ -29,7 +29,7 @@ impl PlayListener {
             eye_y: position[1] + self.eye_height(shared),
             knockback_resistance: self.attributes.value(EXPLOSION_KNOCKBACK_RESISTANCE),
             spectator,
-            shown_knockback: !spectator && (self.game_mode != CREATIVE || !self.abilities.flying()),
+            pushed: !spectator && (self.game_mode != CREATIVE || !self.abilities.flying()) && self.vehicle().is_none(),
             flying: self.abilities.flying(),
         }
     }
@@ -38,8 +38,11 @@ impl PlayListener {
         std::mem::take(&mut self.inside_outcomes)
     }
 
-    pub fn push_from_explosion(&mut self, knockback: [f64; 3], cause: Option<calcite_loot::EntityFacts>, by_wind_charge: bool) {
+    pub fn push_from_explosion(&mut self, knockback: [f64; 3]) {
         self.movement.body.push(knockback);
+    }
+
+    pub fn hit_by_explosion(&mut self, cause: Option<calcite_loot::EntityFacts>, by_wind_charge: bool) {
         let impact = position_tag(self.movement.body.position);
         self.carried.kept_mut().insert(IMPACT.to_owned(), impact);
         self.falls.blasted_by(cause);

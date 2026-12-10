@@ -1,7 +1,7 @@
 use calcite_data::{BlockState, DimensionType};
 use calcite_nbt::{Compound, Tag};
 
-use crate::chunk::{Chunk, HeightmapKind, WORLDGEN_HEIGHTMAP_KEYS, biome_registry};
+use crate::chunk::{Chunk, HeightmapKind, NOISE_BIOMES, STATUS, WORLDGEN_HEIGHTMAP_KEYS, biome_registry};
 use crate::container::{Container, Kind};
 use crate::level_data::DATA_VERSION;
 
@@ -13,6 +13,7 @@ pub struct SavedParts {
     pub fluid_ticks: Vec<Compound>,
     pub structures: Compound,
     pub worldgen_heightmaps: [Option<Vec<u64>>; 2],
+    pub noise_biomes: Option<Vec<Container>>,
 }
 
 pub fn serialize(chunk: &Chunk, dimension: &DimensionType, parts: SavedParts, game_time: i64) -> Compound {
@@ -23,11 +24,11 @@ pub fn serialize(chunk: &Chunk, dimension: &DimensionType, parts: SavedParts, ga
     tag.insert("zPos".to_owned(), Tag::Int(chunk.z));
     tag.insert("LastUpdate".to_owned(), Tag::Long(game_time));
     tag.insert("InhabitedTime".to_owned(), Tag::Long(chunk.kept.inhabited_time));
-    tag.insert("Status".to_owned(), Tag::String(FULL.to_owned()));
+    tag.insert(STATUS.to_owned(), Tag::String(FULL.to_owned()));
     if let Some(blending) = &chunk.kept.blending_data {
         tag.insert("blending_data".to_owned(), blending.clone());
     }
-    tag.insert("sections".to_owned(), Tag::List(sections(chunk, dimension)));
+    tag.insert("sections".to_owned(), Tag::List(sections(chunk, dimension, parts.noise_biomes.as_deref())));
     if chunk.kept.light_correct {
         tag.insert("isLightOn".to_owned(), Tag::Byte(1));
     }
@@ -58,13 +59,16 @@ pub fn serialize(chunk: &Chunk, dimension: &DimensionType, parts: SavedParts, ga
     tag.into_java_order()
 }
 
-fn sections(chunk: &Chunk, dimension: &DimensionType) -> Vec<Tag> {
+fn sections(chunk: &Chunk, dimension: &DimensionType, noise_biomes: Option<&[Container]>) -> Vec<Tag> {
     let mut sections = Vec::new();
     for light_index in 0..chunk.sections.len() + 2 {
         let mut section = Compound::new();
         if let Some(blocks) = light_index.checked_sub(1).and_then(|index| chunk.sections.get(index)) {
             section.insert("block_states".to_owned(), Tag::Compound(block_states(&blocks.blocks)));
-            section.insert("biomes".to_owned(), Tag::Compound(biomes(&blocks.biomes)));
+            section.insert("biomes".to_owned(), Tag::Compound(biomes(&blocks.biomes, Kind::Biomes)));
+            if let Some(noise) = noise_biomes.and_then(|noise| noise.get(light_index - 1)) {
+                section.insert(NOISE_BIOMES.to_owned(), Tag::Compound(biomes(noise, Kind::NoiseBiomes)));
+            }
         }
         if let Some(Some(light)) = chunk.block_light.get(light_index) {
             section.insert("BlockLight".to_owned(), light_array(light.as_slice()));
@@ -97,9 +101,9 @@ fn block_states(container: &Container) -> Compound {
     })
 }
 
-fn biomes(container: &Container) -> Compound {
+fn biomes(container: &Container, kind: Kind) -> Compound {
     let names = biome_registry();
-    packed(container, Kind::Biomes, |id| {
+    packed(container, kind, |id| {
         Tag::String(names.get(id as usize).copied().unwrap_or_default().to_owned())
     })
 }

@@ -67,7 +67,6 @@ public class FrogParity {
         RabbitGoalParity.bind(EntityTypes.SLIME.builtInRegistryHolder(), Set.of(EntityTypeTags.FROG_FOOD));
         Set<TagKey<Fluid>> water = Set.of(FluidTags.WATER, FluidTags.FROG_TRIES_TO_FIND_LAND_NEAR, FluidTags.SUPPORTS_FROGSPAWN);
         RabbitGoalParity.bind(Fluids.WATER.builtInRegistryHolder(), water);
-        RabbitGoalParity.bind(Fluids.FLOWING_WATER.builtInRegistryHolder(), water);
     }
 
     @SuppressWarnings("unchecked")
@@ -103,7 +102,7 @@ public class FrogParity {
         MobShell.set(mob, Entity.class, "passengers", ImmutableList.of());
         MobShell.set(mob, Entity.class, "random", mob.random);
         mob.setPathfindingMalus(PathType.WATER, 4.0F);
-        mob.setPathfindingMalus(PathType.TRAPDOOR, -1.0F);
+        mob.setPathfindingMalus(PathType.DROP_DOWN, -1.0F);
         return mob;
     }
 

@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_java::mth::{self, DEG_TO_RAD, atan2};
 use calcite_physics::{Aabb, BlockHitResult, CollisionContext, EntityHitResult, HitResult, approximate_nearest};
 use calcite_random::RandomSource;
@@ -35,7 +36,7 @@ pub struct Candidate<T> {
 
 pub struct Party<T> {
     pub root: T,
-    pub pickable: Vec<Aabb>,
+    pub areas: Vec<Aabb>,
 }
 
 pub trait Airspace {
@@ -107,7 +108,7 @@ pub fn towards_movement([y_old, x_old]: [f32; 2], [x, y, z]: [f64; 3], speed: f3
 }
 
 fn pitch(x_rot: f32) -> f32 {
-    (x_rot % FULL_TURN).clamp(-MAX_PITCH, MAX_PITCH)
+    (x_rot % FULL_TURN).java_clamp(-MAX_PITCH, MAX_PITCH)
 }
 
 pub struct Spread {
@@ -152,7 +153,7 @@ pub fn turned([y_rot, x_rot]: [f32; 2], delta: [f64; 3]) -> [f32; 2] {
 }
 
 pub fn margin(tick_count: i32) -> f32 {
-    ((tick_count - MARGIN_DELAY) as f32 / MARGIN_TICKS).clamp(0.0, MAX_MARGIN)
+    ((tick_count - MARGIN_DELAY) as f32 / MARGIN_TICKS).java_clamp(0.0, MAX_MARGIN)
 }
 
 pub fn clip_including_border(level: &Level, from: [f64; 3], to: [f64; 3], context: &CollisionContext) -> BlockHitResult {
@@ -165,7 +166,7 @@ pub fn clip_including_border(level: &Level, from: [f64; 3], to: [f64; 3], contex
     let [dx, dy, dz] = [0, 1, 2].map(|axis| hit.location[axis] - from[axis]);
     let direction = approximate_nearest([dx, dy, dz]);
     let [x, y, z] = hit.location;
-    let clamped = [x.clamp(min_x, max_x - BORDER_INSET), y, z.clamp(min_z, max_z - BORDER_INSET)];
+    let clamped = [x.java_clamp(min_x, max_x - BORDER_INSET), y, z.java_clamp(min_z, max_z - BORDER_INSET)];
     BlockHitResult::hit(clamped, direction, clamped.map(mth::floor), false).hit_border()
 }
 
@@ -219,7 +220,7 @@ pub fn left_party<T>(party: Option<&Party<T>>, area: &Aabb, delta: [f64; 3]) -> 
         return true;
     };
     let reach = area.expand_towards(delta).inflate([SEARCH_REACH; 3]);
-    !party.pickable.iter().any(|member| reach.intersects(member))
+    !party.areas.iter().any(|member| reach.intersects(member))
 }
 
 pub fn lands<T>(hit: &Hit<T>, level: &Level) -> bool {

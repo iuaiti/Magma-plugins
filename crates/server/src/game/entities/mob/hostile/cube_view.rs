@@ -58,7 +58,7 @@ impl CubeView for MobCtx<'_> {
         if self.data.boolean(SILENT) {
             return;
         }
-        let step = Footstep { sound, volume, pitch, position: self.me.body.position };
+        let step = Footstep { sound: sound.into(), volume, pitch, position: self.me.body.position };
         self.effects.push(Effect::Sound(step, self.sound_source));
     }
 

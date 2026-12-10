@@ -23,6 +23,7 @@ pub enum ShapeClass {
     HangingRoots,
     HangingMoss,
     Beehive,
+    Jukebox,
     BambooStalk,
     MossyCarpet,
     HugeMushroom,

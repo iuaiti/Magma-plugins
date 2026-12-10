@@ -2,7 +2,7 @@ use calcite_data::damage_type_ids::IN_FIRE;
 use super::vibration_source;
 use calcite_data::effect_ids::{POISON, WEAVING};
 use calcite_data::game_rule_ids::MOB_GRIEFING;
-use calcite_data::{ShapeRule, tags};
+use calcite_data::{FluidType, ShapeRule, tags};
 use calcite_items::EquipmentSlot;
 use calcite_data::Block;
 use calcite_physics::{CollisionContext, VoxelShape, block_collision_shape};
@@ -56,7 +56,7 @@ impl Entity {
             return;
         }
         let movements = self.body.take_final_movements(old_position);
-        self.apply_block_effects_for((world, level, store), old_position, &movements, effects);
+        self.apply_block_effects_for((world, level, store), old_position, (&movements, true), effects);
         self.body.keep_final_movements(movements);
     }
 
@@ -65,20 +65,27 @@ impl Entity {
             return;
         }
         let movements = self.body.last_final_movements();
-        self.apply_block_effects_for((world, level, None), old_position, &movements, effects);
+        self.apply_block_effects_for((world, level, None), old_position, (&movements, true), effects);
         self.body.keep_final_movements(movements);
     }
 
     pub fn apply_block_effects_along(&mut self, (world, level): (&World, usize), old_position: [f64; 3], movement: Movement, effects: &mut Vec<Effect>) {
         if self.affected_by_blocks() {
-            self.apply_block_effects_for((world, level, None), old_position, &[movement], effects);
+            self.apply_block_effects_for((world, level, None), old_position, (&[movement], true), effects);
+        }
+    }
+
+    pub fn apply_block_effects_without_fall(&mut self, world: &World, level: usize, old_position: [f64; 3], effects: &mut Vec<Effect>) {
+        if self.affected_by_blocks() {
+            let movement = Movement { from: old_position, to: self.body.position, original: None };
+            self.apply_block_effects_for((world, level, None), old_position, (&[movement], false), effects);
         }
     }
 
     pub fn apply_point_block_effects(&mut self, world: &World, level: usize, effects: &mut Vec<Effect>) {
         if self.affected_by_blocks() {
             let at = self.body.position;
-            self.apply_block_effects_for((world, level, None), at, &[Movement { from: at, to: at, original: None }], effects);
+            self.apply_block_effects_for((world, level, None), at, (&[Movement { from: at, to: at, original: None }], true), effects);
         }
         self.body.clear_movements();
     }
@@ -97,7 +104,7 @@ impl Entity {
         let old_position = self.body.position;
         let mut insider = EntityInsider { entity: self, old_position, place: mob::Place { world, level, store: None }, effects };
         let state = world.block_state(level, pos);
-        let at = Intersection { pos, state, step: 0, block: true, fluid: false, precise: true, cursor: pos };
+        let at = Intersection { pos, state, step: 0, block: true, fluid: false, precise: true, centered: false, cursor: pos };
         inside_block(&mut insider, &around, &at);
     }
 
@@ -116,7 +123,13 @@ impl Entity {
         }
     }
 
-    fn apply_block_effects_for(&mut self, (world, level, store): (&World, usize, Option<&Entities>), old_position: [f64; 3], movements: &[Movement], effects: &mut Vec<Effect>) {
+    fn apply_block_effects_for(
+        &mut self,
+        (world, level, store): (&World, usize, Option<&Entities>),
+        old_position: [f64; 3],
+        (movements, accumulate): (&[Movement], bool),
+        effects: &mut Vec<Effect>,
+    ) {
         let size = self.size();
         let context = self.collision_context();
         let around = Surroundings {
@@ -127,7 +140,7 @@ impl Entity {
             mob_griefing: world.rules.boolean(MOB_GRIEFING),
             peaceful: false,
         };
-        let survey = survey(&self.body, &around, movements, false);
+        let survey = survey(&self.body, &around, movements, false, accumulate);
         let mut insider = EntityInsider { entity: self, old_position, place: mob::Place { world, level, store }, effects };
         apply_block_effects(&mut insider, &around, survey);
     }
@@ -159,17 +172,25 @@ impl Entity {
     }
 
     pub fn can_freeze(&self) -> bool {
-        if calcite_data::freeze_immune(self.kind) || mob::never_freezes(self.kind) || mob::sulfur_swallowed(self) {
+        if calcite_data::freeze_immune(self.kind) || self.on_fire() || mob::never_freezes(self.kind) || mob::sulfur_swallowed(self) {
             return false;
         }
+        !self.wearing_freeze_immune_wearables()
+    }
+
+    fn wearing_freeze_immune_wearables(&self) -> bool {
         let Behavior::Mob(mob) = &self.behavior else {
-            return true;
+            return false;
         };
         let tags = tags();
         let wearables = tags.get(ITEM_TAGS, FREEZE_IMMUNE_WEARABLES);
-        !ARMOR.iter().any(|slot| {
+        ARMOR.iter().any(|slot| {
             mob.equipment.get(*slot).is_some_and(|stack| wearables.is_some_and(|items| items.contains(&stack.item)))
         })
+    }
+
+    pub fn freezing_in_powder_snow(&self) -> bool {
+        self.in_powder_snow && !self.wearing_freeze_immune_wearables()
     }
 
     fn fire_immune_now(&self) -> bool {
@@ -324,6 +345,14 @@ impl Insider for EntityInsider<'_> {
         self.entity.data.boolean(SILENT)
     }
 
+    fn extinguish_cooldown(&self) -> i32 {
+        self.entity.extinguish_cooldown
+    }
+
+    fn set_extinguish_cooldown(&mut self, ticks: i32) {
+        self.entity.extinguish_cooldown = ticks;
+    }
+
     fn sound_source(&self) -> i32 {
         super::landing::sound_source(self.entity)
     }
@@ -351,6 +380,10 @@ impl Insider for EntityInsider<'_> {
         mob::held_by_webs(self.entity)
     }
 
+    fn held_by_powder_snow(&self) -> bool {
+        !mob::is_frostbite(self.entity)
+    }
+
     fn ignores_block_triggers(&self) -> bool {
         self.entity.ignores_block_triggers()
     }
@@ -365,6 +398,25 @@ impl Insider for EntityInsider<'_> {
 
     fn add_effect(&mut self, effect: EffectInstance) {
         mob::add_effect(self.entity, effect, self.effects);
+    }
+
+    fn visited_fluid(&mut self, kind: FluidType) {
+        self.entity.wetness.contact.visited_during_movement(kind);
+    }
+
+    fn accumulate_fall(&mut self, movement_y: f64, pos: [i32; 3]) {
+        if !self.entity.body.authoritative() {
+            return;
+        }
+        let multiplier = self.entity.wetness.contact.fall_distance_multiplier();
+        let landing = self.entity.body.accumulate_fall(movement_y, multiplier, pos);
+        let delta_y = self.entity.body.delta[1];
+        if let Some(boat) = super::boat::state_mut(self.entity) {
+            boat.last_yd = delta_y;
+        }
+        if let Some(landing) = landing {
+            super::landing::land(self.entity, &landing, &self.place, self.effects);
+        }
     }
 
     fn poison_bee(&mut self) {

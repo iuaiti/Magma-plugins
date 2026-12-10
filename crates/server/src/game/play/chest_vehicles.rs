@@ -34,7 +34,7 @@ impl PlayListener {
             acting.others.extend(announcements);
             acting.world_level_mut().fill_entity_chest(vehicle.id, loot, Some(&opener));
         }
-        let kind = if vehicle.hopper { Kind::HopperCart(vehicle.id) } else { Kind::Chest { rows: CHEST_VEHICLE_ROWS, storage: Storage::Entity(vehicle.id) } };
+        let kind = if vehicle.hopper { Kind::HopperCart(vehicle.id) } else { Kind::Chest { rows: CHEST_VEHICLE_ROWS, storage: Storage::Entity(vehicle.id), jukebox: None } };
         self.open_menu(kind, vehicle.title, &mut acting);
         acting.finish(followups);
     }

@@ -152,7 +152,7 @@ fn start_drinking(entity: &mut Entity, potion: &str, effects: &mut Vec<Effect>) 
     entity.data.set(WITCH_DATA_USING_ITEM, EntityValue::Bool(true));
     if !entity.data.boolean(SILENT) {
         let pitch = PITCH_BASE + entity.random.next_float() * PITCH_SPREAD;
-        let step = Footstep { sound: sound_id(DRINK_SOUND), volume: 1.0, pitch, position: entity.body.position };
+        let step = Footstep { sound: sound_id(DRINK_SOUND).into(), volume: 1.0, pitch, position: entity.body.position };
         effects.push(Effect::Sound(step, mob_mut(&mut entity.behavior).sound_source()));
     }
     let attributes = &mut mob_mut(&mut entity.behavior).living.attributes;

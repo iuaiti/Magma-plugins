@@ -1,13 +1,13 @@
-use calcite_data::{BlockState, Direction, GameEvent, ItemUseOnRule, entity_type_id, item_interaction};
+use calcite_data::{BlockState, Direction, GameEvent, ItemUseOnRule, item_interaction};
 use calcite_items::ItemStack;
 use calcite_protocol::play::UseItemOnRequest;
 
 use super::Game;
-use super::entities::{Entity, create_entity};
+use super::entities::{Behavior, Entity, create_entity};
+use super::spawn_eggs::egg_type;
 use super::play::EntityPlan;
-use super::play::breaking::item_name;
 use crate::messages::ConnectionId;
-use crate::world::dispensing::Source;
+use crate::world::dispensing::{Outcome, Source};
 use crate::world::game_events::Context;
 use crate::world::rails::{RailShape, in_rails_tag, is_rail};
 
@@ -42,8 +42,8 @@ impl Game {
     }
 
     fn minecart_at(&self, stack: &ItemStack, position: [f64; 3], by_operator: bool) -> Option<Entity> {
-        let kind = entity_type_id(item_name(stack.item))?;
-        let mut cart = create_entity(kind, 0)?;
+        let kind = egg_type(stack)?;
+        let mut cart = create_entity(kind, 0).filter(|cart| matches!(cart.behavior, Behavior::Minecart(_)))?;
         cart.body.position = position;
         if by_operator {
             cart.apply_operator_stack_config(stack);
@@ -61,10 +61,7 @@ impl Game {
         self.shared.world.levels[level].game_event(GameEvent::named(ENTITY_PLACE), center, Context::of(source, Some(below)));
     }
 
-    pub(in crate::game) fn dispense_minecart(&mut self, level: usize, source: Source, stack: &ItemStack) -> bool {
-        if item_interaction(stack.item).use_on != ItemUseOnRule::Minecart {
-            return false;
-        }
+    pub(in crate::game) fn dispense_minecart(&mut self, level: usize, source: Source, stack: &mut ItemStack) -> Outcome {
         let world = &self.shared.world.levels[level];
         let front = source.target();
         let in_front = world.block(front);
@@ -74,20 +71,18 @@ impl Game {
         } else if in_front.is_air() && in_rails_tag(below) {
             if source.facing != Direction::Down && shape_of(below).is_slope() { ABOVE_SLOPE } else { ABOVE_RAIL }
         } else {
-            self.shared.world.levels[level].dispense_boat_fallback(source, stack.clone());
-            return true;
+            return Outcome::Failure;
         };
         let step = source.facing.offset().map(f64::from);
         let center = source.pos.map(|axis| f64::from(axis) + 0.5);
         let position = [center[0] + step[0] * DISPENSER_REACH, center[1].floor() + step[1] + lift, center[2] + step[2] * DISPENSER_REACH];
-        let mut kept = stack.clone();
-        if let Some(mut cart) = self.minecart_at(stack, position, false) {
-            cart.id = self.shared.next_entity_id();
-            self.add_with_uuid(level, cart);
-            kept.count -= 1;
-        }
-        self.shared.world.levels[level].finish_dispense(source, kept, true);
-        true
+        let Some(mut cart) = self.minecart_at(stack, position, false) else {
+            return Outcome::Failure;
+        };
+        cart.id = self.shared.next_entity_id();
+        self.add_with_uuid(level, cart);
+        stack.count -= 1;
+        Outcome::Success
     }
 }
 

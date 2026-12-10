@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use std::sync::LazyLock;
 
 use calcite_data::Block;
@@ -54,7 +55,7 @@ pub fn placement_of(structure: &StructureBlock) -> TemplatePlacement {
         pivot: [0; 3],
         ignore_entities: structure.ignore_entities,
         known_shape: structure.strict,
-        integrity: (structure.integrity < 1.0).then(|| (structure.integrity.clamp(0.0, 1.0), template_random(structure.seed))),
+        integrity: (structure.integrity < 1.0).then(|| (structure.integrity.java_clamp(0.0, 1.0), template_random(structure.seed))),
         flags: UPDATE_CLIENTS | if structure.strict { STRICT_FLAGS } else { 0 },
     }
 }

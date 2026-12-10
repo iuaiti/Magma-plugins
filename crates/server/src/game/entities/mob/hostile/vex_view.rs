@@ -56,7 +56,7 @@ impl VexView for MobCtx<'_> {
 
     fn play_charge_sound(&mut self) {
         if !self.data.boolean(SILENT) {
-            let step = Footstep { sound: sound_id(CHARGE_SOUND), volume: 1.0, pitch: 1.0, position: self.me.body.position };
+            let step = Footstep { sound: sound_id(CHARGE_SOUND).into(), volume: 1.0, pitch: 1.0, position: self.me.body.position };
             self.effects.push(Effect::Sound(step, HOSTILE));
         }
     }

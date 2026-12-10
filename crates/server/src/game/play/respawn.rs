@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use crate::outbox::Outbox;
 use calcite_data::attribute_ids::MAX_HEALTH;
 use calcite_data::game_rule_ids::KEEP_INVENTORY;
@@ -38,7 +39,7 @@ pub fn respawn_data(dimension: String, [x, y, z]: [i32; 3], [yaw, pitch]: [f32; 
         y,
         z,
         yaw: wrap_degrees(yaw),
-        pitch: pitch.clamp(-PITCH_LIMIT, PITCH_LIMIT),
+        pitch: pitch.java_clamp(-PITCH_LIMIT, PITCH_LIMIT),
     }
 }
 
@@ -68,7 +69,7 @@ impl PlayListener {
         let kept_vitals = keep.then_some(&self.vitals);
         self.vitals = Vitals::respawned(kept_vitals, max_health, self.entity_data.score(), &mut entity_data);
         if rebirth.keep_all {
-            entity_data.set_health(self.entity_data.health().clamp(0.0, max_health));
+            entity_data.set_health(self.entity_data.health().java_clamp(0.0, max_health));
         }
         let warden = self.timers.warden;
         self.timers = Timers::load(None, &mut entity_data);

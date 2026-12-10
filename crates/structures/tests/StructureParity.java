@@ -1,6 +1,7 @@
 import java.io.BufferedOutputStream;
 import java.io.PrintStream;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -45,6 +46,8 @@ import net.minecraft.world.level.biome.TheEndBiomeSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.Strategy;
@@ -257,12 +260,22 @@ public class StructureParity {
         ProtoChunk proto = emptyChunk(dimension, chunk[0], chunk[1]);
         chunks.put(ChunkPos.pack(chunk[0], chunk[1]), proto);
         StructureManager manager = new StructureManager(null, null, null);
-        dimension.generator().createStructures(registries, structureState, manager, proto, templates, dimension.level());
+        List<Holder<StructureSet>> sets = structureState.possibleStructureSets().stream()
+            .filter(set -> set.value().placement().isStructureChunk(structureState, chunk[0], chunk[1]))
+            .toList();
+        try {
+            Method create = ChunkGenerator.class.getDeclaredMethod("createStructuresForSets", List.class, HolderGetter.Provider.class,
+                ChunkGeneratorStructureState.class, StructureManager.class, ChunkAccess.class, StructureTemplateManager.class, ResourceKey.class);
+            create.setAccessible(true);
+            create.invoke(dimension.generator(), sets, registries, structureState, manager, proto, templates, dimension.level());
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException(error);
+        }
         List<StructureStart> starts = new ArrayList<>();
         for (Holder<StructureSet> set : structureState.possibleStructureSets()) {
             for (StructureSet.StructureSelectionEntry entry : set.value().structures()) {
                 StructureStart start = proto.getStartForStructure(entry.structure().value());
-                if (start != null && start.isValid()) {
+                if (start != null) {
                     starts.add(start);
                 }
             }
@@ -273,7 +286,7 @@ public class StructureParity {
     static void run(Run run, HolderLookup<StructureSet> structureSets, HolderGetter<NormalNoise> noises) throws Exception {
         Dimension dimension = dimension(run.dimension());
         String prefix = run.dimension() + " " + run.seed();
-        RandomState state = RandomState.create(noises, run.seed(), dimension.settings());
+        RandomState state = RandomState.createForTesting(noises, run.seed(), dimension.settings());
         BiomeSource source = dimension.generator().getBiomeSource();
         ChunkGeneratorStructureState structureState = ChunkGeneratorStructureState.createForNormal(state, run.seed(), ChunkPos.ZERO, source, structureSets);
         List<Holder<StructureSet>> sets = structureState.possibleStructureSets();
@@ -305,12 +318,13 @@ public class StructureParity {
                 ChunkPos chunkPos = new ChunkPos(chunk[0], chunk[1]);
                 CompoundTag saved = start.createTag(serialization, chunkPos);
                 out.println(startPrefix + " saved " + saved);
-                out.println(startPrefix + " reloaded " + StructureStart.loadStaticStart(serialization, saved, run.seed()).createTag(serialization, chunkPos));
+                StructureStart reloaded = StructureStart.load(serialization, saved, run.seed(), start.getStructure());
+                out.println(startPrefix + " reloaded " + (reloaded == null ? "INVALID" : reloaded.createTag(serialization, chunkPos)));
             }
         }
         references(prefix, dimension, generated, Math.min(REFERENCE_RADIUS, run.radius() - 8));
         if (!run.dimension().equals("end")) {
-            BeardParity.run(out, prefix, dimension, state, generated, all, containers);
+            BeardParity.run(out, prefix, run.seed(), dimension, state, generated, all, containers);
         }
     }
 
@@ -334,12 +348,9 @@ public class StructureParity {
         registries = layers.replaceFrom(RegistryLayer.WORLD, world).compositeAccess();
         LevelStorageSource.LevelStorageAccess storage = LevelStorageSource.createDefault(Files.createTempDirectory("structure-parity")).createAccess("world");
         templates = new StructureTemplateManager(resources, storage, DataFixers.getDataFixer(), registries.lookupOrThrow(Registries.BLOCK));
-        serialization = new StructurePieceSerializationContext(resources, registries, templates);
+        serialization = new StructurePieceSerializationContext(registries, templates);
         HolderLookup.RegistryLookup<Biome> biomes = registries.lookupOrThrow(Registries.BIOME);
-        containers = new PalettedContainerFactory(
-            Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY), Blocks.AIR.defaultBlockState(), null,
-            Strategy.createForBiomes(registries.lookupOrThrow(Registries.BIOME).asHolderIdMap()), biomes.getOrThrow(net.minecraft.world.level.biome.Biomes.PLAINS), null
-        );
+        containers = PalettedContainerFactory.create(registries);
     }
 
     public static void main(String[] args) throws Exception {

@@ -12,6 +12,7 @@ const FILE: &str = include_str!("../data/pathfinding.toml");
 #[serde(deny_unknown_fields)]
 struct TuningFile {
     malus: BTreeMap<String, f32>,
+    tagged: BTreeMap<String, String>,
     blocks: BlockNames,
     fluids: FluidNames,
     finder: FinderTuning,
@@ -27,14 +28,6 @@ struct TuningFile {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BlockNames {
-    pub trapdoor_tags: Vec<String>,
-    pub trapdoor_blocks: Vec<String>,
-    pub powder_snow: Vec<String>,
-    pub damaging: Vec<String>,
-    pub sticky_honey: Vec<String>,
-    pub cocoa: Vec<String>,
-    pub damage_cautious_blocks: Vec<String>,
-    pub damage_cautious_tags: Vec<String>,
     pub burning_tags: Vec<String>,
     pub burning_blocks: Vec<String>,
     pub campfire_tags: Vec<String>,
@@ -129,6 +122,7 @@ pub struct NavigationTuning {
 
 pub struct Tuning {
     pub malus: [f32; PATH_TYPE_COUNT],
+    pub tagged: Vec<(PathType, String)>,
     pub blocks: BlockNames,
     pub fluids: FluidNames,
     pub finder: FinderTuning,
@@ -159,6 +153,10 @@ fn load() -> Tuning {
     for name in file.malus.keys() {
         assert!(PathType::from_name(name).is_some(), "data/pathfinding.toml gives a malus to the unknown path type {name}");
     }
+    let tagged = PathType::ALL.into_iter().filter_map(|path_type| file.tagged.get(path_type.name()).map(|tag| (path_type, tag.clone()))).collect::<Vec<_>>();
+    for name in file.tagged.keys() {
+        assert!(PathType::from_name(name).is_some(), "data/pathfinding.toml tags the unknown path type {name}");
+    }
     check_blocks(&file.blocks);
     assert!(
         file.cache.size.is_power_of_two() && file.cache.size > PATH_TYPE_COUNT,
@@ -167,6 +165,7 @@ fn load() -> Tuning {
     assert!(file.fly.start_candidates > 0, "data/pathfinding.toml needs at least one fly start candidate");
     Tuning {
         malus,
+        tagged,
         blocks: file.blocks,
         fluids: file.fluids,
         finder: file.finder,
@@ -181,16 +180,7 @@ fn load() -> Tuning {
 }
 
 fn check_blocks(names: &BlockNames) {
-    let blocks = [
-        &names.trapdoor_blocks,
-        &names.powder_snow,
-        &names.damaging,
-        &names.sticky_honey,
-        &names.cocoa,
-        &names.damage_cautious_blocks,
-        &names.burning_blocks,
-    ];
-    for name in blocks.into_iter().flatten().chain([&names.water, &names.lava]) {
+    for name in names.burning_blocks.iter().chain([&names.water, &names.lava]) {
         assert!(Block::from_name(name).is_some(), "data/pathfinding.toml names the unknown block {name}");
     }
 }

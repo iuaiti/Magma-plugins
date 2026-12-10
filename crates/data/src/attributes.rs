@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use crate::generated::{ATTRIBUTE_SUPPLIERS, ATTRIBUTES};
 
 pub struct AttributeDefinition {
@@ -13,7 +14,7 @@ impl AttributeDefinition {
         if value.is_nan() {
             self.min
         } else {
-            value.clamp(self.min, self.max)
+            value.java_clamp(self.min, self.max)
         }
     }
 }

@@ -5,16 +5,10 @@ use calcite_data::{BlockState, BounceRule, GameEvent, tags};
 use super::physique::Physique;
 use super::steps::Footstep;
 use super::{Body, Motion, Place, X, Y, Z};
-use crate::physics::length_squared;
-use crate::world::clip::ClipFluid;
-use calcite_data::game_rule_ids::PLAYERS_NETHER_PORTAL_DEFAULT_DELAY;
-use calcite_physics::{ClipBlock, ClipContext, CollisionContext};
 
 const BLOCK_REGISTRY: &str = "minecraft:block";
 const SUPPRESSES_BOUNCE: &str = "minecraft:suppresses_bounce";
 const NON_LIVING_BOUNCE: f32 = 0.8;
-const RESET_CHECK_MIN: f64 = 1.0;
-const RESET_CHECK_MAX: f64 = 8.0;
 const BOUNCE_EVENT: &str = "minecraft:bounce";
 const BLOCK_CENTER: f64 = 0.5;
 static SHELF_MUSHROOM_BOUNCE: LazyLock<u32> = LazyLock::new(|| {
@@ -24,7 +18,7 @@ static SHELF_MUSHROOM_BOUNCE: LazyLock<u32> = LazyLock::new(|| {
 });
 
 pub fn bounce_sound(pos: [i32; 3]) -> Footstep {
-    Footstep { sound: *SHELF_MUSHROOM_BOUNCE, volume: 1.0, pitch: 1.0, position: pos.map(|axis| f64::from(axis) + BLOCK_CENTER) }
+    Footstep { sound: (*SHELF_MUSHROOM_BOUNCE).into(), volume: 1.0, pitch: 1.0, position: pos.map(|axis| f64::from(axis) + BLOCK_CENTER) }
 }
 
 pub struct Collisions {
@@ -35,27 +29,6 @@ pub struct Collisions {
 }
 
 impl Body {
-    pub(super) fn reset_fall_on_clip(&mut self, place: &Place, movement: [f64; 3], collision: &CollisionContext) {
-        let length = length_squared(movement);
-        if self.fall_distance == 0.0 || length < RESET_CHECK_MIN {
-            return;
-        }
-        let length = length.sqrt();
-        let distance = length.min(RESET_CHECK_MAX);
-        let to: [f64; 3] = std::array::from_fn(|axis| self.position[axis] + movement[axis] / length * distance);
-        let context = ClipContext {
-            from: self.position,
-            to,
-            block: ClipBlock::FallDamageResetting,
-            fluid: ClipFluid::Water,
-            collision,
-            instant_nether_portals: place.world.rules.int(PLAYERS_NETHER_PORTAL_DEFAULT_DELAY) == 0,
-        };
-        if !calcite_physics::clip(&place.world.levels[place.level], &context).miss {
-            self.reset_fall();
-        }
-    }
-
     pub(super) fn restitute(&mut self, place: &Place, physique: &Physique, collisions: &Collisions) {
         let suppressing = physique.shift_key_down;
         let mut restitution = if suppressing { 0.0 } else { physique.bounciness };

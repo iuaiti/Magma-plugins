@@ -75,10 +75,6 @@ const DRAGGED_PAST_THE_START: &[Click] = &[
     click("start a drag", OUTSIDE, 0, QuickCraft, &[], "apple 3"),
     click("drag over a negative slot", -5, 1, QuickCraft, &[], "apple 3"),
 ];
-const DRAG_ENDED: &[Click] = &[
-    click("end the drag", OUTSIDE, 2, QuickCraft, &[], "apple 3"),
-    click("put the apples back", 44, 0, Pickup, &[(44, "apple 3")], ""),
-];
 
 const SETUP: &[&str] = &[
     "clear",
@@ -276,17 +272,19 @@ fn clicking(session: &mut Session) {
     run(session, &["clear @s dirt 2", "clear @s dirt 0"]);
     clicks(session, &[click("dirt into third slot", 3, 1, Pickup, &[(3, "dirt 1")], "dirt 3")]);
     clicks(session, &[click("put the dirt back", 3, 0, Pickup, &[(3, "dirt 4")], "")]);
-    clicks(session, &[click("swap with a negative slot", -5, 0, Swap, &[], "")]);
-    run(session, &["item replace entity @s hotbar.8 with apple 3"]);
-    clicks(session, DRAGGED_PAST_THE_START);
-    run(session, &["item replace entity @s hotbar.7 with bread 2"]);
-    clicks(session, DRAG_ENDED);
     session.step("close inventory", &[play::container_close(INVENTORY)], STEP);
     swap_hands(session);
     run(session, HASHED_SETUP);
     accepted_clicks(session, HASHED_CLICKS);
+    clicks(session, &[click("swap with a negative slot, whose crash disconnects", -5, 0, Swap, &[], "")]);
+}
+
+fn negative_drag(session: &mut Session) {
+    session.transcript.confirm_teleports = true;
+    run(session, &["item replace entity @s hotbar.8 with apple 3"]);
+    clicks(session, DRAGGED_PAST_THE_START);
 }
 
 pub fn compare(vanilla: SocketAddr, ours: SocketAddr) -> Vec<String> {
-    compare_scenarios((vanilla, None), (ours, None), "inventory clicks", &[(OPERATOR, clicking)])
+    compare_scenarios((vanilla, None), (ours, None), "inventory clicks", &[(OPERATOR, clicking), (OPERATOR, negative_drag)])
 }

@@ -1,7 +1,7 @@
 use calcite_java::mth;
 use calcite_random::RandomSource;
 
-use super::bobbing::{is_water, sees_sky, sound};
+use super::bobbing::{sees_sky, sound};
 use super::{set_biting, state_mut};
 use crate::game::entities::entity::Entity;
 use crate::game::entities::members::Member;
@@ -76,7 +76,7 @@ pub(super) fn catching_fish(entity: &mut Entity, level: &Level, block: [i32; 3],
             let remaining = hook.time_until_hooked as f32;
             let fish = [x + f64::from(sin * remaining * APPROACH), f64::from(mth::floor(y) as f32 + 1.0), z + f64::from(cos * remaining * APPROACH)];
             let below = [fish[0], fish[1] - 1.0, fish[2]].map(mth::floor);
-            if is_water(level.block(below)) {
+            if level.fluid(below).kind().is_water() {
                 if entity.random.next_float() < BUBBLE_CHANCE {
                     let at = [fish[0], fish[1] - f64::from(APPROACH), fish[2]];
                     effects.push(Effect::particles("minecraft:bubble", at, 1, [sin, 0.1, cos], 0.0));
@@ -112,7 +112,7 @@ pub(super) fn catching_fish(entity: &mut Entity, level: &Level, block: [i32; 3],
                 z + f64::from(mth::cos(f64::from(angle)) * distance) * TEASE_SCALE,
             ];
             let below = [fish[0], fish[1] - 1.0, fish[2]].map(mth::floor);
-            if is_water(level.block(below)) {
+            if level.fluid(below).kind().is_water() {
                 let count = 2 + entity.random.next_int_bounded(2);
                 effects.push(Effect::particles("minecraft:splash", fish, count, [APPROACH, 0.0, APPROACH], 0.0));
             }

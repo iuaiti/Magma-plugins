@@ -9,7 +9,7 @@ use super::adventure::AdventureChecks;
 use super::chat::{compound, text};
 use super::chatting::Followup;
 use super::digging::Digging;
-use super::packet_report::{self, ACTION_PACKET, suppress_error};
+use super::packet_report::{self, ACTION_PACKET};
 use super::scores::Scores;
 use super::sight::Signal;
 use super::swing::{OFF_HAND, animation_of};
@@ -61,14 +61,6 @@ impl Interaction {
     }
 }
 
-fn suppress_sequence_error(packet: &str) {
-    suppress_error(packet, SEQUENCE_ERROR);
-}
-
-pub(super) fn suppress_use_item_on_error(hand: i32, sequence: i32, exception: &str) {
-    suppress_error(&packet_report::use_item_on(hand, sequence), exception);
-}
-
 pub fn digs(action: ItemAction) -> bool {
     matches!(
         action,
@@ -91,14 +83,14 @@ impl PlayListener {
                 if self.interaction.ack(request.sequence) {
                     followups.push(Followup::UseItemOn { request, now });
                 } else {
-                    suppress_use_item_on_error(request.hand, request.sequence, SEQUENCE_ERROR);
+                    self.fail_use_item_on(request.hand, request.sequence, SEQUENCE_ERROR);
                 }
             }
             Serverbound::UseItem(request) if self.movement.client_loaded() => {
                 if self.interaction.ack(request.sequence) {
                     followups.push(Followup::UseItem { request, now });
                 } else {
-                    suppress_sequence_error(&packet_report::use_item(&request));
+                    self.fail_packet(&packet_report::use_item(&request), SEQUENCE_ERROR);
                 }
             }
             Serverbound::PickItemFromBlock { pos, include_data } => followups.push(Followup::PickBlock(pos, include_data)),
@@ -135,8 +127,12 @@ impl PlayListener {
 
     pub(super) fn ack_action(&mut self, sequence: i32) {
         if !self.interaction.ack(sequence) {
-            suppress_sequence_error(ACTION_PACKET);
+            self.fail_packet(ACTION_PACKET, SEQUENCE_ERROR);
         }
+    }
+
+    pub(super) fn fail_use_item_on(&mut self, hand: i32, sequence: i32, exception: &str) {
+        self.fail_packet(&packet_report::use_item_on(hand, sequence), exception);
     }
 
     pub fn blocks_building(&self) -> bool {
@@ -231,8 +227,9 @@ impl PlayListener {
         self.signal(Signal::Particles { position, packet });
     }
 
-    pub(super) fn play_sound_at(&mut self, event: u32, sound: &Sound, from_actor: bool, commands: &Outbox) {
-        self.play_packet_at(play::sound(event as i32, sound), (sound.position, f64::from(range(sound.volume))), from_actor, commands);
+    pub(super) fn play_sound_at(&mut self, event: impl Into<calcite_data::SoundEvent>, sound: &Sound, from_actor: bool, commands: &Outbox) {
+        let (packet, fixed) = crate::game::sounds::event_packet(event.into(), sound);
+        self.play_packet_at(packet, (sound.position, f64::from(fixed.unwrap_or_else(|| range(sound.volume)))), from_actor, commands);
     }
 
     pub(super) fn play_packet_at(&mut self, packet: Vec<u8>, (position, range): ([f64; 3], f64), from_actor: bool, commands: &Outbox) {

@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_data::attribute_ids::KNOCKBACK_RESISTANCE;
 use calcite_java::mth;
 
@@ -91,8 +92,8 @@ pub fn knock_back(entity: &mut Entity, source: &DamageSource, (power, xd, zd): (
     horizontal *= (1.0 - resistance) as f32;
     vertical *= (1.0 - resistance) as f32;
     horizontal *= HORIZONTAL_SCALE;
-    horizontal = horizontal.clamp(-POWER_LIMIT, POWER_LIMIT);
-    vertical = vertical.clamp(-POWER_LIMIT, POWER_LIMIT);
+    horizontal = horizontal.java_clamp(-POWER_LIMIT, POWER_LIMIT);
+    vertical = vertical.java_clamp(-POWER_LIMIT, POWER_LIMIT);
     let [x, _, z] = normalize([f64::from(angle[0]), 0.0, f64::from(angle[1])]).map(|axis| axis * f64::from(horizontal));
     let [dx, dy, dz] = entity.body.delta;
     entity.body.delta = [dx - x, dy + f64::from(vertical) * VERTICAL_LIFT, dz - z];

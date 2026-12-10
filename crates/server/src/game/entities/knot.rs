@@ -100,6 +100,6 @@ fn sound(entity: &Entity, name: &str) -> Option<Effect> {
     if entity.silent() {
         return None;
     }
-    let step = Footstep { sound: sound_id(name), volume: 1.0, pitch: 1.0, position: entity.body.position };
+    let step = Footstep { sound: sound_id(name).into(), volume: 1.0, pitch: 1.0, position: entity.body.position };
     Some(Effect::Sound(step, NEUTRAL))
 }

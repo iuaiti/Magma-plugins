@@ -24,6 +24,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.control.LookControl;
+import net.minecraft.world.entity.ai.control.StandardLookControl;
 import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.entity.ai.goal.GoalSelector;
 import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
@@ -100,7 +101,7 @@ final class HarnessRabbit extends Rabbit implements MobShell.Recorded {
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException(error);
         }
-        this.lookControl = new LookControl(this);
+        this.lookControl = new StandardLookControl(this);
         this.jumpControl = new Rabbit.RabbitJumpControl(this);
         MobShell.set(this, Mob.class, "navigation", this.navigation);
         MobShell.set(this, Mob.class, "goalSelector", new GoalSelector());
@@ -220,7 +221,7 @@ final class HarnessRabbit extends Rabbit implements MobShell.Recorded {
     }
 
     @Override
-    public boolean isInFluidDeeperThan(double depth, TagKey<Fluid> fluid) {
+    public boolean isFluidDeepEnoughToSwim(TagKey<Fluid> fluid) {
         return this.floating;
     }
 

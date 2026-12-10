@@ -1,5 +1,5 @@
 use calcite_data::damage_type_ids::{MAGIC, WITHER};
-use calcite_data::effect_ids::{INFESTED, OOZING, POISON, REGENERATION};
+use calcite_data::effect_ids::{FREEZING, INFESTED, OOZING, POISON, REGENERATION, WEAKNESS, WITHER as WITHER_EFFECT};
 use calcite_data::entity_data_ids::{LIVING_ENTITY_DATA_EFFECT_AMBIENCE_ID, LIVING_ENTITY_DATA_EFFECT_PARTICLES};
 use calcite_data::{EffectKind, data_serializers, mob_effects};
 use calcite_protocol::play::{self, EntityValue, Particle};
@@ -12,29 +12,35 @@ use crate::game::effect_rules::{
     EffectLook, UPDATE_INTERVAL, add_modifiers, effect_look, harm_amount, heal_amount, heals, instant_harm_amount, instant_heal_amount, remove_modifiers,
     should_apply, started_absorption, tick_time,
 };
-use crate::game::entities::data::{GLOWING_FLAG, INVISIBLE_FLAG, SynchedData};
+use crate::game::entities::data::{GLOWING_FLAG, INVISIBLE_FLAG, SynchedData, TICKS_FROZEN};
+use crate::game::freezing::{EFFECT_FREEZE_TICKS, frozen_for};
 use crate::game::entities::entity::Entity;
 use crate::game::entities::tick::Effect;
 use crate::game::play::body::Footstep;
 use crate::game::play::{DamageSource, EffectInstance};
 
 const IMMUNE_TO_INFESTED: &str = "minecraft:immune_to_infested";
+const IMMUNE_TO_FREEZING: &str = "minecraft:immune_to_freezing";
 const IMMUNE_TO_OOZING: &str = "minecraft:immune_to_oozing";
-const IGNORES_POISON_AND_REGEN: &str = "minecraft:ignores_poison_and_regen";
+const IMMUNE_TO_REGENERATION: &str = "minecraft:immune_to_regeneration";
+const IMMUNE_TO_POISON: &str = "minecraft:immune_to_poison";
+const IMMUNE_TO_WITHER: &str = "minecraft:immune_to_wither";
+const IMMUNE_TO_WEAKNESS: &str = "minecraft:immune_to_weakness";
 const SOUND_VOLUME: f32 = 1.0;
 const SOUND_PITCH: f32 = 1.0;
 
 pub fn can_be_affected(kind: usize, effect: usize) -> bool {
-    if super::hostile::ignores_effect(kind, effect) || super::nautilus::ignores_effect(kind, effect) {
-        return false;
-    }
-    if in_entity_tag(kind, IMMUNE_TO_INFESTED) {
-        return effect != INFESTED;
-    }
-    if in_entity_tag(kind, IMMUNE_TO_OOZING) {
-        return effect != OOZING;
-    }
-    !in_entity_tag(kind, IGNORES_POISON_AND_REGEN) || effect != REGENERATION && effect != POISON
+    let immunity = match effect {
+        INFESTED => IMMUNE_TO_INFESTED,
+        FREEZING => IMMUNE_TO_FREEZING,
+        OOZING => IMMUNE_TO_OOZING,
+        REGENERATION => IMMUNE_TO_REGENERATION,
+        POISON => IMMUNE_TO_POISON,
+        WITHER_EFFECT => IMMUNE_TO_WITHER,
+        WEAKNESS => IMMUNE_TO_WEAKNESS,
+        _ => return true,
+    };
+    !in_entity_tag(kind, immunity)
 }
 
 fn to_riders(packet: Vec<u8>) -> Effect {
@@ -47,6 +53,7 @@ pub fn add_effect(entity: &mut Entity, instance: EffectInstance, effects: &mut V
     }
     let id = entity.id;
     let position = entity.body.position;
+    let silent = entity.silent();
     let mob = mob_mut(&mut entity.behavior);
     let living = &mut mob.living;
     let effect = instance.effect;
@@ -56,9 +63,9 @@ pub fn add_effect(entity: &mut Entity, instance: EffectInstance, effects: &mut V
             living.effects_dirty = true;
             add_modifiers(&mut living.attributes, effect, instance.amplifier);
             effects.push(to_riders(crate::game::effect_rules::update_packet(id, &instance, false)));
-            if let Some(name) = mob_effects()[effect].sound {
+            if let Some(name) = mob_effects()[effect].sound.filter(|_| !silent) {
                 let sound = super::voice::sound_id(name);
-                let step = Footstep { sound, volume: SOUND_VOLUME, pitch: SOUND_PITCH, position };
+                let step = Footstep { sound: sound.into(), volume: SOUND_VOLUME, pitch: SOUND_PITCH, position };
                 effects.push(Effect::Sound(step, mob.sound_source()));
             }
             true
@@ -213,6 +220,10 @@ fn apply_effect_tick(entity: &mut Entity, kind: EffectKind, amplifier: i32, plac
             }
         }
         EffectKind::Absorption => return mob_mut(&mut entity.behavior).living.absorption > 0.0,
+        EffectKind::Freezing if entity.can_freeze() => {
+            let frozen = entity.data.int(TICKS_FROZEN);
+            entity.data.set(TICKS_FROZEN, EntityValue::Int(frozen_for(frozen, EFFECT_FREEZE_TICKS)));
+        }
         _ => {}
     }
     true

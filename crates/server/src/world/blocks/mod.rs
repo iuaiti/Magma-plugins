@@ -70,7 +70,6 @@ pub(crate) fn item_named(name: &str) -> u32 {
 }
 
 pub struct LevelBlocks {
-    debug: bool,
     updater: Updater,
     changes: Changes,
     effects: Vec<Effect>,
@@ -80,9 +79,8 @@ pub struct LevelBlocks {
 }
 
 impl LevelBlocks {
-    pub fn new(debug: bool) -> LevelBlocks {
+    pub fn new() -> LevelBlocks {
         LevelBlocks {
-            debug,
             updater: Updater::default(),
             changes: Changes::default(),
             effects: Vec::new(),
@@ -115,10 +113,6 @@ impl LevelBlocks {
 }
 
 impl Level {
-    pub fn is_debug(&self) -> bool {
-        self.blocks.debug
-    }
-
     pub fn min_y(&self) -> i32 {
         self.dimension_type.min_y
     }
@@ -265,7 +259,7 @@ impl Level {
     }
 
     pub fn set_block_limited(&mut self, pos: Pos, state: BlockState, flags: u32, limit: i32) -> bool {
-        if !self.is_in_valid_bounds(pos) || self.is_debug() {
+        if !self.is_in_valid_bounds(pos) {
             return false;
         }
         let chunk = (pos[0] >> 4, pos[2] >> 4);
@@ -447,14 +441,14 @@ impl Level {
         });
     }
 
-    pub fn play_sound(&mut self, event: u32, pos: Pos, volume: f32, pitch: f32) {
+    pub fn play_sound(&mut self, event: impl Into<calcite_data::SoundEvent>, pos: Pos, volume: f32, pitch: f32) {
         self.play_sound_at(event, block_center(pos), volume, pitch, false);
     }
 
-    pub fn play_sound_at(&mut self, event: u32, position: [f64; 3], volume: f32, pitch: f32, from_actor: bool) {
+    pub fn play_sound_at(&mut self, event: impl Into<calcite_data::SoundEvent>, position: [f64; 3], volume: f32, pitch: f32, from_actor: bool) {
         let seed = self.sound_seeds.borrow_mut().next_long();
         self.blocks.effects.push(Effect::Sound {
-            event,
+            event: event.into(),
             position,
             volume,
             pitch,

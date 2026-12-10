@@ -61,7 +61,7 @@ fn follow(entity: &mut Entity, holder: &Holder, around: &Around) {
 fn walk_to(entity: &mut Entity, target: [f64; 3], around: &Around, speed: f64) {
     let size = entity.size();
     let passenger = entity.vehicle.is_some();
-    let soaking = super::navigation::Soaking::of(&entity.wetness, entity.first_tick);
+    let soaking = super::navigation::Soaking::of(&entity.wetness);
     let walks_on_powder_snow = entity.collider().walks_on_powder_snow;
     let on_fire = entity.on_fire();
     let restored = super::state(entity).and_then(|mob| mob.navigation.restored_water_malus);

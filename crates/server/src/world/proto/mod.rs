@@ -5,7 +5,7 @@ mod save;
 
 use calcite_data::DimensionType;
 use calcite_nbt::{Compound, Tag};
-use calcite_world::{Chunk, Recoverable, parse_partial};
+use calcite_world::{Chunk, Container, Recoverable, parse_partial};
 use calcite_worldgen::blending::Packed;
 
 use super::chunk_map::ChunkStatus;
@@ -22,6 +22,7 @@ pub struct Proto {
     pub status: ChunkStatus,
     pub unsaved: bool,
     pub retrogen: Option<SavedRetrogen>,
+    noise_biomes: Option<Vec<Container>>,
     present: Vec<Heightmap>,
     worldgen: [Vec<u64>; 2],
     post_processing: Option<Tag>,
@@ -37,6 +38,7 @@ impl Proto {
             status: ChunkStatus::Empty,
             unsaved: true,
             retrogen: None,
+            noise_biomes: None,
             present: Vec::new(),
             worldgen,
             post_processing: None,
@@ -51,6 +53,7 @@ impl Proto {
             status: ChunkStatus::Full,
             unsaved: false,
             retrogen: None,
+            noise_biomes: None,
             present: Heightmap::after(ChunkStatus::Full).to_vec(),
             worldgen,
             post_processing: None,
@@ -66,7 +69,7 @@ impl Proto {
         recoverable: &mut Recoverable,
     ) -> Result<Proto, String> {
         let mut proto = Proto::empty(x, z, dimension);
-        proto.chunk = parse_partial(nbt, x, z, dimension, recoverable)?;
+        (proto.chunk, proto.noise_biomes) = parse_partial(nbt, x, z, dimension, recoverable)?;
         proto.status = status;
         proto.retrogen = SavedRetrogen::read(nbt);
         proto.post_processing = nbt.get("PostProcessing").cloned();
@@ -103,11 +106,26 @@ impl Proto {
     }
 
     pub fn set_status(&mut self, status: ChunkStatus) {
-        self.status = status;
+        if self.status >= status {
+            return;
+        }
+        self.status = self.retrogen.as_ref().map_or(status, |retrogen| retrogen.next_status(status));
         self.unsaved = true;
-        if self.retrogen.as_ref().is_some_and(|retrogen| status >= retrogen.target) {
+        if self.retrogen.as_ref().is_some_and(|retrogen| self.status >= retrogen.target) {
             self.retrogen = None;
         }
+    }
+
+    pub fn noise_biomes(&self) -> Option<&[Container]> {
+        self.noise_biomes.as_deref()
+    }
+
+    pub fn fill_noise_biomes(&mut self, biome: u32) {
+        self.noise_biomes = Some(vec![Container::single(biome); self.chunk.sections.len()]);
+    }
+
+    pub fn drop_noise_biomes(&mut self) {
+        self.noise_biomes = None;
     }
 
     pub fn world_surface_wg(&self) -> Option<&[u64]> {

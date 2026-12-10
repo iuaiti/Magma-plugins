@@ -109,7 +109,10 @@ impl Menu {
 
     fn content_packets(&mut self, holders: &Holders) -> Vec<Vec<u8>> {
         let mut packets = vec![self.content_packet(holders)];
-        self.remote_data = data(self.kind, &self.contents, holders);
+        let current = data(self.kind, &self.contents, holders);
+        if current.len() == self.remote_data.len() {
+            self.remote_data = current;
+        }
         for (index, value) in self.remote_data.iter().enumerate() {
             packets.push(play::container_set_data(self.id, index as i16, *value as i16));
         }

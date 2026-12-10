@@ -130,6 +130,9 @@ impl PlayListener {
         if request.action == ItemAction::ReleaseUseItem {
             self.release_using_item(acting);
         }
+        if request.action == ItemAction::CancelUseItem {
+            self.stop_using_item();
+        }
     }
 }
 

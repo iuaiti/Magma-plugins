@@ -1,9 +1,11 @@
+use calcite_data::damage_tags::NO_HURT_SOUND;
 use calcite_data::registry;
 use calcite_random::{LegacyRandom, RandomSource};
 
 use super::{MobKind, MobState};
 use crate::game::entities::data::{SILENT, SynchedData};
 use crate::game::entities::tick::Effect;
+use crate::game::play::DamageSource;
 use crate::game::play::body::{Footstep, StepSound};
 
 const SOUND_EVENTS: &str = "minecraft:sound_event";
@@ -203,7 +205,7 @@ impl MobState {
         if !matches!(self.kind, MobKind::HappyGhast(_)) {
             return sound_effect(data, random, position, sound, voicing);
         }
-        let step = Footstep { sound, volume: voicing.volume, pitch: super::happy_ghast::VOICE_PITCH, position };
+        let step = Footstep { sound: sound.into(), volume: voicing.volume, pitch: super::happy_ghast::VOICE_PITCH, position };
         (!data.boolean(SILENT)).then_some(Effect::Sound(step, voicing.source))
     }
 
@@ -233,8 +235,11 @@ impl MobState {
         self.speak(data, random, position, sound, &voicing)
     }
 
-    pub fn make_hurt_sound(&self, data: &SynchedData, random: &mut LegacyRandom, (position, in_water): ([f64; 3], bool), armored: bool) -> Option<Effect> {
-        let sound = if armored { super::fauna::armor_damage_sound() } else { self.voice(data, Voice::Hurt, in_water)? };
+    pub fn make_hurt_sound(&self, data: &SynchedData, random: &mut LegacyRandom, (position, in_water): ([f64; 3], bool), source: &DamageSource) -> Option<Effect> {
+        if source.is(NO_HURT_SOUND) {
+            return None;
+        }
+        let sound = if super::fauna::armor_absorbs(self, source) { super::fauna::armor_damage_sound() } else { self.voice(data, Voice::Hurt, in_water)? };
         self.speak(data, random, position, sound, &self.voicing())
     }
 
@@ -262,6 +267,6 @@ pub struct Voicing {
 
 pub fn sound_effect(data: &SynchedData, random: &mut LegacyRandom, position: [f64; 3], sound: u32, voicing: &Voicing) -> Option<Effect> {
     let pitch = ((random.next_float() - random.next_float()) * PITCH_SPREAD + voicing.pitch) * voicing.pitch_scale;
-    let step = Footstep { sound, volume: voicing.volume, pitch, position };
+    let step = Footstep { sound: sound.into(), volume: voicing.volume, pitch, position };
     (!data.boolean(SILENT)).then_some(Effect::Sound(step, voicing.source))
 }

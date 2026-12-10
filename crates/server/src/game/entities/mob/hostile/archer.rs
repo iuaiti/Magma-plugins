@@ -43,7 +43,7 @@ pub fn shoot_arrow(ctx: &mut MobCtx<'_>, target: i32, power: f32) {
     ctx.effects.push(Effect::Shoot(Box::new(Shot { target, power, hand, arrow_effect, burning, from: ctx.me.body.position })));
     let pitch = 1.0 / (ctx.random.next_float() * PITCH_SPREAD + PITCH_BASE);
     if !ctx.data.boolean(crate::game::entities::data::SILENT) {
-        let step = Footstep { sound: sound_id(SHOOT_SOUND), volume: 1.0, pitch, position: ctx.me.body.position };
+        let step = Footstep { sound: sound_id(SHOOT_SOUND).into(), volume: 1.0, pitch, position: ctx.me.body.position };
         ctx.effects.push(Effect::Sound(step, HOSTILE));
     }
 }

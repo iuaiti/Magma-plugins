@@ -4,7 +4,7 @@ use calcite_ai::{
 };
 use calcite_data::attribute_ids::MOVEMENT_SPEED;
 use calcite_data::entity_data_ids::{STRIDER_DATA_BOOST_TIME, STRIDER_DATA_SUFFOCATING};
-use calcite_data::{BlockState, tags};
+use calcite_data::{BlockState, FluidType, tags};
 use calcite_items::EquipmentSlot;
 use calcite_pathfinding::{BlockPathTypes, NavigationKind, PathComputationType, PathType};
 use calcite_protocol::play::EntityValue;
@@ -172,7 +172,7 @@ pub fn tick_start(entity: &mut Entity, store: &Entities, world: &World, level: u
     let inside = world.block_state(level, entity.body.block_position());
     let place = Place { world, level, size: entity.size() };
     let on = world.block_state(level, entity.body.on_pos_below(&place, LEGACY_ON_OFFSET));
-    let in_warm_blocks = warm(inside) || warm(on) || entity.fluid_height(false) > 0.0;
+    let in_warm_blocks = warm(inside) || warm(on) || entity.fluid_height(FluidType::is_lava) > 0.0;
     let on_warm_strider = entity.vehicle.and_then(|vehicle| store.get(vehicle)).is_some_and(|vehicle| is_strider(vehicle) && !suffocating(vehicle));
     set_suffocating(entity, !in_warm_blocks && !on_warm_strider);
 }
@@ -206,12 +206,12 @@ pub fn eat_sound(entity: &mut Entity) -> Option<Effect> {
         return None;
     }
     let pitch = EAT_PITCH + (entity.random.next_float() - entity.random.next_float()) * EAT_PITCH_SPREAD;
-    let step = Footstep { sound: sound_id(EAT), volume: EAT_VOLUME, pitch, position: entity.body.position };
+    let step = Footstep { sound: sound_id(EAT).into(), volume: EAT_VOLUME, pitch, position: entity.body.position };
     Some(Effect::Sound(step, mob_mut(&mut entity.behavior).sound_source()))
 }
 
 pub fn accepts_passenger(entity: &Entity) -> bool {
-    entity.passengers.is_empty() && !entity.wetness.contact.eyes_in(false)
+    entity.passengers.is_empty() && !entity.wetness.contact.eyes_in(FluidType::is_lava)
 }
 
 pub fn is_lava_block(state: BlockState) -> bool {

@@ -881,3 +881,14 @@ entity minecraft:poplar_chest_boat = $inventory
 
 schema 5000
 entity minecraft:cushion
+
+schema 5116
+type chunk = (entities [entity_tree], block_entities [block_entity | any], block_ticks [(i! block_name)], sections [(biomes (palette [biome]), noise_biomes (palette [biome]), block_states (palette [block_state]))], structures (starts {structure_feature}))
+
+schema 5121
+entity minecraft:frostbite
+entity minecraft:ice_ball = (Item item_stack)
+
+schema 5123
+type fluid_name = id
+type chunk = (entities [entity_tree], block_entities [block_entity | any], block_ticks [(i! block_name)], fluid_ticks [(i! fluid_name)], UpgradeData (neighbor_block_ticks [(i! block_name)], neighbor_fluid_ticks [(i! fluid_name)]), sections [(biomes (palette [biome]), noise_biomes (palette [biome]), block_states (palette [block_state]))], structures (starts {structure_feature}))

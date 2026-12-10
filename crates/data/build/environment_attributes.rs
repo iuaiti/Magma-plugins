@@ -21,19 +21,18 @@ pub fn generate(out: &mut String) {
         let fields = attribute.as_array().expect("an extracted attribute is a list");
         let text = |index: usize| fields[index].as_str().expect("attribute names and types are text");
         let flag = |index: usize| fields[index].as_bool().expect("attribute flags are booleans");
-        let range = match fields.get(6..8) {
+        let range = match fields.get(5..7) {
             Some([min, max]) => format!("Some((f32::from_bits({}), f32::from_bits({})))", bits(min), bits(max)),
             _ => "None".to_owned(),
         };
         write!(
             table,
-            "EnvironmentAttributeData {{ name: {:?}, kind: {:?}, syncable: {}, positional: {}, full_resolution: {}, default: {:?}, range: {range} }},",
+            "EnvironmentAttributeData {{ name: {:?}, kind: {:?}, syncable: {}, positional: {}, default: {:?}, range: {range} }},",
             text(0),
             text(1),
             flag(2),
             flag(3),
-            flag(4),
-            text(5)
+            text(4)
         )
         .unwrap();
         writeln!(ids, "pub const {}: usize = {index};", constant(text(0))).unwrap();

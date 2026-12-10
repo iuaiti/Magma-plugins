@@ -49,7 +49,6 @@ pub struct Game {
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub struct Login {
     pub max_ticks: u32,
-    pub key_bits: usize,
 }
 
 #[derive(Deserialize)]

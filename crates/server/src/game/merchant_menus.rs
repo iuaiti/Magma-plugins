@@ -12,7 +12,6 @@ use crate::game::entities::SILENT;
 use crate::messages::ConnectionId;
 use crate::world::containers::{TradesDone, Trader, TraderVoice};
 
-const VILLAGER_SPAWN_EGG: &str = "minecraft:villager_spawn_egg";
 const UNHAPPY_TICKS: i32 = 40;
 const YES: &str = "minecraft:entity.villager.yes";
 const NO: &str = "minecraft:entity.villager.no";
@@ -42,7 +41,7 @@ impl Game {
         }
         let villager = mob::villager_of(entity)?;
         let busy = villager.trading_player.is_some() || mob::sleeping_pos_of(&entity.data).is_some();
-        if mob::held_is(interactor.held, VILLAGER_SPAWN_EGG) || !mob::interactive(entity) || busy {
+        if !mob::interactive(entity) || busy {
             return Some(Interacted::pass());
         }
         if mob::state(entity)?.baby() {
@@ -67,7 +66,7 @@ impl Game {
     fn wanderer_interact(&mut self, level: usize, id: i32, interactor: &Interactor, origin: ConnectionId) -> Option<Interacted> {
         let entity = self.entities[level].get(id)?;
         let trading = trader_of(entity)?.trading_player.is_some();
-        if mob::held_is(interactor.held, VILLAGER_SPAWN_EGG) || !mob::interactive(entity) || trading || mob::state(entity)?.baby() {
+        if !mob::interactive(entity) || trading || mob::state(entity)?.baby() {
             return Some(Interacted::pass());
         }
         if interactor.main_hand {

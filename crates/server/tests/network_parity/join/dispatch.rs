@@ -277,6 +277,7 @@ pub fn play_packet(
         play_out::SOUND if (!transcript.exact_pitches && ambient_mob_sound(packet)) || phase_timed_sound(packet) => return false,
         play_out::SOUND => masked_sound(packet, reader, transcript.exact_pitches),
         play_out::EXPLODE => masked_explode(packet, reader),
+        play_out::LEVEL_EVENT if transcript.mask_plant_ages => hex(&plant_ages::masked_event(packet).unwrap_or_else(|| packet.to_vec())),
         play_out::LEVEL_PARTICLES if transcript.mask_note_colors => masked_note(reader).unwrap_or_else(|| hex(packet)),
         play_out::SOUND_ENTITY => masked_entity_sound(packet, reader, transcript.exact_pitches),
         play_out::MAP_ITEM_DATA if transcript.mask_map_rotations => masked_rotations(reader).unwrap_or_else(|| hex(packet)),

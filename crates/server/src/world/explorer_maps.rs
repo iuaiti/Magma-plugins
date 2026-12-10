@@ -6,7 +6,6 @@ use calcite_loot::{CopyOperation, StoredNumber};
 use calcite_nbt::{Compound, Tag};
 use calcite_loot::{BlockSource, ExplorationRequest, FoundMap, PackedLoot, SlotItems};
 
-use calcite_worldgen::biome_manager::zoomed_quart;
 
 use super::Level;
 use super::chunk_map::{ChunkPos, ChunkStatus, RULES};
@@ -251,28 +250,24 @@ impl Level {
     }
 
     fn map_biome(&mut self, noise: &Worldgen, pos: [i32; 3]) -> u32 {
-        let quart = zoomed_quart(pos, self.biome_seed);
-        let chunk = (quart[0] >> 2, quart[2] >> 2);
+        let chunk = (pos[0] >> 4, pos[2] >> 4);
         if self.chunk_map.level(chunk) <= RULES.level_of(ChunkStatus::Biomes)
             && self.wait_for_status(chunk, ChunkStatus::Biomes)
-            && let Some(biome) = self.stored_noise_biome(chunk, quart)
+            && let Some(biome) = self.stored_biome(chunk, pos)
         {
             return biome;
         }
-        noise.noise_biome(self.link.as_ref().map_or(0, |link| link.level()), quart)
+        noise.uncached_biome(self.worldgen_level(), pos)
     }
 
-    pub(in crate::world) fn stored_noise_biome(&self, pos: ChunkPos, quart: [i32; 3]) -> Option<u32> {
+    pub(in crate::world) fn stored_biome(&self, pos: ChunkPos, block: [i32; 3]) -> Option<u32> {
         if let Some(chunk) = self.loaded_chunk(pos.0, pos.1) {
-            return Some(chunk.noise_biome(quart));
+            return Some(chunk.biome(block));
         }
-        if let Some(draft) = self.drafts.get(&pos) {
-            return Some(u32::from(draft.raw.noise_biome(quart)));
+        if let Some(draft) = self.drafts.get(&pos).filter(|draft| draft.proto.status >= ChunkStatus::Biomes) {
+            return Some(u32::from(draft.raw.biome(block[0], block[1], block[2])));
         }
-        if let Some(proto) = self.protos.get(&pos).filter(|proto| proto.status >= ChunkStatus::Biomes) {
-            return Some(proto.chunk.noise_biome(quart));
-        }
-        self.biome_copies.get(&pos).map(|copy| u32::from(copy.noise_biome(quart)))
+        self.protos.get(&pos).filter(|proto| proto.status >= ChunkStatus::Biomes).map(|proto| proto.chunk.biome(block))
     }
 }
 

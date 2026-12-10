@@ -68,7 +68,7 @@ pub use gateway::Gateway;
 pub use decorated::{Banner, Skull, name_value};
 pub use hopper::Hopper;
 pub use lectern::{Lectern, clamp_page, has_book, page_count, resolve_book, unresolved_written};
-pub use jukebox::{Jukebox, comparator_output as jukebox_output, has_finished, song_of};
+pub use jukebox::{Jukebox, Replaced, comparator_output as jukebox_output, has_finished, is_music_disc, song_of};
 pub use level::{item_data_contains, item_data_present};
 pub use map::{BlockEntities, BlockPosKey};
 pub use piston::MovingPiston;

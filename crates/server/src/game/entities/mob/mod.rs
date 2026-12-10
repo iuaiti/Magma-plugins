@@ -52,6 +52,7 @@ mod despawn;
 pub mod dragon;
 mod doors;
 mod drowned;
+mod frostbite;
 mod enchanted_location;
 mod equipment;
 pub mod equine;
@@ -155,7 +156,7 @@ pub use breath::dismounts_underwater;
 pub use infested::{Launch, launches as infested_launches};
 pub use chicken::{LAY_TABLE, VARIANTS as CHICKEN_VARIANTS, make_jockey};
 pub use conversion::{Conversion, Shearing, Shorn, convert, convert_common};
-pub use death::{DeathLoot, MobKill, catalyst_dying, death_table, describe, loot_facts, perish};
+pub use death::{DeathLoot, MobKill, death_table, describe, loot_facts, perish};
 pub use brain_mob::{mob_living, player_living};
 pub use allay::{VIBRATION_RADIUS as ALLAY_VIBRATION_RADIUS, duplicated, is_allay};
 pub use alliance::{Stance, allied};
@@ -169,15 +170,14 @@ pub use zombie::{Hit, aim_reinforcement, charge_callee, charge_caller};
 pub use zombie_spawn::settle_conversion as settle_zombie_conversion;
 pub use zombified_piglin::aim;
 pub use despawn::{check_despawn, remove_when_far_away, requires_custom_persistence};
-pub use falling::{RiderFall, after_move, cause_fall_damage, land, smash_lift};
+pub use falling::{RiderFall, cause_fall_damage, land, smash_lift};
 pub use mannequin::apply_stack_profile as apply_mannequin_profile;
 pub use fauna::{is_cat, sitting_cat};
 pub use fauna::{Keeper, MORNING_GIFT_TABLE, apply_stack_components as apply_fauna_components, forget_and_refresh as forget_and_refresh_anger, stepping_carefully};
 pub use fauna::{PARROT, PARROT_IMITATION_VOLUME, Perch, adopt, imitate_nearby_mobs, parrot_ambient_sound, parrot_pitch, shoulder_variant};
 pub use enchanted_location::{DiskPlacement, changed_block};
 use crate::game::play::Located;
-pub use frost::update_frost_slowdown;
-pub use hurt::{Place, brain_hurt_by, dead_or_dying, hurt, hurt_with_clean_water, invulnerable_to, knock_back};
+pub use hurt::{Place, brain_hurt_by, dead_or_dying, hurt, in_entity_tag, hurt_with_clean_water, invulnerable_to, knock_back};
 pub use mooshroom::struck_by_lightning;
 pub use interact::{EggBaby, EggOffspring, Held, egg_wasted, Interacted, Interactor, Swing, egg_offspring, held_is, interact, interactive, name_tag, sheared_by_dispenser, stack_of};
 pub use gear_shearing::shear_equipment;
@@ -193,7 +193,7 @@ pub use merging::{after_merge, before_merge};
 pub use hostile::cube_size;
 pub use hostile::is_wither;
 pub use hostile::{Aim, SkullShot, WitherBreak, boss_bar, boss_bar_added, boss_bar_name, renamed_boss_bar, killed_by_wither, make_invulnerable, normalize_direction, refresh_boss_name};
-pub use hostile::{SulfurPusher, apply_sulfur_content, fluid_jump_threshold, invulnerable_to_piercing_weapon, is_sulfur_cube, prime_sulfur, sulfur_can_explode, sulfur_contact_damages, sulfur_equip, sulfur_push_by_player, sulfur_swallowed};
+pub use hostile::{SulfurPusher, apply_sulfur_content, sulfur_body_changed, fluid_jump_threshold, invulnerable_to_piercing_weapon, is_sulfur_cube, prime_sulfur, sulfur_can_explode, sulfur_contact_damages, sulfur_equip, sulfur_push_by_player, sulfur_swallowed};
 pub use hostile::{Shot, bind_vex, vex_owner, carried_block, is_breeze, dropped_skulls, drops_skulls, is_vex, never_freezes, set_carried_block, settle_bow_interval};
 pub use hostile::{WARDEN_VIBRATION_RADIUS, WardenAct, WardenSurroundings, is_warden, warden_emerging, warden_hear, warden_hidden, warden_wrath_of};
 pub use hostile::{
@@ -441,7 +441,7 @@ impl MobState {
 
 const SUBCLASSES: [(&str, &[&str]); 1] = [(
     zombie::ZOMBIE,
-    &[zombie::ZOMBIE, zombie::HUSK, "minecraft:drowned", "minecraft:zombie_villager", zombified_piglin::ZOMBIFIED_PIGLIN],
+    &[zombie::ZOMBIE, zombie::HUSK, "minecraft:drowned", "minecraft:zombie_villager", zombified_piglin::ZOMBIFIED_PIGLIN, zombie::FROSTBITE],
 )];
 
 pub fn instance_of(kind: usize, class: usize) -> bool {
@@ -462,6 +462,10 @@ pub(super) fn mob_mut(behavior: &mut Behavior) -> &mut MobState {
 
 pub fn affected_by_potions(entity: &Entity) -> bool {
     armor_stand(entity).is_none() && !dead_or_dying(entity)
+}
+
+pub fn is_frostbite(entity: &Entity) -> bool {
+    state(entity).is_some_and(|mob| frostbite::is_frostbite(&mob.kind))
 }
 
 pub fn held_by_webs(entity: &Entity) -> bool {

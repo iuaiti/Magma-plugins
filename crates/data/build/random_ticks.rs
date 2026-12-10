@@ -49,6 +49,7 @@ const RANDOM_RULES: &[(&str, &str)] = &[
     ("WeatheringCopperChestBlock", "WeatheringChest"),
     ("SpeleothemBlock", "Speleothem"),
     ("PointedDripstoneBlock", "PointedDripstone"),
+    ("IcicleBlock", "Icicle"),
     ("RedStoneOreBlock", "RedstoneOre"),
     ("BuddingAmethystBlock", "BuddingAmethyst"),
     ("ChorusFlowerBlock", "ChorusFlower"),

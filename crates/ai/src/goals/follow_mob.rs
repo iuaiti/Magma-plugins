@@ -1,5 +1,7 @@
 use std::cmp::Ordering;
 
+use calcite_math::JavaFloat;
+
 use crate::controls::Controlled;
 use crate::flags::{Flag, Flags};
 use crate::mob::{Glimpse, MobView};
@@ -50,7 +52,7 @@ impl FollowMobGoal {
             return;
         }
         mob.stop_navigation();
-        if distance_sqr <= f64::from(self.stop_distance) || following.look_wanted == [x, y, z] {
+        if distance_sqr <= f64::from(self.stop_distance) || following.look_wanted.iter().zip([x, y, z]).all(|(wanted, axis)| wanted.java_equals(axis)) {
             let (dx, dz) = (fx - x, fz - z);
             mob.move_to([x - dx, y, z - dz], self.speed_modifier);
         }

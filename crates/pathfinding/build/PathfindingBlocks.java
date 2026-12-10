@@ -19,11 +19,9 @@ import net.minecraft.server.packs.resources.MultiPackResourceManager;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.tags.TagLoader;
-import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
-import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluid;
@@ -37,8 +35,6 @@ public class PathfindingBlocks {
     static final int DOOR = 16;
     static final int HAND_DOOR = 32;
     static final int OPEN = 64;
-    static final int RAIL = 128;
-    static final int LEAVES = 256;
     static final int FENCE_GATE = 512;
     static final int LIT = 1024;
     static final int FLUID_SHIFT = 11;
@@ -101,12 +97,6 @@ public class PathfindingBlocks {
                 }
                 if (state.hasProperty(BlockStateProperties.OPEN) && state.getValue(BlockStateProperties.OPEN)) {
                     flags |= OPEN;
-                }
-                if (block instanceof BaseRailBlock) {
-                    flags |= RAIL;
-                }
-                if (block instanceof LeavesBlock) {
-                    flags |= LEAVES;
                 }
                 if (block instanceof FenceGateBlock) {
                     flags |= FENCE_GATE;

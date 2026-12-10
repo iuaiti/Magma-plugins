@@ -20,6 +20,8 @@ import net.minecraft.server.packs.resources.MultiPackResourceManager;
 import net.minecraft.tags.TagLoader;
 import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
@@ -38,13 +40,14 @@ public class SavedPieceParity {
         RegistryAccess.Frozen registries = layers.replaceFrom(RegistryLayer.WORLD, world).compositeAccess();
         LevelStorageSource.LevelStorageAccess storage = LevelStorageSource.createDefault(Files.createTempDirectory("saved-piece-parity")).createAccess("world");
         StructureTemplateManager templates = new StructureTemplateManager(resources, storage, DataFixers.getDataFixer(), registries.lookupOrThrow(Registries.BLOCK));
-        StructurePieceSerializationContext serialization = new StructurePieceSerializationContext(resources, registries, templates);
+        StructurePieceSerializationContext serialization = new StructurePieceSerializationContext(registries, templates);
         BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
         int index = 0;
         for (String line = input.readLine(); line != null; line = input.readLine()) {
             CompoundTag tag = TagParser.parseCompoundFully(line);
             System.out.println("case " + index + " loads");
-            StructureStart start = StructureStart.loadStaticStart(serialization, tag, 0L);
+            Structure structure = registries.lookupOrThrow(Registries.STRUCTURE).getValue(Identifier.parse(tag.getStringOr("id", "")));
+            StructureStart start = StructureStart.load(serialization, tag, 0L, structure);
             ChunkPos chunk = new ChunkPos(tag.getIntOr("ChunkX", 0), tag.getIntOr("ChunkZ", 0));
             System.out.println("case " + index + " saved " + (start == null ? "nothing" : start.createTag(serialization, chunk)));
             index++;

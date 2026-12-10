@@ -134,6 +134,10 @@ impl ShapeLevel for Level {
         Level::control_input_signal(self, pos, direction, only_diodes)
     }
 
+    fn jukebox_playlist_mode(&mut self, pos: Pos) -> bool {
+        self.jukebox_in_playlist_mode(pos)
+    }
+
     fn release_bees(&mut self, pos: Pos) {
         self.empty_hive(pos);
     }
@@ -341,7 +345,7 @@ impl FeatureLevel for Growing<'_> {
 }
 
 impl SculkLevel for Growing<'_> {
-    fn play_sound(&mut self, pos: Pos, event: u32) {
+    fn play_sound(&mut self, pos: Pos, event: calcite_data::SoundEvent) {
         self.level.play_sound(event, pos, 1.0, 1.0);
     }
 

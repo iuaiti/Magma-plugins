@@ -11,28 +11,22 @@ use crate::game::entities::tick::Effect;
 use crate::game::play::EffectInstance;
 use crate::game::play::body::Footstep;
 use crate::game::play::vibrations::ITEM_INTERACT_FINISH;
-use crate::game::sounds::NEUTRAL;
 use calcite_data::effect_ids::BAD_OMEN;
-use crate::game::play::item_use::{KineticTick, use_duration, uses_on_release};
+use crate::game::play::item_use::{KineticTick, consume_volume_and_pitch, food_pitch, use_duration, uses_on_release};
 
 const TICK_PARTICLES: i32 = 5;
 const FINISH_PARTICLES: i32 = 16;
 const PARTICLE_DRAWS: i32 = 4;
-const QUIET_EAT: f32 = 0.5;
-const EAT_PITCH_SPREAD: f32 = 0.2;
-const DRINK_VOLUME: f32 = 0.5;
-const DRINK_PITCH_MIN: f32 = 0.9;
-const FOOD_PITCH_SPREAD: f32 = 0.4;
 const OMEN_DURATION: i32 = 120000;
 const SOUND_EVENTS: &str = "minecraft:sound_event";
 const DRINK_EVENT: &str = "minecraft:drink";
 const EAT_EVENT: &str = "minecraft:eat";
 
-fn consume_sound(kind: &MobKind, stack: &ItemStack, own: SoundRef<'_>) -> Option<u32> {
+fn consume_sound(kind: &MobKind, stack: &ItemStack, own: Option<SoundRef<'_>>) -> Option<Option<u32>> {
     if let MobKind::Trader(_) = kind {
-        return Some(super::wandering_trader::consume_sound(stack));
+        return Some(Some(super::wandering_trader::consume_sound(stack)));
     }
-    registered(own)
+    own.map(registered)
 }
 
 fn registered(sound: SoundRef<'_>) -> Option<u32> {
@@ -42,13 +36,17 @@ fn registered(sound: SoundRef<'_>) -> Option<u32> {
     }
 }
 
-fn apply_consume_listeners(entity: &mut Entity, used: &ItemStack, sound: SoundRef<'_>, effects: &mut Vec<Effect>) {
+fn apply_consume_listeners(entity: &mut Entity, used: &ItemStack, sound: Option<SoundRef<'_>>, effects: &mut Vec<Effect>) {
     for listener in used.consume_listeners() {
         match listener {
             ConsumeListener::Food => {
-                let pitch = entity.random.triangle_f32(1.0, FOOD_PITCH_SPREAD);
-                if let Some(sound) = registered(sound) {
-                    effects.push(Effect::Sound(Footstep { sound, volume: 1.0, pitch, position: entity.body.position }, NEUTRAL));
+                let Some(sound) = sound else {
+                    continue;
+                };
+                let pitch = food_pitch(&mut entity.random);
+                if let Some(sound) = registered(sound).filter(|_| !entity.data.boolean(SILENT)) {
+                    let source = mob_mut(&mut entity.behavior).sound_source();
+                    effects.push(Effect::Sound(Footstep { sound: sound.into(), volume: 1.0, pitch, position: entity.body.position }, source));
                 }
             }
             ConsumeListener::Potion => {
@@ -75,24 +73,21 @@ fn emit_consume_effects(entity: &mut Entity, stack: &ItemStack, particles: i32, 
     let Some(consumable) = stack.consumable() else {
         return;
     };
-    let random = &mut entity.random;
-    let eat_volume = if random.next_boolean() { QUIET_EAT } else { 1.0 };
-    let eat_pitch = random.triangle_f32(1.0, EAT_PITCH_SPREAD);
-    let drink_pitch = random.next_float() * (1.0 - DRINK_PITCH_MIN) + DRINK_PITCH_MIN;
-    let (volume, pitch) = if consumable.drinks() { (DRINK_VOLUME, drink_pitch) } else { (eat_volume, eat_pitch) };
     if consumable.has_consume_particles {
         for _ in 0..particles * PARTICLE_DRAWS {
-            random.next_float();
+            entity.random.next_float();
         }
-    }
-    if entity.data.boolean(SILENT) {
-        return;
     }
     let mob = mob_mut(&mut entity.behavior);
     let Some(sound) = consume_sound(&mob.kind, stack, consumable.sound) else {
         return;
     };
-    effects.push(Effect::Sound(Footstep { sound, volume, pitch, position: entity.body.position }, mob.sound_source()));
+    let (volume, pitch) = consume_volume_and_pitch(consumable.drinks(), &mut entity.random);
+    let Some(sound) = sound.filter(|_| !entity.data.boolean(SILENT)) else {
+        return;
+    };
+    let mob = mob_mut(&mut entity.behavior);
+    effects.push(Effect::Sound(Footstep { sound: sound.into(), volume, pitch, position: entity.body.position }, mob.sound_source()));
 }
 
 pub(super) fn finish_using(entity: &mut Entity, stack: &mut ItemStack, effects: &mut Vec<Effect>) -> ItemStack {

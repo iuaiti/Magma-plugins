@@ -15,7 +15,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.control.JumpControl;
-import net.minecraft.world.entity.ai.control.LookControl;
+import net.minecraft.world.entity.ai.control.StandardLookControl;
 import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.entity.ai.goal.GoalSelector;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
@@ -60,7 +60,7 @@ final class HarnessSpider extends Spider implements ArthropodGoalParity.Jumper {
         mob.navigation.script = script;
         mob.clearHome();
         mob.moveTo(0.5, 0.0, 0.5);
-        mob.lookControl = new LookControl(mob);
+        mob.lookControl = new StandardLookControl(mob);
         mob.moveControl = new MoveControl<>(mob);
         mob.jumpControl = new JumpControl(mob);
         MobShell.set(mob, Mob.class, "navigation", mob.navigation);
@@ -141,7 +141,7 @@ final class HarnessSpider extends Spider implements ArthropodGoalParity.Jumper {
     }
 
     @Override
-    public boolean isInFluidDeeperThan(double depth, TagKey<Fluid> fluid) {
+    public boolean isFluidDeepEnoughToSwim(TagKey<Fluid> fluid) {
         return false;
     }
 

@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_ai::brain::keys::DANGER_DETECTED_RECENTLY;
 use calcite_ai::brain::mobs::armadillo::{ArmadilloSound, ArmadilloState, ArmadilloView, DANGER_TIME_TO_LIVE, update_activity};
 use calcite_ai::brain::Living;
@@ -46,6 +47,7 @@ impl MobCtx<'_> {
             dampens_vibrations: false,
             projectile_owner: None,
             player: None,
+            last_damager: None,
             stale: false,
         };
         self.effects.push(Effect::GameEvent(GameEvent::named(event), self.me.body.position, Context::of(Some(source), None)));
@@ -128,7 +130,7 @@ impl ArmadilloView for MobCtx<'_> {
             ArmadilloSound::Land => LAND,
             ArmadilloSound::UnrollStart => UNROLL_START,
         };
-        let step = Footstep { sound: sound_id(name), volume: VOLUME, pitch: PITCH, position: self.me.body.position };
+        let step = Footstep { sound: sound_id(name).into(), volume: VOLUME, pitch: PITCH, position: self.me.body.position };
         self.effects.push(Effect::Sound(step, NEUTRAL));
     }
 
@@ -247,6 +249,6 @@ pub fn tick(entity: &mut Entity) {
 
 pub(super) fn clamped_head(head: f32, body: f32, limit: f32) -> f32 {
     let delta = calcite_java::mth::wrap_degrees(body - head);
-    let target = calcite_java::mth::wrap_degrees(body - head).clamp(-limit, limit);
+    let target = calcite_java::mth::wrap_degrees(body - head).java_clamp(-limit, limit);
     head + delta - target
 }

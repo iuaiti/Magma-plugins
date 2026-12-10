@@ -33,7 +33,7 @@ mod registry_sync;
 mod remote;
 mod server;
 mod server_thread;
-mod server_key;
+mod session_keys;
 mod server_links;
 mod server_pack;
 mod services;

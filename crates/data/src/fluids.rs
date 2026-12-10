@@ -8,15 +8,16 @@ const LIQUID: u16 = 4 << 8;
 const FULL_AMOUNT: u8 = 8;
 
 pub(crate) struct FluidRules {
-    pub(crate) source: i8,
-    pub(crate) flowing: i8,
+    pub(crate) flowing: bool,
     pub(crate) delay: [i32; 2],
     pub(crate) slope: [i32; 2],
     pub(crate) drop_off: [i32; 2],
     pub(crate) bucket: u32,
     pub(crate) pickup_sound: i32,
-    pub(crate) is_source: bool,
     pub(crate) explosion_resistance: f32,
+    pub(crate) drag: f32,
+    pub(crate) fall_distance_multiplier: f32,
+    pub(crate) dripstone_transfer: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,19 +86,7 @@ impl FluidType {
     }
 
     pub fn is_empty(self) -> bool {
-        self.rules().source < 0
-    }
-
-    pub fn source(self) -> FluidType {
-        u8::try_from(self.rules().source).map_or(self, FluidType)
-    }
-
-    pub fn flowing(self) -> FluidType {
-        u8::try_from(self.rules().flowing).map_or(self, FluidType)
-    }
-
-    pub fn is_same(self, other: FluidType) -> bool {
-        self.source() == other.source()
+        !self.rules().flowing
     }
 
     pub fn tick_delay(self, fast_lava: bool) -> i32 {
@@ -116,12 +105,32 @@ impl FluidType {
         self.rules().explosion_resistance
     }
 
+    pub fn drag(self) -> f32 {
+        self.rules().drag
+    }
+
+    pub fn fall_distance_multiplier(self) -> f32 {
+        self.rules().fall_distance_multiplier
+    }
+
+    pub fn dripstone_transfer_probability(self) -> Option<f64> {
+        self.rules().dripstone_transfer
+    }
+
     pub fn is_water(self) -> bool {
         tag_flags::FLUID_FLAGS.has(self.id() as usize, tag_flags::WATER)
     }
 
     pub fn is_lava(self) -> bool {
         tag_flags::FLUID_FLAGS.has(self.id() as usize, tag_flags::LAVA)
+    }
+
+    pub fn is_swimmable(self) -> bool {
+        tag_flags::FLUID_FLAGS.has(self.id() as usize, tag_flags::SWIMMABLE)
+    }
+
+    pub fn is_entity_floatable(self) -> bool {
+        tag_flags::FLUID_FLAGS.has(self.id() as usize, tag_flags::ENTITY_FLOATABLE)
     }
 
     pub fn bubble_column_can_occupy(self) -> bool {
@@ -136,19 +145,19 @@ impl FluidType {
         u32::try_from(self.rules().pickup_sound).ok()
     }
 
-    pub fn source_state(self, falling: bool) -> FluidState {
+    pub fn source_state(self) -> FluidState {
         FluidState {
-            kind: self.source(),
+            kind: self,
             amount: FULL_AMOUNT,
-            falling,
+            source: true,
         }
     }
 
-    pub fn flowing_state(self, amount: u8, falling: bool) -> FluidState {
+    pub fn flowing_state(self, amount: u8) -> FluidState {
         FluidState {
-            kind: self.flowing(),
+            kind: self,
             amount,
-            falling,
+            source: false,
         }
     }
 }
@@ -157,14 +166,14 @@ impl FluidType {
 pub struct FluidState {
     kind: FluidType,
     amount: u8,
-    falling: bool,
+    source: bool,
 }
 
 impl FluidState {
     pub const EMPTY: FluidState = FluidState {
         kind: FluidType::EMPTY,
         amount: 0,
-        falling: false,
+        source: false,
     };
 
     pub fn kind(self) -> FluidType {
@@ -176,7 +185,7 @@ impl FluidState {
     }
 
     pub fn is_falling(self) -> bool {
-        self.falling
+        !self.source && self.amount == FULL_AMOUNT
     }
 
     pub fn is_empty(self) -> bool {
@@ -184,7 +193,7 @@ impl FluidState {
     }
 
     pub fn is_source(self) -> bool {
-        self.kind.rules().is_source
+        self.source
     }
 
     pub fn is_full(self) -> bool {
@@ -196,7 +205,7 @@ impl FluidState {
     }
 
     pub fn legacy_block(self) -> BlockState {
-        let slot = usize::from(self.amount) * 2 + usize::from(self.falling);
+        let slot = usize::from(self.amount) * 2 + usize::from(self.source);
         BlockState::from_id(FLUID_LEGACY_BLOCKS[usize::from(self.kind.0)][slot]).unwrap_or(BlockState::AIR)
     }
 }
@@ -207,7 +216,7 @@ impl BlockState {
         FluidState {
             kind: FluidType((packed & 7) as u8),
             amount: ((packed >> 3) & 15) as u8,
-            falling: packed & 128 != 0,
+            source: packed & 128 != 0,
         }
     }
 

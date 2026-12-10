@@ -27,7 +27,7 @@ fn flag(value: bool) -> Tag {
 
 
 impl MobState {
-    pub fn save(&self, data: &SynchedData, tick_count: i32, (eyes_in_water, in_powder_snow): (bool, bool), put: &mut impl FnMut(&str, Tag)) {
+    pub fn save(&self, data: &SynchedData, tick_count: i32, (eyes_in_water, freezing): (bool, bool), put: &mut impl FnMut(&str, Tag)) {
         let living = &self.living;
         put("Health", Tag::Float(health(data)));
         put("HurtTime", Tag::Short(living.hurt_time as i16));
@@ -92,12 +92,12 @@ impl MobState {
             MobKind::Villager(villager) => villager.save(data, put),
             MobKind::Trader(trader) => trader.save(put),
             MobKind::Zombie(zombie) => {
-                zombie.save(data, eyes_in_water, put);
+                zombie.save(data, (eyes_in_water, freezing), put);
                 if let Some(villager) = zombie.villager.as_deref() {
                     villager.save(data, put);
                 }
             }
-            MobKind::Hostile(hostile) => hostile.save(data, in_powder_snow, put),
+            MobKind::Hostile(hostile) => hostile.save(data, freezing, put),
             MobKind::Bat(_) => super::bat::save(data, put),
             MobKind::Golem(golem) => golem.save(data, put),
             MobKind::Raider(raider) => raider.save(put),
@@ -106,6 +106,7 @@ impl MobState {
             MobKind::Nether(nether) => nether.save(data, put),
             MobKind::Pig(_) | MobKind::Cow(_) | MobKind::Guardian(_) | MobKind::ArmorStand(_) | MobKind::Mannequin(_) => {}
         }
+        super::steering::save(&self.kind, data, put);
     }
 
     pub fn load(&mut self, (tick_count, block): (i32, [i32; 3]), tag: &Compound, data: &mut SynchedData, random: &mut LegacyRandom) {
@@ -218,6 +219,7 @@ impl MobState {
             MobKind::Nether(nether) => nether.load(tag, data, &mut self.living.attributes),
             MobKind::Pig(_) | MobKind::Cow(_) | MobKind::Guardian(_) | MobKind::ArmorStand(_) | MobKind::Mannequin(_) => {}
         }
+        super::steering::load(&mut self.kind, tag, data);
         super::hostile::load_creaking_home(self, tag, data);
         if matches!(self.kind, MobKind::Villager(_)) {
             super::thinker::remake_brain(self, data, random);

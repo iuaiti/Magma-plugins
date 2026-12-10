@@ -31,6 +31,7 @@ pub struct Source {
     pub dampens_vibrations: bool,
     pub projectile_owner: Option<u128>,
     pub player: Option<u128>,
+    pub last_damager: Option<u128>,
     pub stale: bool,
 }
 

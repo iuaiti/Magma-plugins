@@ -116,7 +116,7 @@ pub fn tick(entity: &mut Entity, world: &mut World, level: usize) -> Vec<Effect>
     }
     let (survives, item) = (eye.survive_after_death, eye.item.clone());
     if !entity.silent() {
-        effects.push(Effect::Sound(Footstep { sound: sound_id(DEATH_SOUND), volume: 1.0, pitch: 1.0, position: moved }, NEUTRAL));
+        effects.push(Effect::Sound(Footstep { sound: sound_id(DEATH_SOUND).into(), volume: 1.0, pitch: 1.0, position: moved }, NEUTRAL));
     }
     effects.push(Effect::Discard);
     if survives {

@@ -88,13 +88,6 @@ impl LevelAirspace<'_> {
         Some(Anchor { eye, width: size.width, player: false, acceptable: !entity.removed && !dead_or_dying(entity) })
     }
 
-    pub(super) fn uuid_of(&self, member: Member) -> Option<u128> {
-        match member {
-            Member::Player(connection) => self.mark(connection).map(|mark| mark.uuid),
-            Member::Entity(id) => self.store.get(id).map(|entity| entity.uuid),
-        }
-    }
-
     pub(super) fn mob(&self, owner: u128) -> bool {
         self.store.entity_with_uuid(owner).and_then(|id| self.store.get(id)).is_some_and(|entity| matches!(entity.behavior, Behavior::Mob(_)))
     }
@@ -115,8 +108,8 @@ impl LevelAirspace<'_> {
         let root = self.root_of(owner);
         let mut members = Vec::new();
         self.self_and_passengers(root, &mut members);
-        let pickable = members.into_iter().filter_map(|member| self.pickable_area(member)).collect();
-        Party { root, pickable }
+        let areas = members.into_iter().filter_map(|member| self.area_of(member)).collect();
+        Party { root, areas }
     }
 
     fn root_of(&self, member: Member) -> Member {
@@ -142,10 +135,10 @@ impl LevelAirspace<'_> {
         }
     }
 
-    fn pickable_area(&self, member: Member) -> Option<Aabb> {
+    fn area_of(&self, member: Member) -> Option<Aabb> {
         match member {
-            Member::Player(connection) => self.mark(connection).filter(|mark| !mark.spectator).map(|mark| mark.area),
-            Member::Entity(id) => self.store.get(id).filter(|entity| pickable(entity)).map(Entity::bounding_box),
+            Member::Player(connection) => self.mark(connection).map(|mark| mark.area),
+            Member::Entity(id) => self.store.get(id).map(Entity::bounding_box),
         }
     }
 }
@@ -187,7 +180,7 @@ impl Airspace for LevelAirspace<'_> {
                 continue;
             };
             let member = Member::Entity(part.id);
-            found.push(Candidate { struck: Struck { target: member, kind }, area: part.area, position: part.position, root: member, no_physics: false });
+            found.push(Candidate { struck: Struck { target: member, kind }, area: part.area, position: part.position, root: self.root_of(Member::Entity(part.owner)), no_physics: false });
         }
         found
     }

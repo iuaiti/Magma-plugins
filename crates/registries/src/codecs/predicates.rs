@@ -83,6 +83,7 @@ static EQUIPMENT: Schema = Schema::Record(&[
     optional("legs", &ITEM),
     optional("feet", &ITEM),
     optional("body", &ITEM),
+    optional("saddle", &ITEM),
     optional("mainhand", &ITEM),
     optional("offhand", &ITEM),
 ]);

@@ -14,13 +14,6 @@ const HEIGHTMAPS: [(HeightmapKind, &str); 6] = [
     (HeightmapKind::MotionBlockingNoLeaves, "MOTION_BLOCKING_NO_LEAVES"),
 ];
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-const FLUIDS: [&str; 5] = [
-    "minecraft:empty",
-    "minecraft:flowing_water",
-    "minecraft:water",
-    "minecraft:flowing_lava",
-    "minecraft:lava",
-];
 
 fn fnv(hash: u64, value: i64) -> u64 {
     (hash ^ (value as u64 & 0xFFFF_FFFF)).wrapping_mul(0x0100_0000_01b3)
@@ -107,7 +100,8 @@ pub fn print(out: &mut Vec<String>, prefix: &str, chunk: &ProtoChunk, entities: 
         out.push(format!("{prefix} tick block {name} {x},{y},{z} 0 {}", tick.priority));
     }
     for tick in chunk.fluid_ticks().list() {
-        let name = FLUIDS[usize::from(tick.kind)];
+        let fluids = calcite_data::registry("minecraft:fluid").expect("fluids are a registry");
+        let name = fluids.name_of(usize::from(tick.kind)).expect("a ticked fluid exists");
         let [x, y, z] = tick.position;
         out.push(format!("{prefix} tick fluid {name} {x},{y},{z} 0 {}", tick.priority));
     }

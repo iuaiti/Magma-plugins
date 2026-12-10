@@ -44,6 +44,7 @@ const STEP_RULES: &[(&str, &str)] = &[
     ("RedStoneOreBlock", "RedstoneOre"),
     ("TurtleEggBlock", "TurtleEgg"),
     ("SculkSensorBlock", "SculkSensor"),
+    ("BrittleIceBlock", "BrittleIce"),
 ];
 const SHAPE_RULES: &[(&str, &str)] = &[
     ("BlockBehaviour", "Block"),

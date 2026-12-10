@@ -239,7 +239,7 @@ pub fn death_event(entity: &mut Entity, lethal: Option<&DamageSource>, place: &P
     (Effect::GameEvent(died, position, Context::dying(source, dying)), heard)
 }
 
-pub fn catalyst_dying(entity: &mut Entity, lethal: Option<&DamageSource>, place: &Place, heard: bool) -> Dying {
+fn catalyst_dying(entity: &mut Entity, lethal: Option<&DamageSource>, place: &Place, heard: bool) -> Dying {
     let game_time = place.world.levels[place.level].game_time();
     let combat = &mob_mut(&mut entity.behavior).combat;
     let killer = combat.hurt_by_mob.map(|hurt| hurt.uuid);

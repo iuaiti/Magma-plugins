@@ -1,5 +1,4 @@
-use calcite_java::{hash_map_order, string_hash};
-use calcite_loot::validate::{Field, fields};
+use calcite_loot::validate::{Field, fields, report as report_lines};
 use calcite_loot::{LootCondition, LootData};
 
 use crate::definition::{Instance, Trigger};
@@ -13,20 +12,8 @@ pub fn report(criteria: &[(String, Instance)], data: &LootData) -> Option<String
     for (name, instance) in criteria {
         collect(name, instance, &mut found);
     }
-    let mut grouped: Vec<(String, Vec<String>)> = Vec::new();
-    for problem in fields(data, &found) {
-        match grouped.iter_mut().find(|(path, _)| *path == problem.path) {
-            Some((_, descriptions)) if descriptions.contains(&problem.description) => {}
-            Some((_, descriptions)) => descriptions.push(problem.description),
-            None => grouped.push((problem.path, vec![problem.description])),
-        }
-    }
-    if grouped.is_empty() {
-        return None;
-    }
-    let hashes: Vec<i32> = grouped.iter().map(|(path, _)| string_hash(path)).collect();
-    let lines: Vec<String> = hash_map_order(&hashes).into_iter().map(|index| format!(" at {}: {}", grouped[index].0, grouped[index].1.join("; "))).collect();
-    Some(lines.join("\n"))
+    let problems = fields(data, &found);
+    (!problems.is_empty()).then(|| report_lines(&problems))
 }
 
 fn collect<'a>(name: &str, instance: &'a Instance, found: &mut Vec<Field<'a>>) {

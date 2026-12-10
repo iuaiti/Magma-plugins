@@ -1,6 +1,7 @@
 use super::Search;
 use crate::blocks::PathComputationType;
-use crate::java::{floor_f32, max_f32, max_f64};
+use crate::java::floor_f32;
+use calcite_math::java_max;
 use crate::node::Node;
 use crate::path_type::PathType;
 use crate::pos::{ceil, floor};
@@ -76,8 +77,8 @@ impl<W: PathWorld> Search<'_, W> {
     pub(super) fn jump_size(&mut self, x: i32, y: i32, z: i32) -> (i32, PathType) {
         let above = self.cached_type(x, y + 1, z);
         let current = self.cached_type(x, y, z);
-        let jump_size = if self.malus(above) >= 0.0 && current != PathType::StickyHoney {
-            floor_f32(max_f32(1.0, self.mob.body.max_up_step))
+        let jump_size = if self.malus(above) >= 0.0 && current != PathType::Sticky {
+            floor_f32(java_max(1.0, self.mob.body.max_up_step))
         } else {
             0
         };
@@ -181,7 +182,7 @@ impl<W: PathWorld> Search<'_, W> {
     }
 
     fn jump_height(&self) -> f64 {
-        max_f64(tuning().walk.jump_height, f64::from(self.mob.body.max_up_step))
+        java_max(tuning().walk.jump_height, f64::from(self.mob.body.max_up_step))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -215,7 +216,7 @@ impl<W: PathWorld> Search<'_, W> {
         if path_type == PathType::Walkable || self.is_amphibious() && path_type == PathType::Water {
             return best;
         }
-        let jump_blocked = matches!(path_type, PathType::UnpassableRail | PathType::Trapdoor | PathType::PowderSnow)
+        let jump_blocked = matches!(path_type, PathType::UnpassableRail | PathType::DropDown | PathType::PowderSnow)
             || path_type == PathType::Fence && !self.eval.can_walk_over_fences;
         if best.is_none_or(|id| self.node(id).cost_malus < 0.0) && jump_size > 0 && !jump_blocked {
             best = self.try_jump_on(x, y, z, jump_size, node_height, travel, current_type);
@@ -233,7 +234,7 @@ impl<W: PathWorld> Search<'_, W> {
         let id = self.get_node(x, y, z);
         let node = self.node_mut(id);
         node.path_type = path_type;
-        node.cost_malus = max_f32(node.cost_malus, cost);
+        node.cost_malus = java_max(node.cost_malus, cost);
         id
     }
 

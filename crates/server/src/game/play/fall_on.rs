@@ -1,4 +1,3 @@
-use calcite_data::registry;
 use calcite_protocol::play;
 use calcite_random::RandomSource;
 
@@ -10,7 +9,6 @@ use crate::game::fall_rules::{EGG_CHANCE, FallOn, block_fall_sound, powder_snow_
 use crate::game::push_up::lift_height;
 use crate::game::send;
 
-const SOUND_EVENTS: &str = "minecraft:sound_event";
 const HONEY_SLIDE: &str = "minecraft:block.honey_block.slide";
 const HONEY_EVENT: u8 = 54;
 pub(super) const SMALL_FALL: &str = "minecraft:entity.player.small_fall";
@@ -73,9 +71,6 @@ impl PlayListener {
         let Some(sound) = block_fall_sound(arena.shared.world.block_state(self.level, pos)) else {
             return;
         };
-        let name = registry(SOUND_EVENTS)
-            .and_then(|events| events.name_of(sound.event as usize))
-            .expect("block sounds are registered");
-        self.play_sound_to_others(name, sound.volume, sound.pitch, arena.shared);
+        self.play_event_to_others(sound.event, sound.volume, sound.pitch, arena.shared);
     }
 }

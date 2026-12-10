@@ -153,9 +153,10 @@ impl PlayListener {
         let placed = self.handle_placement((recipe, kind), &board, &placement, use_max_items, creative, acting);
         let finished = if kind.crafts() { self.finish_recipe_placement(recipe, &placement, acting) } else { Ok(()) };
         match finished.and(placed) {
-            Err(problem) => crate::log::error(&format!(
-                "Failed to handle packet ServerboundPlaceRecipePacket[containerId={container}, recipe=RecipeDisplayId[index={display}], useMaxItems={use_max_items}], suppressing error\n{problem}"
-            )),
+            Err(problem) => self.fail_packet(
+                &format!("ServerboundPlaceRecipePacket[containerId={container}, recipe=RecipeDisplayId[index={display}], useMaxItems={use_max_items}]"),
+                &problem,
+            ),
             Ok(Placed::Ghost) => {
                 let bytes = data.display(display).expect("display ids come from the recipe table");
                 send(acting.commands, play::place_ghost_recipe(id, bytes));

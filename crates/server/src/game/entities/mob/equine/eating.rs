@@ -105,7 +105,7 @@ fn eating_sound(entity: &mut Entity, breed: Breed, effects: &mut Vec<Effect>) {
     };
     let pitch = 1.0 + (entity.random.next_float() - entity.random.next_float()) * EAT_PITCH_SPREAD;
     let source = mob_mut(&mut entity.behavior).sound_source();
-    let step = Footstep { sound, volume: EAT_VOLUME, pitch, position: entity.body.position };
+    let step = Footstep { sound: sound.into(), volume: EAT_VOLUME, pitch, position: entity.body.position };
     effects.push(Effect::Sound(step, source));
 }
 

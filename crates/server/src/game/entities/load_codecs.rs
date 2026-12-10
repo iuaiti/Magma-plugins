@@ -57,7 +57,7 @@ pub fn block_pos(tag: &Tag) -> DataResult<'_, [i32; 3]> {
 pub fn named<'a>(tag: &'a Tag, names: &[&str]) -> DataResult<'a, usize> {
     codec::string(tag).flat_map(|name| match names.iter().position(|candidate| *candidate == name) {
         Some(index) => DataResult::Success(index),
-        None => DataResult::error(move || format!("Unknown element name:{name}")),
+        None => DataResult::error(move || format!("Unknown element name: {name}")),
     })
 }
 

@@ -1,4 +1,3 @@
-mod removal;
 mod tree;
 
 pub(super) const NIL: u32 = u32::MAX;
@@ -23,7 +22,6 @@ struct Node {
 pub struct PosSet {
     table: Vec<u32>,
     nodes: Vec<Node>,
-    free: Vec<u32>,
     size: usize,
     threshold: usize,
 }
@@ -66,16 +64,8 @@ impl PosSet {
 
     fn allocate(&mut self, pos: [i32; 3], hash: i32, tree: bool) -> u32 {
         let node = Node { pos, hash, next: NIL, prev: NIL, parent: NIL, left: NIL, right: NIL, red: false, tree };
-        match self.free.pop() {
-            Some(index) => {
-                self.nodes[index as usize] = node;
-                index
-            }
-            None => {
-                self.nodes.push(node);
-                (self.nodes.len() - 1) as u32
-            }
-        }
+        self.nodes.push(node);
+        (self.nodes.len() - 1) as u32
     }
 
     pub fn insert(&mut self, pos: [i32; 3]) -> bool {
@@ -216,22 +206,5 @@ impl PosSet {
 
     pub fn to_vec(&self) -> Vec<[i32; 3]> {
         self.iter().collect()
-    }
-
-    pub fn pop_first(&mut self) -> Option<[i32; 3]> {
-        let bucket = self.table.iter().position(|&node| node != NIL)?;
-        let node = self.table[bucket];
-        if self.nodes[node as usize].tree {
-            self.remove_tree_node(bucket, node);
-        } else {
-            let next = self.nodes[node as usize].next;
-            self.table[bucket] = next;
-            if next != NIL {
-                self.nodes[next as usize].prev = NIL;
-            }
-        }
-        self.size -= 1;
-        self.free.push(node);
-        Some(self.nodes[node as usize].pos)
     }
 }

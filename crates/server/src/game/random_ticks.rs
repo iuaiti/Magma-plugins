@@ -40,9 +40,6 @@ impl Game {
 
     pub(super) fn tick_random_ticks(&mut self, level: usize) {
         let rules = ChunkTickRules::read(&self.shared.world.rules);
-        if self.shared.world.levels[level].is_debug() {
-            return;
-        }
         self.profiler.push("tickSpawningChunks");
         self.tick_spawning(level);
         self.profiler.pop_push("tickTickingChunks");

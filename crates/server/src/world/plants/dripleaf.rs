@@ -55,12 +55,19 @@ impl Level {
         (self.block(forward).block() == known().big_dripleaf.block()).then_some(forward)
     }
 
+    pub(super) fn small_dripleaf_has_other_half(&self, state: BlockState, [x, y, z]: Pos) -> bool {
+        let lower = value(state, HALF) == Some(LOWER);
+        let other = self.block([x, if lower { y + 1 } else { y - 1 }, z]);
+        other.block() == state.block() && (value(other, HALF) == Some(LOWER)) != lower
+    }
+
     pub(super) fn grow_small_dripleaf(&mut self, state: BlockState, [x, y, z]: Pos) {
+        if !self.small_dripleaf_has_other_half(state, [x, y, z]) {
+            return;
+        }
         if value(state, HALF) != Some(LOWER) {
             let below = self.block([x, y - 1, z]);
-            if below.block() == state.block() {
-                self.grow_small_dripleaf(below, [x, y - 1, z]);
-            }
+            self.grow_small_dripleaf(below, [x, y - 1, z]);
             return;
         }
         let up = [x, y + 1, z];

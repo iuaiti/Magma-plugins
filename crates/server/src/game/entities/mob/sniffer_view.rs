@@ -41,7 +41,7 @@ impl MobCtx<'_> {
         if self.data.boolean(SILENT) {
             return;
         }
-        let step = Footstep { sound: sound_id(sound), volume: VOLUME, pitch, position: self.me.body.position };
+        let step = Footstep { sound: sound_id(sound).into(), volume: VOLUME, pitch, position: self.me.body.position };
         self.effects.push(Effect::Sound(step, NEUTRAL));
     }
 
@@ -139,7 +139,7 @@ fn drop_seed(entity: &Entity, head: [i32; 3], (world, level): (&World, usize), l
         effects.extend(drops.into_iter().map(|stack| Effect::DropAt(stack, at)));
     }
     if !entity.data.boolean(SILENT) {
-        let step = Footstep { sound: sound_id("minecraft:entity.sniffer.drop_seed"), volume: VOLUME, pitch: PITCH, position: entity.body.position };
+        let step = Footstep { sound: sound_id("minecraft:entity.sniffer.drop_seed").into(), volume: VOLUME, pitch: PITCH, position: entity.body.position };
         effects.push(Effect::Sound(step, NEUTRAL));
     }
 }

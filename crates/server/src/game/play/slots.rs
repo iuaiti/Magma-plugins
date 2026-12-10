@@ -1,13 +1,13 @@
 use crate::outbox::Outbox;
 use calcite_data::entity_type_id;
-use calcite_items::{EquipSound, Equippable, EquipmentSlot, ItemStack};
+use calcite_items::{Equippable, EquipmentSlot, ItemStack};
 use calcite_loot::{SlotItems, empty_slot};
-use calcite_protocol::play::{self, Sound};
+use calcite_protocol::play::Sound;
 use calcite_random::RandomSource;
 
 
 
-use super::{PlayListener, SPECTATOR};
+use super::{PlayListener, SPECTATOR, held_equip_sound};
 use crate::game::Shared;
 use crate::game::entities::slot_items::EQUIPMENT;
 use crate::game::sounds::{PLAYERS, PlacedSound};
@@ -172,6 +172,7 @@ impl PlayListener {
 
     fn equip_sound(&mut self, slot: EquipmentSlot, stack: &ItemStack) -> Option<PlacedSound> {
         let equippable = stack.equippable().filter(|equippable| equippable.slot == slot && !self.entity_data.silent())?;
+        let held = held_equip_sound(equippable.sound?);
         let sound = Sound {
             source: PLAYERS,
             position: self.position(),
@@ -179,10 +180,7 @@ impl PlayListener {
             pitch: EQUIP_PITCH,
             seed: self.random.next_long(),
         };
-        let (packet, range) = match equippable.sound {
-            EquipSound::Registered(id) => (play::sound(id as i32, &sound), None),
-            EquipSound::Direct(name, range) => (play::direct_sound(name, range, &sound).expect("an identifier fits a sound packet"), range),
-        };
+        let (packet, range) = held.packet(&sound);
         Some(PlacedSound {
             range,
             level: self.level_index(),

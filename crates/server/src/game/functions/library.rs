@@ -109,7 +109,11 @@ impl FunctionLibrary {
     }
 
     pub fn tag(&self, id: &str) -> &[Rc<CommandFunction>] {
-        self.tags.get(id).map_or(&[], Vec::as_slice)
+        self.find_tag(id).unwrap_or(&[])
+    }
+
+    pub fn find_tag(&self, id: &str) -> Option<&[Rc<CommandFunction>]> {
+        self.tags.get(id).map(Vec::as_slice)
     }
 
     pub fn function_names(&self) -> impl Iterator<Item = &str> {

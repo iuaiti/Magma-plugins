@@ -34,14 +34,15 @@ pub fn place<L: FeatureLevel>(def: &SpringDef, region: &mut L, random: &mut L::R
 fn legacy_block(def: &SpringDef) -> BlockState {
     let name = match def.fluid {
         FluidKind::Empty => return BlockState::AIR,
-        FluidKind::Water | FluidKind::FlowingWater => "minecraft:water",
-        FluidKind::Lava | FluidKind::FlowingLava => "minecraft:lava",
+        FluidKind::Water => "minecraft:water",
+        FluidKind::Lava => "minecraft:lava",
     };
     let block = Block::from_name(name).unwrap_or_else(|| panic!("{name} is a block"));
-    if matches!(def.fluid, FluidKind::Water | FluidKind::Lava) {
+    if def.source {
         return block.default_state();
     }
-    let level = 8 - def.amount.min(8) + if def.falling { 8 } else { 0 };
+    let falling = def.amount == 8;
+    let level = 8 - def.amount.min(8) + if falling { 8 } else { 0 };
     let property = block.property("level").expect("liquids have a level");
     block.default_state().with(property, level as usize).expect("liquid levels run from 0 to 15")
 }

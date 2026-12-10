@@ -52,7 +52,7 @@ impl Game {
         };
         let mut effects = Vec::new();
         if !entity.data.boolean(SILENT) {
-            effects.push(Effect::Sound(Footstep { sound: sound_id(HIT_SOUND), volume: 1.0, pitch: 1.0, position: entity.body.position }, NEUTRAL));
+            effects.push(Effect::Sound(Footstep { sound: sound_id(HIT_SOUND).into(), volume: 1.0, pitch: 1.0, position: entity.body.position }, NEUTRAL));
         }
         deflect_back(entity, BOUNCE);
         let position = entity.body.position;

@@ -36,7 +36,6 @@ pub const HEIGHT: usize = 1;
 
 pub static NOISE_SETTINGS: Schema = Schema::Record(&[
     required("noise", &NOISE),
-    required("default_block", &BLOCK_STATE),
     required("default_fluid", &BLOCK_STATE),
     required("noise_router", &ROUTER),
     required("material_rule", &MATERIAL_RULE),

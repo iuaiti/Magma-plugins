@@ -3,6 +3,7 @@ use calcite_data::{Block, BlockState, Direction};
 use super::Level;
 use super::blocks::{Pos, UPDATE_CLIENTS};
 use super::interaction::{Effect, chest_from_copper_block, copper_weather_state, facing};
+use crate::world::destroy_event::DESTROY_BLOCK;
 
 const CARVED_PUMPKIN: &str = "minecraft:carved_pumpkin";
 const JACK_O_LANTERN: &str = "minecraft:jack_o_lantern";
@@ -16,7 +17,6 @@ const WITHER: &str = "minecraft:wither";
 const WITHER_SKULL: &str = "minecraft:wither_skeleton_skull";
 const WITHER_WALL_SKULL: &str = "minecraft:wither_skeleton_wall_skull";
 const WITHER_BASE: &str = "minecraft:wither_summon_base_blocks";
-const DESTROY_EVENT: i32 = 2001;
 const SPAWN_LIFT: f64 = 0.05;
 const WITHER_SPAWN_LIFT: f64 = 0.55;
 const WITHER_DISPENSE_DEPTH: i32 = 2;
@@ -196,7 +196,7 @@ impl Level {
             .collect();
         for &(pos, state) in &cells {
             self.set_block(pos, BlockState::AIR, UPDATE_CLIENTS);
-            self.level_event(DESTROY_EVENT, pos, i32::from(state.id()));
+            self.level_event(DESTROY_BLOCK, pos, i32::from(state.id()));
         }
         let [x, y, z] = translate(found.origin, found.forwards, found.up, pattern.spawn[0], pattern.spawn[1]);
         let boss = pattern.golem == WITHER;

@@ -1,6 +1,7 @@
 use calcite_data::Direction;
 
-use crate::java::{java_max, java_min, lerp};
+use crate::java::lerp;
+use calcite_math::{java_max, java_min};
 use crate::shape::EPSILON;
 use crate::vec::{add, scale};
 

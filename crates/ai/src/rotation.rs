@@ -1,4 +1,5 @@
 use calcite_java::mth::{self, wrap_degrees};
+use calcite_math::java_clamp;
 
 use crate::controls::Controlled;
 
@@ -10,11 +11,11 @@ pub fn degrees_difference(from: f32, to: f32) -> f32 {
 }
 
 pub fn rotate_towards(from: f32, to: f32, max: f32) -> f32 {
-    from + clamp(degrees_difference(from, to), -max, max)
+    from + java_clamp(degrees_difference(from, to), -max, max)
 }
 
 pub fn rotate_if_necessary(base: f32, target: f32, max: f32) -> f32 {
-    target - clamp(degrees_difference(base, target), -max, max)
+    target - java_clamp(degrees_difference(base, target), -max, max)
 }
 
 pub fn rotlerp(from: f32, to: f32, max: f32) -> f32 {
@@ -50,18 +51,3 @@ pub fn tick_start_view_vector(body: &(impl Controlled + ?Sized)) -> [f64; 3] {
     view_vector(x_rot, y_rot)
 }
 
-pub(crate) fn clamp(value: f32, min: f32, max: f32) -> f32 {
-    if value < min { min } else { java_min(value, max) }
-}
-
-fn java_min(a: f32, b: f32) -> f32 {
-    if a.is_nan() {
-        a
-    } else if a == 0.0 && b == 0.0 && b.is_sign_negative() {
-        b
-    } else if a <= b {
-        a
-    } else {
-        b
-    }
-}

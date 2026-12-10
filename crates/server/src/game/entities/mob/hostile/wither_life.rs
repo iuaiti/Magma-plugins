@@ -29,6 +29,7 @@ const DESTROY_BLOCKS_DELAY: i32 = 20;
 const IDLE_PENALTY: i32 = 3;
 const ARROW_CLASS: &str = "AbstractArrow";
 const WIND_CHARGE_CLASS: &str = "WindCharge";
+const ICE_BALL_CLASS: &str = "IceBall";
 const NETHER_STAR: &str = "minecraft:nether_star";
 
 pub enum Aim {
@@ -142,7 +143,7 @@ pub fn refuses_hurt(entity: &mut Entity, source: &DamageSource, place: &super::s
     }
     let max_health = mob_mut(&mut entity.behavior).living.max_health();
     let direct = source.direct.as_ref().map(|direct| direct.kind);
-    if powered(&entity.data, max_health) && direct.is_some_and(|kind| entity_is(kind, ARROW_CLASS) || entity_is(kind, WIND_CHARGE_CLASS)) {
+    if powered(&entity.data, max_health) && direct.is_some_and(|kind| [ARROW_CLASS, WIND_CHARGE_CLASS, ICE_BALL_CLASS].iter().any(|class| entity_is(kind, class))) {
         return true;
     }
     if source.causing.as_ref().is_some_and(|causing| super::super::hurt::in_entity_tag(causing.kind, WITHER_FRIENDS)) {

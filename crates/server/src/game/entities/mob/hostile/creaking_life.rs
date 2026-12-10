@@ -290,7 +290,7 @@ pub fn hurt(entity: &mut Entity, source: &DamageSource, place: &Place, effects: 
         super::super::tick::reset_ambient_sound_time(entity);
         let Entity { data, random, behavior, .. } = entity;
         let mob = mob_mut(behavior);
-        effects.extend(mob.make_hurt_sound(data, random, position, false));
+        effects.extend(mob.make_hurt_sound(data, random, position, source));
     }
     Some(true)
 }

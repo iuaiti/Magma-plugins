@@ -1,5 +1,6 @@
 use calcite_data::entity_data_ids::PIG_DATA_BOOST_TIME;
 use calcite_data::registry;
+use calcite_nbt::{Compound, Tag};
 use calcite_protocol::play::EntityValue;
 use calcite_random::RandomSource;
 
@@ -12,7 +13,11 @@ use crate::game::entities::entity::{Behavior, Entity};
 use crate::game::entities::tick::Effect;
 
 const MIN_BOOST_TIME: i32 = 140;
-const BOOST_TIME_SPREAD: i32 = 841;
+const MAX_BOOST_TIME: i32 = 700;
+const SAVED: &str = "item_based_steering";
+const BOOSTING: &str = "boosting";
+const BOOST_TIME: &str = "boost_time";
+const BOOST_TIME_TOTAL: &str = "boost_time_total";
 const ITEM_REGISTRY: &str = "minecraft:item";
 const CARROT_ON_A_STICK: &str = "minecraft:carrot_on_a_stick";
 const WARPED_FUNGUS_ON_A_STICK: &str = "minecraft:warped_fungus_on_a_stick";
@@ -30,11 +35,11 @@ impl ItemSteering {
         }
         self.boosting = true;
         self.boost_time = 0;
-        data.set(slot, EntityValue::Int(random.next_int_bounded(BOOST_TIME_SPREAD) + MIN_BOOST_TIME));
+        data.set(slot, EntityValue::Int(random.next_int_between_inclusive(MIN_BOOST_TIME, MAX_BOOST_TIME)));
         true
     }
 
-    pub fn tick_boost(&mut self, data: &SynchedData, slot: u8) {
+    pub fn tick_boost(&mut self, data: &mut SynchedData, slot: u8) {
         if !self.boosting {
             return;
         }
@@ -42,7 +47,38 @@ impl ItemSteering {
         self.boost_time += 1;
         if elapsed > data.int(slot) {
             self.boosting = false;
+            data.set(slot, EntityValue::Int(0));
         }
+    }
+
+    fn save(&self, data: &SynchedData, slot: u8, put: &mut impl FnMut(&str, Tag)) {
+        let mut saved = Compound::new();
+        saved.insert(BOOSTING.to_owned(), Tag::Byte(i8::from(self.boosting)));
+        saved.insert(BOOST_TIME.to_owned(), Tag::Int(self.boost_time));
+        saved.insert(BOOST_TIME_TOTAL.to_owned(), Tag::Int(data.int(slot)));
+        put(SAVED, Tag::Compound(saved));
+    }
+
+    fn load(&mut self, tag: &Compound, data: &mut SynchedData, slot: u8) {
+        let saved = tag.compound(SAVED);
+        self.boosting = saved.and_then(|saved| saved.boolean(BOOSTING)).unwrap_or(false);
+        self.boost_time = saved.and_then(|saved| saved.int(BOOST_TIME)).unwrap_or(0);
+        let total = if self.boosting { saved.and_then(|saved| saved.int(BOOST_TIME_TOTAL)).unwrap_or(0) } else { 0 };
+        data.set(slot, EntityValue::Int(total));
+    }
+}
+
+pub fn save(kind: &MobKind, data: &SynchedData, put: &mut impl FnMut(&str, Tag)) {
+    match kind {
+        MobKind::Pig(pig) => pig.steering.save(data, PIG_DATA_BOOST_TIME, put),
+        MobKind::Nether(Nether::Strider(strider)) => strider.steering.save(data, STRIDER_BOOST_SLOT, put),
+        _ => {}
+    }
+}
+
+pub fn load(kind: &mut MobKind, tag: &Compound, data: &mut SynchedData) {
+    if let Some((steering, slot)) = steerable(kind) {
+        steering.load(tag, data, slot);
     }
 }
 
@@ -94,7 +130,7 @@ pub fn tick_boost(entity: &mut Entity) {
         return;
     };
     if let Some((steering, slot)) = steerable(&mut mob.kind) {
-        steering.tick_boost(&entity.data, slot);
+        steering.tick_boost(&mut entity.data, slot);
     }
 }
 

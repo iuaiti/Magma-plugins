@@ -37,8 +37,8 @@ public class DolphinGoalParity {
         Bootstrap.bootStrap();
         int ticks = Integer.parseInt(args[0]);
         try {
-            for (var water : List.of(Fluids.WATER, Fluids.FLOWING_WATER)) {
-                MobShell.set(water.builtInRegistryHolder(), Holder.Reference.class, "tags", Set.of(FluidTags.WATER, FluidTags.DOLPHIN_TRIES_TO_FIND));
+            for (var water : List.of(Fluids.WATER)) {
+                VillageShell.bind(water.builtInRegistryHolder(), Set.of(FluidTags.WATER, FluidTags.DOLPHIN_TRIES_TO_FIND));
             }
             for (int index = 1; index < args.length; index++) {
                 run(out, Long.parseLong(args[index]), ticks);

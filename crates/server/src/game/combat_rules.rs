@@ -1,3 +1,4 @@
+use calcite_math::java_clamp;
 use calcite_random::RandomSource;
 
 use super::play::body::Body;
@@ -14,17 +15,13 @@ const TINY_KNOCKBACK: f64 = 1.0e-5_f32 as f64;
 const RANDOM_KNOCKBACK: f64 = 0.01;
 const MAX_LIFT: f64 = 0.4;
 
-fn clamp(value: f32, min: f32, max: f32) -> f32 {
-    if value < min { min } else { value.min(max) }
-}
-
 pub const ARMOR_EFFECTIVENESS: &str = "minecraft:armor_effectiveness";
 
 pub fn damage_after_armor(damage: f32, (armor, toughness): (f32, f32), (weapon, effectiveness): (Option<&ItemStack>, impl FnOnce(&[(u32, i32)], f32) -> f32)) -> f32 {
     let toughness = BASE_TOUGHNESS + toughness / TOUGHNESS_DIVIDER;
-    let real = clamp(armor - damage / toughness, armor * MIN_ARMOR_RATIO, MAX_ARMOR);
+    let real = java_clamp(armor - damage / toughness, armor * MIN_ARMOR_RATIO, MAX_ARMOR);
     let fraction = real / ARMOR_DIVIDER;
-    let fraction = weapon.map_or(fraction, |weapon| clamp(effectiveness(&weapon.enchantments(), fraction), 0.0, 1.0));
+    let fraction = weapon.map_or(fraction, |weapon| java_clamp(effectiveness(&weapon.enchantments(), fraction), 0.0, 1.0));
     damage * (1.0 - fraction)
 }
 

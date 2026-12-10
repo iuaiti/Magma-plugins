@@ -7,7 +7,6 @@ pub struct EnvironmentAttributeData {
     pub kind: &'static str,
     pub syncable: bool,
     pub positional: bool,
-    pub full_resolution: bool,
     pub default: &'static str,
     pub range: Option<(f32, f32)>,
 }

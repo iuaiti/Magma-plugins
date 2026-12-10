@@ -8,13 +8,16 @@ use super::voice::Voice;
 use super::wearing::{equippable_in_slot, is_saddled, set_item_slot};
 use super::{MobKind, cow, mob_mut};
 use crate::game::entities::entity::Entity;
-use crate::game::entities::effect::Heard;
+use crate::game::entities::effect::{Heard, LevelPitch};
 use crate::game::entities::tick::Effect;
 use crate::game::play::body::Footstep;
-use crate::game::sounds::NEUTRAL;
+use crate::game::sounds::{NEUTRAL, PLAYERS, sound_id};
 use crate::world::interaction::SOUND_SOURCE_BLOCKS;
 
 const SHEAR: &str = "minecraft:shear";
+const DYE_USE: &str = "minecraft:item.dye.use";
+const DYE_USE_VOLUME: f32 = 1.0;
+const DYE_USE_PITCH: f32 = 1.0;
 const LOVE_TICKS: i32 = 600;
 const LOVE_EVENT: u8 = 18;
 const NAME_TAG: &str = "minecraft:name_tag";
@@ -153,25 +156,20 @@ pub fn interact(entity: &mut Entity, player: &Interactor) -> Interacted {
         }
         return fed;
     }
-    item_interact(entity, player).unwrap_or(fed)
+    let equipped = equip_on_target(entity, player.held);
+    if equipped.swing.is_some() { equipped } else { fed }
+}
+
+pub fn dye_use(entity: &Entity, except: Option<u128>) -> Effect {
+    let sound = Footstep { sound: sound_id(DYE_USE).into(), volume: DYE_USE_VOLUME, pitch: DYE_USE_PITCH, position: entity.body.position };
+    Effect::Heard(Heard { sound, source: PLAYERS, entity: true, except })
 }
 
 pub fn level_pitched_eating(entity: &Entity, sound: u32) -> [Effect; 2] {
-    let step = Footstep { sound, volume: EAT_VOLUME, pitch: EAT_PITCH.0, position: entity.body.position };
+    let step = Footstep { sound: sound.into(), volume: EAT_VOLUME, pitch: EAT_PITCH.0, position: entity.body.position };
     let heard = || Heard { sound: step, source: NEUTRAL, entity: true, except: None };
-    [Effect::LevelPitched(heard(), [EAT_PITCH.0, EAT_PITCH.1]), Effect::LevelPitched(heard(), [EAT_PITCH.0, EAT_PITCH.1])]
-}
-
-fn item_interact(entity: &mut Entity, player: &Interactor) -> Option<Interacted> {
-    let equipped = equip_on_target(entity, player.held);
-    if equipped.swing.is_some() {
-        return Some(equipped);
-    }
-    let mob = super::state(entity).expect("only mobs interact as mobs");
-    match &mob.kind {
-        MobKind::Sheep(_) => super::sheep::dye(entity, player),
-        _ => None,
-    }
+    let pitch = LevelPitch::Uniform(EAT_PITCH.0, EAT_PITCH.1);
+    [Effect::LevelPitched(heard(), pitch), Effect::LevelPitched(heard(), pitch)]
 }
 
 fn family_interact(entity: &mut Entity, player: &Interactor) -> Option<Interacted> {
@@ -203,7 +201,7 @@ fn family_interact(entity: &mut Entity, player: &Interactor) -> Option<Interacte
             let baby = mob.baby();
             super::mooshroom::interact(entity, baby, player).or_else(|| cow::milk(baby, player))
         }
-        MobKind::Sheep(_) => super::sheep::shear(entity, mob.baby(), player),
+        MobKind::Sheep(_) => super::sheep::shear(entity, mob.baby(), player).or_else(|| super::sheep::dye(entity, player)),
     }
 }
 

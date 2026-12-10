@@ -1,5 +1,5 @@
 use calcite_data::game_rule_ids::MOB_GRIEFING;
-use calcite_items::{EquipSound, EquipmentSlot, ItemStack};
+use calcite_items::{EquipmentSlot, ItemStack};
 use calcite_random::RandomSource;
 
 use super::equipment::{count_limit, is_armor};
@@ -13,7 +13,7 @@ use crate::game::entities::tick::Effect;
 use super::drop_chance::equipment_drop_chance;
 use super::hurt::Place;
 use crate::game::enchanted::worn_value_enchantments as worn_with_values;
-use crate::game::play::{DamageSource, HeldSound};
+use crate::game::play::{DamageSource, equip_sound_on, held_equip_sound};
 use crate::world::World;
 
 const PICKUP_REACH: [f64; 3] = [1.0, 0.0, 1.0];
@@ -81,8 +81,9 @@ impl MobKind {
         }
     }
 
-    fn equip_sound(&self, slot: EquipmentSlot, stack: &ItemStack) -> Option<HeldSound> {
-        let custom = match self {
+    fn saddle_sound(&self) -> Option<u32> {
+        let slot = EquipmentSlot::Saddle;
+        match self {
             MobKind::Pig(_) => pig::equip_sound(slot),
             MobKind::Nether(nether) => nether.equip_sound(slot),
             MobKind::Equine(equine) => super::equine::equip_sound(equine.breed, slot),
@@ -101,18 +102,7 @@ impl MobKind {
             | MobKind::Villager(_) | MobKind::Trader(_) | MobKind::Allay(_)
             | MobKind::HappyGhast(_)
             | MobKind::ArmorStand(_) | MobKind::Mannequin(_) => None,
-        };
-        if let Some(custom) = custom {
-            return Some(HeldSound::Registered(custom));
         }
-        Some(held_equip_sound(stack.equippable()?.sound))
-    }
-}
-
-pub(super) fn held_equip_sound(sound: EquipSound) -> HeldSound {
-    match sound {
-        EquipSound::Registered(id) => HeldSound::Registered(id),
-        EquipSound::Direct(name, range) => HeldSound::Direct(name.to_owned(), range),
     }
 }
 
@@ -192,7 +182,7 @@ impl MobCtx<'_> {
         let Some(change) = equipped(old.as_ref(), stack.as_ref(), slot, self.tick_count == 0) else {
             return;
         };
-        let sound = change.sounding.filter(|_| !self.data.boolean(SILENT)).and_then(|stack| stack.equippable()).map(|equippable| held_equip_sound(equippable.sound));
+        let sound = change.sounding.filter(|_| !self.data.boolean(SILENT)).and_then(|stack| stack.equippable()?.sound).map(held_equip_sound);
         if let Some(sound) = sound {
             self.random.next_long();
             self.effects.push(HeldStep { sound, volume: EQUIP_VOLUME, pitch: EQUIP_PITCH, position: self.me.body.position }.effect(self.sound_source));
@@ -205,13 +195,14 @@ fn play_equip_sound(entity: &mut Entity, slot: EquipmentSlot, stack: &ItemStack,
     if entity.data.boolean(SILENT) {
         return;
     }
-    let position = entity.body.position;
-    let saddle = super::nautilus::saddle_sound(entity, slot);
-    let Entity { random, behavior, .. } = entity;
-    let mob = mob_mut(behavior);
-    let Some(sound) = saddle.map(HeldSound::Registered).or_else(|| mob.kind.equip_sound(slot, stack)) else {
+    let Some(sound) = stack.equippable().and_then(|equippable| equippable.sound) else {
         return;
     };
+    let position = entity.body.position;
+    let saddle = super::nautilus::saddle_sound(entity, slot).or_else(|| super::state(entity).and_then(|mob| mob.kind.saddle_sound()));
+    let sound = equip_sound_on(slot, sound, saddle);
+    let Entity { random, behavior, .. } = entity;
+    let mob = mob_mut(behavior);
     random.next_long();
     effects.push(HeldStep { sound, volume: EQUIP_VOLUME, pitch: EQUIP_PITCH, position }.effect(mob.sound_source()));
 }

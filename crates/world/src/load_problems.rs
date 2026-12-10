@@ -43,7 +43,7 @@ fn modifier_errors(tag: &Tag) -> Vec<String> {
     }
     match required(map, "operation") {
         Err(message) => errors.push(message),
-        Ok(Tag::String(name)) if !MODIFIER_OPERATIONS.contains(&name.as_str()) => errors.push(format!("Unknown element name:{name}")),
+        Ok(Tag::String(name)) if !MODIFIER_OPERATIONS.contains(&name.as_str()) => errors.push(format!("Unknown element name: {name}")),
         Ok(Tag::String(_)) => {}
         Ok(_) => errors.push("Not a string".to_owned()),
     }

@@ -36,7 +36,7 @@ use crate::game::entities::tick::Effect;
 pub use breed::Breed;
 pub use camel::{CAMEL, CAMEL_HUSK, MAX_HEAD_Y_ROT as CAMEL_MAX_HEAD_Y_ROT, SITTING_POSE as CAMEL_SITTING_POSE, Seat as CamelSeat, dimensions as camel_dimensions, hurt as camel_hurt, refuses_to_move as camel_refuses_to_move, rider_seat as camel_seat, tick as camel_tick, travel_input as camel_travel_input, hold_ridden_rotation as hold_camel_rotation, pose_tick_of as camel_pose_tick, set_pose_state as set_camel_pose};
 pub use camel_view::{after_brain as camel_after_brain, controls as camel_controls, make_brain as make_camel_brain};
-pub use chest::{columns, drop_inventory, set_slot as set_steed_slot, slot_items as steed_slots, takes_dispensed_chest, CHEST_SLOT};
+pub use chest::{chest_sound, columns, drop_inventory, set_slot as set_steed_slot, slot_items as steed_slots, takes_dispensed_chest, CHEST_SLOT};
 pub use interact::interact;
 pub use zombie_rider::FRESH_STEED_VIEW;
 pub use mount::{mount_alive, mount_facts, mount_items, set_mount_gear, set_mount_items};
@@ -263,12 +263,15 @@ pub fn follow_leash_speed(entity: &Entity) -> Option<f64> {
     equine(entity)?.breed.llama().then_some(LEASH_SPEED)
 }
 
-pub fn tick_ridden(entity: &mut Entity) {
+pub fn tick_ridden(entity: &mut Entity, drives_forward: bool) {
     if equine(entity).is_none() {
         return;
     }
     let y_rot = entity.body.rotation[0];
     mob_mut(&mut entity.behavior).living.y_rot_o = y_rot;
+    if !drives_forward {
+        steed_mut(entity).gallop_counter = 0;
+    }
 }
 
 pub fn rider_offset(entity: &Entity) -> Option<[f64; 3]> {

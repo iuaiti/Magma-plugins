@@ -3,6 +3,8 @@ use std::sync::LazyLock;
 const TABLE_SIZE: i64 = 65536;
 const STEPS_PER_RADIAN: f64 = 10430.378350470453;
 const QUARTER_TURN: f64 = 16384.0;
+const QUADRANT: usize = 16384;
+const HALF_STEP: f64 = 0.5;
 const FRAC_BIAS: f64 = 17_592_186_044_416.0;
 const ATAN2_TABLE: &str = include_str!("../data/atan2_table.txt");
 const COMMENT: char = '#';
@@ -29,15 +31,28 @@ pub fn deg_to_rad_float_pi(degrees: f32) -> f32 {
 }
 
 pub fn sin(radians: f64) -> f32 {
-    table((radians * STEPS_PER_RADIAN) as i64)
+    if radians >= 0.0 {
+        table((radians * STEPS_PER_RADIAN + HALF_STEP) as i64)
+    } else {
+        -table((-radians * STEPS_PER_RADIAN + HALF_STEP) as i64)
+    }
 }
 
 pub fn cos(radians: f64) -> f32 {
-    table((radians * STEPS_PER_RADIAN + QUARTER_TURN) as i64)
+    if radians >= 0.0 {
+        table((radians * STEPS_PER_RADIAN + QUARTER_TURN + HALF_STEP) as i64)
+    } else {
+        table((-radians * STEPS_PER_RADIAN + QUARTER_TURN + HALF_STEP) as i64)
+    }
 }
 
-static SINES: LazyLock<Vec<f32>> =
-    LazyLock::new(|| (0..TABLE_SIZE).map(|index| calcite_math::sin(index as f64 / STEPS_PER_RADIAN) as f32).collect());
+static SINES: LazyLock<Vec<f32>> = LazyLock::new(|| {
+    let mut sines: Vec<f32> = (0..TABLE_SIZE).map(|index| calcite_math::sin(index as f64 / STEPS_PER_RADIAN) as f32).collect();
+    for (quadrant, value) in [0.0, 1.0, 0.0, -1.0].into_iter().enumerate() {
+        sines[quadrant * QUADRANT] = value;
+    }
+    sines
+});
 
 fn table(step: i64) -> f32 {
     SINES[(step & (TABLE_SIZE - 1)) as usize]

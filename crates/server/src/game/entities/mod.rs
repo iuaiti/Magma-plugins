@@ -146,7 +146,7 @@ mod tick;
 mod ticking;
 mod vibrations;
 pub mod vehicle;
-pub use vibrations::{ENTITY_DAMAGE, ENTITY_DIE, PROJECTILE_LAND, attributed_event, block_landed, game_event, game_event_on, projectile_land, projectile_owner, shot, vibration_source};
+pub use vibrations::{ENTITY_DAMAGE, ENTITY_DIE, PROJECTILE_LAND, attributed_event, killed_event, block_landed, game_event, game_event_on, projectile_land, projectile_owner, shot, vibration_source};
 mod worldgen;
 
 use std::collections::HashMap;

@@ -195,7 +195,7 @@ public class BlockShapes {
     }
 
     static int fluid(FluidState fluid) {
-        int family = fluid.isEmpty() ? 0 : fluid.getType().isSame(Fluids.WATER) ? 1 : fluid.getType().isSame(Fluids.LAVA) ? 2 : 3;
+        int family = fluid.isEmpty() ? 0 : fluid.getType() == Fluids.WATER ? 1 : fluid.getType() == Fluids.LAVA ? 2 : 3;
         return BuiltInRegistries.FLUID.getId(fluid.getType()) | fluid.getAmount() << 8 | (fluid.isSource() ? 1 << 12 : 0) | family << 13;
     }
 

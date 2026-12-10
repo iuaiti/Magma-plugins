@@ -133,7 +133,7 @@ impl crate::game::Game {
         let Some(entity) = self.entities[level].get(deflector) else {
             return;
         };
-        let sound = Footstep { sound: sound_id(DEFLECT_SOUND), volume: DEFLECT_VOLUME, pitch: DEFLECT_PITCH, position: entity.body.position };
+        let sound = Footstep { sound: sound_id(DEFLECT_SOUND).into(), volume: DEFLECT_VOLUME, pitch: DEFLECT_PITCH, position: entity.body.position };
         let heard = Heard { sound, source: crate::game::entities::landing::sound_source(entity), entity: true, except: None };
         self.play_heard(level, deflector, &heard);
     }

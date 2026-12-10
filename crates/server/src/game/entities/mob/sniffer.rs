@@ -126,7 +126,7 @@ pub fn egg() -> ItemStack {
 }
 
 pub fn plop(position: [f64; 3], pitch: f32) -> Footstep {
-    Footstep { sound: sound_id(EGG_PLOP_SOUND), volume: VOLUME, pitch, position }
+    Footstep { sound: sound_id(EGG_PLOP_SOUND).into(), volume: VOLUME, pitch, position }
 }
 
 pub fn can_mate_in(state: i32) -> bool {

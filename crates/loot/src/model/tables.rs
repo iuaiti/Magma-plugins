@@ -345,7 +345,7 @@ pub type Loot<T> = Snapshot<LootData, T>;
 static CURRENT: RwLock<Option<Arc<LootData>>> = RwLock::new(None);
 static EMPTY_TABLES: Mutex<Vec<Arc<LootData>>> = Mutex::new(Vec::new());
 
-fn current() -> Arc<LootData> {
+pub(crate) fn current() -> Arc<LootData> {
     let current = CURRENT.read().expect("the loot data lock is never poisoned");
     current.clone().unwrap_or_default()
 }

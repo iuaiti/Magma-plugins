@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.IdMap;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.LayeredRegistryAccess;
@@ -143,6 +144,7 @@ public class FeatureParity {
     static class ShellLevel extends ServerLevel {
         ShellChunkCache chunks;
         DimensionType type;
+        BiomeManager uncachedBiomes;
 
         @Override
         public RegistryAccess registryAccess() {
@@ -165,7 +167,7 @@ public class FeatureParity {
         }
 
         ShellLevel() {
-            super(null, null, null, null, null, null, false, 0L, null, false);
+            super(null, null, null, null, null, null, null, false);
         }
 
         @Override
@@ -190,6 +192,11 @@ public class FeatureParity {
         @Override
         public int getSeaLevel() {
             return this.chunks.generator.getSeaLevel();
+        }
+
+        @Override
+        public Holder<Biome> getUncachedBiome(final int x, final int y, final int z) {
+            return this.uncachedBiomes.getBiome(x, y, z);
         }
     }
 
@@ -263,8 +270,8 @@ public class FeatureParity {
         for (int i = 0; i < 25; i++) {
             ChunkPos pos = new ChunkPos(chunkX + i % 5 - 2, chunkZ + i / 5 - 2);
             biomes[i] = new ProtoChunk(pos, UpgradeData.EMPTY, LevelHeightAccessor.create(generator.minY(), generator.height()), ChunkParity.containers, null);
-            ChunkParity.doCreateBiomes.invoke(generator.generator(), net.minecraft.world.level.levelgen.blending.Blender.empty(), state, biomes[i]);
-            biomes[i].setPersistedStatus(ChunkStatus.BIOMES);
+            ChunkParity.doCreateNoiseBiomes.invoke(generator.generator(), net.minecraft.world.level.levelgen.blending.Blender.empty(), state, biomes[i], ChunkParity.containers);
+            biomes[i].setPersistedStatus(ChunkStatus.NOISE_BIOMES);
         }
         ProtoChunk[] region = new ProtoChunk[9];
         for (int j = 0; j < 9; j++) {
@@ -275,15 +282,8 @@ public class FeatureParity {
                 around[k] = biomes[(dz + k / 3) * 5 + dx + k % 3];
             }
             ProtoChunk center = around[4];
-            NoiseChunk noiseChunk = ChunkParity.noiseChunk(state, generator, center);
-            if (noiseChunk != null) {
-                ChunkParity.doFill.invoke(generator.generator(), noiseChunk, center);
-                ChunkParity.surface(seed, state, generator, around, noiseChunk);
-                ChunkParity.carvers(seed, state, generator, around, noiseChunk);
-                noiseChunk.close();
-            }
-            Heightmap.primeHeightmaps(center, EnumSet.of(Heightmap.Types.MOTION_BLOCKING, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Heightmap.Types.OCEAN_FLOOR, Heightmap.Types.WORLD_SURFACE));
-            center.setPersistedStatus(ChunkStatus.TERRAIN);
+            ChunkParity.upscale(seed, around);
+            ChunkParity.terrain(state, generator, center);
             region[j] = center;
         }
         return region;
@@ -296,6 +296,7 @@ public class FeatureParity {
         ShellLevel level = (ShellLevel) unsafe.allocateInstance(ShellLevel.class);
         level.chunks = chunkCache;
         level.type = dimensionType(name);
+        level.uncachedBiomes = new BiomeManager(generator.generator().getBiomeSource().createUncachedResolver(state), BiomeManager.obfuscateSeed(seed));
         ChunkPos centerPos = chunks[4].getPos();
         LevelHeightAccessor height = LevelHeightAccessor.create(generator.minY(), generator.height());
         StaticCache2D<ChunkAccess> cache = StaticCache2D.create(centerPos.x(), centerPos.z(), 8, (x, z) -> {
@@ -328,10 +329,8 @@ public class FeatureParity {
         set(region, "dimensionType", dimensionType(name));
         set(region, "blockTicks", new WorldGenTickAccess<Block>(pos -> region.getChunk(pos).getBlockTicks()));
         set(region, "fluidTicks", new WorldGenTickAccess<Fluid>(pos -> region.getChunk(pos).getFluidTicks()));
-        set(region, "biomeManager", new BiomeManager(region, BiomeManager.obfuscateSeed(seed)));
         set(region, "generatingStep", ChunkPyramid.GENERATION_PYRAMID.getStepTo(ChunkStatus.FEATURES));
         set(region, "subTickCount", new AtomicLong());
-        set(region, "uncachedBiomeResolver", generator.generator().getBiomeSource().createUncachedResolver(state));
         set(region, "centerChunkX", centerPos.x());
         set(region, "centerChunkZ", centerPos.z());
         set(region, "writeRadius", 1);
@@ -370,11 +369,7 @@ public class FeatureParity {
         WorldgenRandom random = new WorldgenRandom(new XoroshiroRandomSource(RandomSupport.generateUniqueSeed()));
         long decorationSeed = random.setDecorationSeed(region.getSeed(), origin.getX(), origin.getZ());
         Set<Holder<Biome>> possibleBiomes = new ObjectArraySet<>();
-        ChunkPos.rangeClosed(sectionPos.chunk(), 1).forEach(chunkPos -> {
-            for (LevelChunkSection section : region.getChunk(chunkPos.x(), chunkPos.z()).getSections()) {
-                section.getBiomes().getAll(possibleBiomes::add);
-            }
-        });
+        ChunkPos.rangeClosed(sectionPos.chunk(), 1).forEach(chunkPos -> region.getChunk(chunkPos.x(), chunkPos.z()).collectBiomesInPalette(possibleBiomes));
         possibleBiomes.retainAll(generator.getBiomeSource().possibleBiomes());
         int featureStepCount = featureList.size();
         FeaturePlacer placer = new FeaturePlacer(region, generator);
@@ -570,9 +565,10 @@ public class FeatureParity {
         lookup = serverRegistries(pack);
         placedFeatures = ((RegistryAccess) lookup).lookupOrThrow(Registries.PLACED_FEATURE);
         HolderLookup.RegistryLookup<Biome> biomes = lookup.lookupOrThrow(Registries.BIOME);
+        IdMap<Holder<Biome>> ids = ChunkParity.biomeIds(biomes);
         ChunkParity.containers = new PalettedContainerFactory(
             Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY), Blocks.AIR.defaultBlockState(), null,
-            Strategy.createForBiomes(ChunkParity.biomeIds(biomes)), biomes.getOrThrow(Biomes.PLAINS), null
+            biomes.getOrThrow(Biomes.PLAINS), Strategy.createForNoiseBiomes(ids), null, Strategy.createForBiomes(ids), null
         );
         featuresPerStep = ChunkGenerator.class.getDeclaredField("featuresPerStep");
         featuresPerStep.setAccessible(true);
@@ -596,7 +592,7 @@ public class FeatureParity {
         for (String biomeName : biomeNames) {
             Holder<Biome> biome = biomes.getOrThrow(ResourceKey.create(Registries.BIOME, Identifier.parse(biomeName)));
             ChunkParity.Generator generator = new ChunkParity.Generator(new NoiseBasedChunkGenerator(new FixedBiomeSource(biome), settings), settings.value(), dimension[0], dimension[1]);
-            RandomState state = RandomState.create(noises, PACK_SEED, generator.settings());
+            RandomState state = RandomState.createForTesting(noises, PACK_SEED, generator.settings());
             ChunkParity.carverChunks.clear();
             for (int[] pos : PACK_CHUNKS) {
                 String prefix = biomeName + " " + pos[0] + "," + pos[1];
@@ -616,7 +612,7 @@ public class FeatureParity {
         for (long seed : ChunkParity.SEEDS) {
             for (String name : DIMENSIONS) {
                 ChunkParity.Generator generator = ChunkParity.generator(lookup, name);
-                RandomState state = RandomState.create(noises, seed, generator.settings());
+                RandomState state = RandomState.createForTesting(noises, seed, generator.settings());
                 ChunkParity.carverChunks.clear();
                 List<int[]> positions = new ArrayList<>(List.of(ChunkParity.CHUNKS));
                 positions.add(new int[] {(int) Math.floorMod(seed * 31L, 41L) - 20, (int) Math.floorMod(seed * 17L, 37L) - 18});

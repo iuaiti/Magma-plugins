@@ -26,7 +26,6 @@ impl Level {
             block,
             fluid,
             collision,
-            instant_nether_portals: false,
         };
         calcite_physics::clip(self, &context)
     }

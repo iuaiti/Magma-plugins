@@ -79,7 +79,7 @@ impl PhantomView for MobCtx<'_> {
 
     fn play_swoop_sound(&mut self, pitch: f32) {
         if !self.data.boolean(SILENT) {
-            let step = Footstep { sound: sound_id(SWOOP_SOUND), volume: SWOOP_VOLUME, pitch, position: self.me.body.position };
+            let step = Footstep { sound: sound_id(SWOOP_SOUND).into(), volume: SWOOP_VOLUME, pitch, position: self.me.body.position };
             self.effects.push(Effect::Sound(step, HOSTILE));
         }
     }

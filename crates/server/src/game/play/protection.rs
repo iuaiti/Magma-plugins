@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_data::damage_tags::BYPASSES_ENCHANTMENTS;
 use calcite_data::reads_loot;
 use calcite_items::{EquipmentSlot, ItemStack};
@@ -12,7 +13,7 @@ const MAX_PROTECTION: f32 = 20.0;
 const PROTECTION_SCALE: f32 = 25.0;
 
 pub fn after_enchantment_protection(damage: f32, protection: f32) -> f32 {
-    damage * (1.0 - protection.clamp(0.0, MAX_PROTECTION) / PROTECTION_SCALE)
+    damage * (1.0 - protection.java_clamp(0.0, MAX_PROTECTION) / PROTECTION_SCALE)
 }
 
 pub fn after_protection(source: &DamageSource, damage: f32, protection: impl FnOnce() -> f32) -> f32 {

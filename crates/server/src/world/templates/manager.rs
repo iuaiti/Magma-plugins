@@ -11,7 +11,7 @@ use calcite_world::read_nbt_file;
 use calcite_worldgen::template::{self as worldgen, decode, decode_file, upgraded};
 
 use super::paths::structure_file;
-use super::{StructureTemplate, nbt};
+use super::{StructureTemplate, TemplateEntity, nbt};
 use crate::log;
 
 pub struct TemplateManager {
@@ -54,10 +54,7 @@ impl TemplateManager {
     }
 
     fn worldgen_template(&mut self, id: &str) -> worldgen::Template {
-        if self.get(id).is_none() {
-            self.cache.insert(id.to_owned(), Some(StructureTemplate::default()));
-        }
-        self.cache.get(id).and_then(Option::as_ref).map(for_worldgen).unwrap_or_default()
+        self.get(id).map(for_worldgen).unwrap_or_default()
     }
 
     pub fn get(&mut self, id: &str) -> Option<&StructureTemplate> {
@@ -68,12 +65,16 @@ impl TemplateManager {
         self.cache.get(id).and_then(Option::as_ref)
     }
 
-    pub fn get_or_create(&mut self, id: &str) -> &mut StructureTemplate {
+    pub fn store(&mut self, id: &str, template: StructureTemplate) {
         worldgen::forget(id);
-        if self.get(id).is_none() {
-            self.cache.insert(id.to_owned(), Some(StructureTemplate::default()));
+        self.cache.insert(id.to_owned(), Some(template));
+    }
+
+    pub fn set_entities(&mut self, id: &str, entities: Vec<TemplateEntity>) {
+        worldgen::forget(id);
+        if let Some(Some(template)) = self.cache.get_mut(id) {
+            template.entities = entities;
         }
-        self.cache.get_mut(id).and_then(Option::as_mut).expect("the template was just created")
     }
 
     pub fn list(&self) -> Vec<String> {

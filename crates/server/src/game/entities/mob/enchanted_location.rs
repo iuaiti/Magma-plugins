@@ -31,7 +31,7 @@ fn equipped(mob: &MobState) -> Vec<(EquipmentSlot, ItemStack)> {
     EquipmentSlot::VALUES.into_iter().filter_map(|slot| mob.equipment.get(slot).filter(|stack| !stack.is_empty()).map(|stack| (slot, stack.clone()))).collect()
 }
 
-fn holds(entity: &Entity, (world, level): (&World, usize), requirement: &calcite_data::LocationCondition, activity: (i32, bool), random: &mut LegacyRandom) -> bool {
+pub(in crate::game::entities::mob) fn holds(entity: &Entity, (world, level): (&World, usize), requirement: &calcite_data::LocationCondition, activity: (i32, bool), random: &mut LegacyRandom) -> bool {
     let place = Place { world, level, size: entity.size() };
     let below = || loaded_block(&place, entity.body.on_pos_below(&place, AFFECTING_OFFSET));
     let loot = |json: &'static str, (enchantment_level, active): (i32, bool), random: &mut LegacyRandom| {
@@ -72,6 +72,7 @@ pub fn changed_block(entity: &mut Entity, around: (&World, usize), random: &mut 
     for (slot, stack) in equipped(mob_mut(&mut entity.behavior)) {
         run_in(entity, (slot, &stack), around, random, effects);
     }
+    super::hostile::sulfur_changed_block(entity, around, random, effects);
 }
 
 pub fn track_block_position(entity: &mut Entity, around: (&World, usize), random: &mut LegacyRandom, effects: &mut Vec<Effect>) {
@@ -122,7 +123,7 @@ pub(super) fn stop_effects_of(mob: &mut MobState, slot: EquipmentSlot, stack: &I
     }
 }
 
-fn deactivate_parts(mob: &mut MobState, parts: &[LocationPart], slot: EquipmentSlot) {
+pub(in crate::game::entities::mob) fn deactivate_parts(mob: &mut MobState, parts: &[LocationPart], slot: EquipmentSlot) {
     for part in parts {
         if let LocationPart::Attribute(effect) = part {
             mob.living.attributes.remove_modifier(effect.attribute, &modifier_id(effect.id, slot));
@@ -130,7 +131,7 @@ fn deactivate_parts(mob: &mut MobState, parts: &[LocationPart], slot: EquipmentS
     }
 }
 
-fn apply_parts(entity: &mut Entity, parts: &'static [LocationPart], applied: &Applied, (place, random): (&Level, &mut LegacyRandom), effects: &mut Vec<Effect>) {
+pub(in crate::game::entities::mob) fn apply_parts(entity: &mut Entity, parts: &'static [LocationPart], applied: &Applied, (place, random): (&Level, &mut LegacyRandom), effects: &mut Vec<Effect>) {
     for part in parts {
         match part {
             LocationPart::Attribute(effect) if applied.became_active => {
@@ -161,7 +162,7 @@ fn apply_effect(entity: &mut Entity, effect: &'static EntityEffect, applied: &Ap
             let volume = volume.sample(&mut entity.random);
             let pitch = pitch.sample(&mut entity.random);
             let source = mob_mut(&mut entity.behavior).sound_source();
-            effects.push(Effect::Sound(Footstep { sound: sound_id(name), volume, pitch, position: entity.body.position }, source));
+            effects.push(Effect::Sound(Footstep { sound: sound_id(name).into(), volume, pitch, position: entity.body.position }, source));
         }
         EntityEffect::Disk(disk) => effects.push(Effect::Disk(Box::new(DiskPlacement {
             disk,

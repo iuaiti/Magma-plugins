@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use crate::outbox::Outbox;
 use calcite_data::attribute_ids::{ATTACK_DAMAGE, ATTACK_KNOCKBACK, ATTACK_SPEED, ENTITY_INTERACTION_RANGE, MOVEMENT_SPEED, SWEEPING_DAMAGE_RATIO};
 use calcite_items::{EquipmentSlot, ItemStack, Patch, Value};
@@ -110,7 +111,7 @@ impl PlayListener {
 
     pub fn attack_strength_scale(&self) -> f32 {
         let scale = (self.attacking.strength_ticker as f32 + STRENGTH_PARTIAL) / self.attack_strength_delay();
-        scale.clamp(0.0, 1.0)
+        scale.java_clamp(0.0, 1.0)
     }
 
     pub fn full_strength(&self) -> bool {

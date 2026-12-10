@@ -38,7 +38,7 @@ const HIGH_CHANCE: Schema = codec_float_range(0.0, 1.0);
 
 static TYPED: Schema = Schema::Dispatch(Dispatch {
     key: "type",
-    kinds: Kinds::Registry("minecraft:block_state_provider_type"),
+    kinds: Kinds::Registry("minecraft:worldgen/block_state_provider_type"),
     cases: &[
         case("minecraft:copy_properties", &Schema::Record(&[required("source", &BLOCK_STATE_PROVIDER)])),
         case(

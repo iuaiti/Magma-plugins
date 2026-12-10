@@ -60,6 +60,6 @@ impl CarvingFilter {
 }
 
 fn distance_to_cube(point: [f64; 3], radius: [f64; 3]) -> f64 {
-    let [x, y, z] = [0, 1, 2].map(|axis| calcite_math::max_f64(0.0, point[axis].abs() - radius[axis]));
+    let [x, y, z] = [0, 1, 2].map(|axis| calcite_math::java_max(0.0, point[axis].abs() - radius[axis]));
     (x * x + y * y + z * z).sqrt()
 }

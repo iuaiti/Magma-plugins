@@ -1,16 +1,18 @@
 mod combine;
-mod interpolated;
 mod islands;
 mod ops;
 mod point;
 mod slice;
 mod spline;
+mod upscale;
 mod volume;
+mod warp;
 
 pub(crate) use spline::MAX_COORDINATES;
 
 pub(crate) use point::{leaky_relu, squeeze};
 pub(crate) use ops::{GradientNode, MapOp, ZipOp, round};
+pub(crate) use upscale::{Upscaler, modify_range};
 
 use crate::context::Field;
 use crate::definition::Metric;
@@ -98,12 +100,26 @@ pub enum Node {
         input: NodeId,
     },
     BlendDensity(NodeId),
-    Interpolated {
+    Upscale {
         input: NodeId,
-        cell_xz: i32,
-        cell_y: i32,
-        inverse_xz: f32,
-        inverse_y: f32,
+        upscaler: Box<Upscaler>,
+    },
+    UpscaleNearest {
+        input: NodeId,
+        cells: [i32; 3],
+    },
+    WarpConst {
+        input: NodeId,
+        offset: [i32; 3],
+    },
+    WarpXz {
+        input: NodeId,
+        offset_x: NodeId,
+        offset_z: NodeId,
+    },
+    Warp {
+        input: NodeId,
+        offsets: [NodeId; 3],
     },
     SliceX(NodeId, i32),
     SliceY(NodeId, i32),
@@ -250,7 +266,11 @@ impl Program {
             Node::External(..)
             | Node::Cache { .. }
             | Node::BlendDensity(_)
-            | Node::Interpolated { .. }
+            | Node::Upscale { .. }
+            | Node::UpscaleNearest { .. }
+            | Node::WarpConst { .. }
+            | Node::WarpXz { .. }
+            | Node::Warp { .. }
             | Node::SliceX(..)
             | Node::SliceY(..)
             | Node::SliceZ(..)

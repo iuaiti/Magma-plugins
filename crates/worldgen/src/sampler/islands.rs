@@ -1,4 +1,5 @@
-use crate::mth::{clamp, max, sqrt};
+use crate::mth::sqrt;
+use calcite_math::{java_clamp, java_max};
 use crate::noise::SimplexNoise;
 
 const ISLAND_THRESHOLD: f32 = -0.9;
@@ -24,8 +25,8 @@ fn height(noise: &SimplexNoise, section_x: i32, section_z: i32) -> f32 {
                     + 9.0;
                 let dx = (sub_x - xo * 2) as f32;
                 let dz = (sub_z - zo * 2) as f32;
-                let candidate = clamp(100.0 - sqrt(dx * dx + dz * dz) * size, -100.0, 80.0);
-                offset = max(offset, candidate);
+                let candidate = java_clamp(100.0 - sqrt(dx * dx + dz * dz) * size, -100.0, 80.0);
+                offset = java_max(offset, candidate);
             }
         }
     }

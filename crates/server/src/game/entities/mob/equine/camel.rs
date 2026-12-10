@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_ai::brain::mobs::camel::{SITDOWN_DURATION_TICKS, STANDUP_DURATION_TICKS, in_pose_transition};
 use calcite_data::GameEvent;
 use calcite_data::entity_data_ids::{CAMEL_DASH, CAMEL_LAST_POSE_CHANGE_TICK};
@@ -8,14 +9,13 @@ use super::super::voice::sound_effect;
 use super::super::wearing::is_saddled;
 use super::super::{mob_mut, state};
 use super::{Breed, Equine, equine};
-use crate::game::entities::data::SynchedData;
+use crate::game::entities::data::{SILENT, SynchedData};
 use crate::game::entities::entity::{Behavior, Entity};
 use crate::game::entities::resize::refit;
 use crate::game::entities::tick::Effect;
 use crate::game::entities::vibration_source;
 use crate::game::entities::wire_values::{long_of, long_value};
 use crate::game::play::body::Footstep;
-use crate::game::sounds::NEUTRAL;
 use crate::physics::Dimensions;
 use crate::world::Level;
 use crate::world::game_events::Context;
@@ -38,7 +38,6 @@ const DASH_COOLDOWN_TICKS: i32 = 55;
 const DASH_MINIMUM_COOLDOWN: i32 = 50;
 const DASH_READY_VOLUME: f32 = 1.0;
 const DASH_READY_PITCH: f32 = 1.0;
-const BLOCK_CENTER: f64 = 0.5;
 const STEP_PITCH: f32 = 1.0;
 const CAMEL_STEP_VOLUME: f32 = 1.0;
 const HUSK_STEP_VOLUME: f32 = 0.4;
@@ -238,13 +237,14 @@ pub fn tick(entity: &mut Entity, level: &Level, effects: &mut Vec<Effect>) {
     if entity.data.boolean(CAMEL_DASH) && cooldown < DASH_MINIMUM_COOLDOWN && settled {
         set_dashing(entity, false);
     }
-    let block = entity.body.block_position();
+    let position = entity.body.position;
+    let silent = entity.data.boolean(SILENT);
+    let source = mob_mut(&mut entity.behavior).sound_source();
     if let Some(camel) = camel_mut(entity).filter(|camel| camel.dash_cooldown > 0) {
         camel.dash_cooldown -= 1;
-        if camel.dash_cooldown == 0 {
-            let position = block.map(|axis| f64::from(axis) + BLOCK_CENTER);
-            let ready = Footstep { sound: breed.own_sound(DASH_READY_SOUND), volume: DASH_READY_VOLUME, pitch: DASH_READY_PITCH, position };
-            effects.push(Effect::Sound(ready, NEUTRAL));
+        if camel.dash_cooldown == 0 && !silent {
+            let ready = Footstep { sound: breed.own_sound(DASH_READY_SOUND).into(), volume: DASH_READY_VOLUME, pitch: DASH_READY_PITCH, position };
+            effects.push(Effect::Sound(ready, source));
         }
     }
     let tick = last_pose_tick(&entity.data);
@@ -279,7 +279,7 @@ pub fn equip_sound(breed: Breed) -> u32 {
 pub fn step_sound(breed: Breed, state: calcite_data::BlockState, position: [f64; 3]) -> Footstep {
     let name = if state.is_in_tag(SAND_STEP_BLOCKS) { STEP_SAND_SOUND } else { STEP_SOUND };
     let volume = if breed == Breed::CamelHusk { HUSK_STEP_VOLUME } else { CAMEL_STEP_VOLUME };
-    Footstep { sound: breed.own_sound(name), volume, pitch: STEP_PITCH, position }
+    Footstep { sound: breed.own_sound(name).into(), volume, pitch: STEP_PITCH, position }
 }
 
 fn lerp(delta: f32, start: f32, end: f32) -> f32 {
@@ -303,7 +303,7 @@ fn body_anchor_y(front: bool, baby: bool, height: f32, scale: f32, (tick, game_t
             (false, true) => (STAND_FRONT_HALF_POINT, STAND_FRONT_FLEX),
             (false, false) => (STAND_BACK_HALF_POINT, STAND_BACK_FLEX),
         };
-        let time = (time as f32).clamp(0.0, duration as f32);
+        let time = (time as f32).java_clamp(0.0, duration as f32);
         let first = time < half as f32;
         let part = if first { time / half as f32 } else { (time - half as f32) / (duration - half) as f32 };
         let flex = difference - flex_offset * drop;

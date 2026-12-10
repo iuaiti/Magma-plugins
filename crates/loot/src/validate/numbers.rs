@@ -1,6 +1,6 @@
 use crate::{FloatExpr, IntExpr, IntProvider, LootFloat, ScoreHolder};
 
-use super::conditions::condition;
+use super::conditions::{can_pass, condition, constant_checked};
 use super::{Checker, FLOATS, INTS, Scope, target_param};
 
 type Validate<T> = fn(&mut Checker<'_>, &Scope, &T);
@@ -38,15 +38,21 @@ fn weighted<T>(checker: &mut Checker<'_>, scope: &Scope, values: &[(T, i32)], va
 
 fn branches<T>(checker: &mut Checker<'_>, scope: &Scope, test: &crate::LootCondition, (on_true, on_false): (&T, &T), validate: Validate<T>) {
     condition(checker, &scope.field("condition"), test);
-    validate(checker, &scope.field("on_true"), on_true);
-    validate(checker, &scope.field("on_false"), on_false);
+    let constant = constant_checked(checker, scope, test);
+    if constant != Some(false) {
+        validate(checker, &scope.field("on_true"), on_true);
+    }
+    if constant != Some(true) {
+        validate(checker, &scope.field("on_false"), on_false);
+    }
 }
 
 fn cases<T>(checker: &mut Checker<'_>, scope: &Scope, cases: &[(crate::LootCondition, T)], default: &T, validate: Validate<T>) {
     for (index, (test, value)) in cases.iter().enumerate() {
         let case = scope.indexed("cases", index);
-        condition(checker, &case.field("condition"), test);
-        validate(checker, &case.field("value"), value);
+        if can_pass(checker, &case, "condition", test) {
+            validate(checker, &case.field("value"), value);
+        }
     }
     validate(checker, &scope.field("default"), default);
 }

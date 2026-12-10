@@ -1,5 +1,5 @@
 use calcite_data::entity_data_ids::CUSHION_DATA_COLOR;
-use calcite_data::{Block, GameEvent, data_serializers};
+use calcite_data::{Block, data_serializers};
 use calcite_nbt::Tag;
 use calcite_data::damage_type_ids::{IN_FIRE, LAVA};
 use calcite_physics::{BooleanOp, CollisionContext, FluidState, collided_along_vector, create, join, outline_shape};
@@ -12,7 +12,7 @@ use super::load_codecs::{block_pos, named};
 use crate::game::value_input::Input;
 use super::entity::{Behavior, Entity};
 use super::tick::Effect;
-use super::{ENTITY_DIE, game_event};
+use super::{ENTITY_DIE, game_event, killed_event};
 use crate::game::play::DamageSource;
 use crate::game::play::body::Footstep;
 use crate::game::sounds::{NEUTRAL, sound_id};
@@ -181,7 +181,7 @@ fn soak(entity: &mut Entity, fluid: FluidState, entity_drops: bool) -> Vec<Effec
     };
     if !entity.silent() {
         let pitch = BURN_PITCH + entity.random.next_float() * BURN_SPREAD;
-        effects.push(Effect::Sound(Footstep { sound: sound_id(BURN_SOUND), volume: BURN_VOLUME, pitch, position: entity.body.position }, NEUTRAL));
+        effects.push(Effect::Sound(Footstep { sound: sound_id(BURN_SOUND).into(), volume: BURN_VOLUME, pitch, position: entity.body.position }, NEUTRAL));
     }
     effects
 }
@@ -245,11 +245,7 @@ pub fn hurt(entity: &mut Entity, source: &DamageSource, (entity_drops, mob_grief
     }
     entity.removed = true;
     let mut effects = vec![Effect::Discard];
-    let causer = source.causing.as_ref().map(|causing| causing.uuid);
-    effects.push(match causer {
-        Some(uuid) => Effect::OwnerGameEvent(GameEvent::named(ENTITY_DIE), entity.body.position, Some(uuid)),
-        None => game_event(entity, ENTITY_DIE),
-    });
+    effects.push(killed_event(entity, source));
     let infinite = source.causing.as_ref().is_some_and(|culprit| culprit.player && culprit.creative);
     effects.extend(drop_item(entity, infinite, entity_drops, false));
     Some(effects)
@@ -265,9 +261,9 @@ pub fn drop_item(entity: &Entity, infinite: bool, entity_drops: bool, struck: bo
     effects
 }
 
-pub fn thunder_hit(entity: &mut Entity, bolt: u128, entity_drops: bool) -> Vec<Effect> {
+pub fn thunder_hit(entity: &mut Entity, entity_drops: bool) -> Vec<Effect> {
     entity.removed = true;
-    let mut effects = vec![Effect::Discard, Effect::OwnerGameEvent(GameEvent::named(ENTITY_DIE), entity.body.position, Some(bolt))];
+    let mut effects = vec![Effect::Discard, game_event(entity, ENTITY_DIE)];
     effects.extend(drop_item(entity, false, entity_drops, true));
     effects
 }
@@ -276,7 +272,7 @@ pub fn sound(entity: &Entity, name: &str) -> Option<Effect> {
     if entity.silent() {
         return None;
     }
-    Some(Effect::Sound(Footstep { sound: sound_id(name), volume: 1.0, pitch: 1.0, position: entity.body.position }, NEUTRAL))
+    Some(Effect::Sound(Footstep { sound: sound_id(name).into(), volume: 1.0, pitch: 1.0, position: entity.body.position }, NEUTRAL))
 }
 
 fn breaking_particles(entity: &Entity) -> Effect {

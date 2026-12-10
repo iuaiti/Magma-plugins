@@ -23,13 +23,13 @@ use crate::game::enchanted_conditions::StruckVictim;
 use crate::game::mace::{DENSITY, Smasher, can_smash, is_mace, smash_bonus};
 use crate::game::play::{Culprit, DamageSource, Shoves, pushing};
 use crate::game::sounds::sound_id;
+use crate::world::destroy_event::destroyed_by;
 
 const KNOCKBACK_SLOWDOWN: f64 = 0.6;
 const BLOCKS: i32 = 4;
 const LIFT: f32 = 0.4;
 const PROGRESS_RANGE_SQUARED: f64 = 1024.0;
 const DOOR_BROKEN_EVENT: i32 = 1021;
-const DESTROY_EVENT: i32 = 2001;
 const EGG_BREAK_SOUND: &str = "minecraft:entity.turtle.egg_break";
 const POOF: &str = "minecraft:poof";
 const POOF_SPEED: f32 = 0.15;
@@ -383,12 +383,14 @@ impl Game {
         }
     }
 
-    pub(super) fn break_door(&mut self, level: usize, door: [i32; 3]) {
+    pub(super) fn break_door(&mut self, level: usize, door: [i32; 3], silent: bool) {
         let world = &mut self.shared.world.levels[level];
         world.remove_block(door);
-        world.level_event(DOOR_BROKEN_EVENT, door, 0);
+        if !silent {
+            world.level_event(DOOR_BROKEN_EVENT, door, 0);
+        }
         let left = world.block(door);
-        world.level_event(DESTROY_EVENT, door, i32::from(left.id()));
+        world.level_event(destroyed_by(silent), door, i32::from(left.id()));
         self.send_level_events(level);
     }
 
@@ -448,18 +450,20 @@ impl Game {
         self.send_level_events(level);
     }
 
-    pub(super) fn remove_block_by_mob(&mut self, level: usize, [x, y, z]: [i32; 3], poofs: &[[f64; 3]]) {
+    pub(super) fn remove_block_by_mob(&mut self, level: usize, [x, y, z]: [i32; 3], poofs: &[[f64; 3]], silent: bool) {
         let world = &mut self.shared.world.levels[level];
         world.remove_block([x, y, z]);
-        let pitch = EGG_BREAK_PITCH + world.random.next_float() * EGG_BREAK_SPREAD;
+        let pitch = (!silent).then(|| EGG_BREAK_PITCH + world.random.next_float() * EGG_BREAK_SPREAD);
         self.send_level_events(level);
         let at = [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
         for poof in poofs {
             let spread = poof.map(|axis| axis as f32);
             self.send_nearby_particles(level, at, &SimpleParticles { particle: particle_id(POOF), position: at, spread, speed: [POOF_SPEED; 3], count: 1 });
         }
-        let position = [f64::from(x) + 0.5, f64::from(y) + 0.5, f64::from(z) + 0.5];
-        let sound = Footstep { sound: sound_id(EGG_BREAK_SOUND), volume: EGG_BREAK_VOLUME, pitch, position };
-        self.play_footstep(level, &sound, BLOCKS, None);
+        if let Some(pitch) = pitch {
+            let position = [f64::from(x) + 0.5, f64::from(y) + 0.5, f64::from(z) + 0.5];
+            let sound = Footstep { sound: sound_id(EGG_BREAK_SOUND).into(), volume: EGG_BREAK_VOLUME, pitch, position };
+            self.play_footstep(level, &sound, BLOCKS, None);
+        }
     }
 }

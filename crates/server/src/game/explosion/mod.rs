@@ -13,7 +13,6 @@ use super::entities::{Behavior, Entity, OrbAwards, mob};
 use super::play::{Culprit, DamageSource};
 use super::sounds::sound_id;
 use super::{Game, send};
-use crate::messages::ConnectionId;
 use crate::world::Level;
 use crate::world::explosion::{Blast, BlastDrops, BlastRules, BlastSpawns, BlockInteraction, Calculator, Cause};
 use crate::world::tnt::Primed;
@@ -85,31 +84,31 @@ pub struct Shaped {
     pub damages: bool,
     pub knockback: Option<f32>,
     pub attributed: bool,
-    pub particles: [&'static [u8]; 2],
+    pub particles: [Option<&'static [u8]>; 2],
     pub block_particles: Vec<(&'static [u8], f32, f32, i32)>,
-    pub sound: SoundHolder,
+    pub sound: Option<SoundHolder>,
 }
 
 struct Shown {
-    particles: [Vec<u8>; 2],
+    particles: [Option<Vec<u8>>; 2],
     block_particles: Vec<(Vec<u8>, f32, f32, i32)>,
-    sound: SoundHolder,
+    sound: Option<SoundHolder>,
 }
 
 fn shown(explosion: &Explosion) -> Shown {
     if let Some(shaped) = &explosion.shaped {
         return Shown {
-            particles: shaped.particles.map(<[u8]>::to_vec),
+            particles: shaped.particles.map(|particle| particle.map(<[u8]>::to_vec)),
             block_particles: shaped.block_particles.iter().map(|&(particle, scaling, speed, weight)| (particle.to_vec(), scaling, speed, weight)).collect(),
             sound: shaped.sound,
         };
     }
     match explosion.wind {
-        Some(wind) => Shown { particles: GUST_PARTICLES.map(particle), block_particles: Vec::new(), sound: SoundHolder::Registered(wind.sound) },
+        Some(wind) => Shown { particles: GUST_PARTICLES.map(|name| Some(particle(name))), block_particles: Vec::new(), sound: Some(SoundHolder::Registered(wind.sound)) },
         None => Shown {
-            particles: [particle(SMALL_PARTICLE), particle(LARGE_PARTICLE)],
+            particles: [Some(particle(SMALL_PARTICLE)), Some(particle(LARGE_PARTICLE))],
             block_particles: BLOCK_PARTICLES.iter().map(|&(name, scaling, speed, weight)| (particle(name), scaling, speed, weight)).collect(),
-            sound: SoundHolder::Registered(EXPLODE_SOUND),
+            sound: Some(SoundHolder::Registered(EXPLODE_SOUND)),
         },
     }
 }
@@ -242,7 +241,7 @@ impl Game {
             cause: indirect,
         };
         let mut positions = self.shared.world.levels[level].exploded_positions(&blast);
-        let knocked = self.hurt_by_explosion(level, &blast, explosion.source.as_ref(), (&damage, harm));
+        self.hurt_by_explosion(level, &blast, explosion.source.as_ref(), (&damage, harm));
         if blast.interacts_with_blocks() {
             self.explode_blocks(level, &blast, &mut positions, &damage);
         }
@@ -250,7 +249,7 @@ impl Game {
             self.shared.world.levels[level].explosion_fire(&positions);
         }
         self.remove_blasted_protectors(level, &damage);
-        self.send_explosion(level, &blast, (positions.len() as i32, &shown(&explosion)), &knocked, !explosion.silent);
+        self.send_explosion(level, &blast, (positions.len() as i32, &shown(&explosion)), explosion.silent);
     }
 
     fn mob_caused(&self, level: usize, source: Option<&Source>, cause: Option<Cause>) -> bool {
@@ -298,9 +297,13 @@ impl Game {
         self.shared.world.levels[level].pop_blast_drops(drops);
     }
 
-    fn send_explosion(&self, level: usize, blast: &Blast, (block_count, shown): (i32, &Shown), knocked: &[(ConnectionId, [f64; 3])], play_sound: bool) {
+    fn send_explosion(&self, level: usize, blast: &Blast, (block_count, shown): (i32, &Shown), silent: bool) {
         let [small, large] = &shown.particles;
         let particle = if blast.is_small() { small } else { large };
+        let sound = shown.sound.filter(|_| !silent).map(|sound| match sound {
+            SoundHolder::Registered(name) => ExplosionSound::Registered(sound_id(name) as i32),
+            SoundHolder::Direct(name, range) => ExplosionSound::Direct(name, range),
+        });
         let block_particles: Vec<ExplosionParticle> = shown
             .block_particles
             .iter()
@@ -314,19 +317,13 @@ impl Game {
             if x * x + y * y + z * z >= PACKET_RANGE {
                 continue;
             }
-            let knockback = knocked.iter().find(|(knocked, _)| *knocked == id).map(|(_, knockback)| *knockback);
             let packet = play::explode(&Explode {
                 center: blast.center,
                 radius: blast.radius,
                 block_count,
-                knockback,
-                particle,
-                sound: match shown.sound {
-                    SoundHolder::Registered(name) => ExplosionSound::Registered(sound_id(name) as i32),
-                    SoundHolder::Direct(name, range) => ExplosionSound::Direct(name, range),
-                },
+                particle: particle.as_deref(),
+                sound,
                 block_particles: &block_particles,
-                play_sound,
             })
             .expect("an identifier fits an explosion packet");
             send(&self.peers[&id].commands, packet);

@@ -58,12 +58,12 @@ impl MobCtx<'_> {
         if self.data.boolean(SILENT) {
             return;
         }
-        let step = Footstep { sound: sound_id(sound), volume, pitch, position: self.me.body.position };
+        let step = Footstep { sound: sound_id(sound).into(), volume, pitch, position: self.me.body.position };
         self.effects.push(Effect::Sound(step, HOSTILE));
     }
 
     fn shulker_event(&mut self, event: &str) {
-        let source = Source { uuid: self.uuid, spectator: false, stepping_carefully: false, dampens_vibrations: false, projectile_owner: None, player: None, stale: false };
+        let source = Source { uuid: self.uuid, spectator: false, stepping_carefully: false, dampens_vibrations: false, projectile_owner: None, player: None, last_damager: None, stale: false };
         self.effects.push(Effect::GameEvent(GameEvent::named(event), self.me.body.position, Context::of(Some(source), None)));
     }
 }

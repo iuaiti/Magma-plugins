@@ -75,7 +75,7 @@ pub fn stung(entity: &mut Entity) -> Option<Footstep> {
     }
     set_flag(&mut entity.data, FLAG_HAS_STUNG, true);
     stop_being_angry(entity, ANGER_SLOT);
-    (!entity.data.boolean(SILENT)).then(|| Footstep { sound: sound_id(STING_SOUND), volume: 1.0, pitch: 1.0, position: entity.body.position })
+    (!entity.data.boolean(SILENT)).then(|| Footstep { sound: sound_id(STING_SOUND).into(), volume: 1.0, pitch: 1.0, position: entity.body.position })
 }
 
 pub fn feed_flower(entity: &mut Entity, player: &Interactor) -> Option<Interacted> {

@@ -1,4 +1,5 @@
 use calcite_protocol::configuration::Serverbound;
+use calcite_protocol::custom_payload::Payload;
 
 use super::login::unexpected_query;
 use super::{Connection, Flow, Phase};
@@ -12,8 +13,7 @@ impl Connection<'_> {
         };
         match packet {
             Serverbound::CookieResponse => self.disconnect(&unexpected_query()),
-            Serverbound::Brand(_)
-            | Serverbound::CustomPayload
+            Serverbound::CustomPayload(Payload::Discarded)
             | Serverbound::Pong
             | Serverbound::CustomClickAction => Flow::Continue,
             packet => {

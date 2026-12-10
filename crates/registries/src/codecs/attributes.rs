@@ -47,7 +47,7 @@ pub fn attribute_value<'a>(decoding: &Decoding, data: &'static EnvironmentAttrib
 
 pub fn operation<'a>(data: &'static EnvironmentAttributeData, input: &'a JsonElement) -> DataResult<'a, &'static str> {
     json::string(input).flat_map(move |name| match OPERATIONS.iter().find(|candidate| **candidate == name) {
-        None => DataResult::error(move || format!("Unknown element name:{name}")),
+        None => DataResult::error(move || format!("Unknown element name: {name}")),
         Some(found) if *found == "override" || argument_schema(data.kind, found).is_some() => DataResult::Success(*found),
         Some(found) => {
             let shown = found.to_uppercase();

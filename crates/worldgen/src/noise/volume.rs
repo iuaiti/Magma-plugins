@@ -71,8 +71,8 @@ impl GradientNoise {
         scratch.prepare(self, volume, scale, fudge);
         let size_y = volume.size_y as usize;
         let mut columns = out.chunks_exact_mut(size_y).enumerate();
-        for z in 0..scratch.zs.len() {
-            for x in 0..scratch.xs.len() {
+        for x in 0..scratch.xs.len() {
+            for z in 0..scratch.zs.len() {
                 let Some((index, column)) = columns.next() else {
                     return;
                 };

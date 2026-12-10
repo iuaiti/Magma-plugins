@@ -84,6 +84,7 @@ pub fn register(out: &mut Vec<(u32, FixFn)>) {
             let saddled = get(horse, "SaddleItem").is_some_and(|saddle| typed(input, Ty::ItemStack, saddle));
             if !saddled && number_bool(get(horse, "Saddle"), false) {
                 set(horse, "SaddleItem", compound([("id", string("minecraft:saddle")), ("Count", Tag::Byte(1)), ("Damage", Tag::Short(0))]));
+                remove(horse, "Saddle");
             }
         });
     }));

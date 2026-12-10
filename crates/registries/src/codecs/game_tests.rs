@@ -20,19 +20,9 @@ pub struct GameRules;
 fn rule_value<'a>(decoding: &Decoding, name: &str, input: &'a JsonElement) -> DataResult<'a, Value> {
     let path = name.strip_prefix("minecraft:").unwrap_or(name);
     match game_rules().iter().find(|rule| rule.name == path).map(|rule| rule.kind) {
-        Some(GameRuleKind::Int { min, max, .. }) => int_value(min, max, input),
+        Some(GameRuleKind::Int(rule)) => json::int(input).flat_map(move |value| DataResult::from_result(rule.check(value))).map(Value::Int),
         _ => decode(decoding, &Schema::Bool, input),
     }
-}
-
-fn int_value(min: i32, max: i32, input: &JsonElement) -> DataResult<'_, Value> {
-    json::int(input).flat_map(move |value| {
-        if (min..=max).contains(&value) {
-            DataResult::Success(Value::Int(value))
-        } else {
-            DataResult::error(move || format!("Value {value} outside of range [{min}:{max}]"))
-        }
-    })
 }
 
 impl Custom for GameRules {

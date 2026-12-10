@@ -126,7 +126,7 @@ impl PlayListener {
         let view = view_vector(x_rot, y_rot);
         let to = std::array::from_fn(|axis| from[axis] + view[axis] * distance);
         let collision = self.collision_context();
-        let context = ClipContext { from, to, block: ClipBlock::Outline, fluid, collision: &collision, instant_nether_portals: false };
+        let context = ClipContext { from, to, block: ClipBlock::Outline, fluid, collision: &collision };
         calcite_physics::clip(&shared.world.levels[self.level], &context)
     }
 

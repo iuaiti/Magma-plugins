@@ -1,5 +1,5 @@
 mod behaviors;
-mod entities;
+mod finishing;
 mod fluids;
 mod igniting;
 mod placing;
@@ -7,19 +7,20 @@ mod remainder;
 mod tools;
 mod wither_skull;
 
-pub use wither_skull::is_wither_skull;
+use std::borrow::Cow;
 
 use super::game_events::Context;
-use calcite_data::{BlockState, Direction};
-use calcite_items::ItemStack;
+use calcite_data::{BlockState, DispenseBehavior, Direction, dispense_behaviors, entry_id};
+use calcite_items::{DispenseHolder, ItemStack};
 use calcite_random::RandomSource;
 
 use super::Level;
 use super::block_entities::{Data, type_name};
 use super::blocks::Pos;
-use super::interaction::facing;
+use super::interaction::{Effect, facing};
 
 const DROPPER: &str = "minecraft:dropper";
+const DISPENSE_BEHAVIOR_REGISTRY: &str = "minecraft:dispense_behavior";
 const DISPENSE_FAILED: i32 = 1001;
 const BLOCK_ACTIVATE: &str = "minecraft:block_activate";
 const DISPENSED: i32 = 1000;
@@ -34,12 +35,11 @@ const LIFT: f64 = 0.2;
 const ACCURACY: f64 = 6.0;
 const DEVIATION: f64 = 0.017_227_5;
 
-pub use entities::{EntityDispense, Reach};
-
-pub enum Dispensed {
-    Kept(ItemStack),
-    Deferred,
-    Unported,
+pub enum Outcome {
+    Success,
+    Replaced(ItemStack),
+    Failure,
+    Stopped,
 }
 
 #[derive(Clone, Copy)]
@@ -52,6 +52,43 @@ pub struct Source {
 impl Source {
     pub fn target(self) -> Pos {
         self.facing.relative(self.pos)
+    }
+
+    pub fn center(self) -> [f64; 3] {
+        self.pos.map(|axis| f64::from(axis) + CENTER)
+    }
+
+    pub fn toward_facing(self, distance: f64) -> [f64; 3] {
+        let step = self.facing.offset().map(f64::from);
+        let center = self.center();
+        std::array::from_fn(|axis| center[axis] + distance * step[axis])
+    }
+}
+
+pub use fluids::{Pouring, pouring};
+
+pub struct DispenseRequest {
+    pub source: Source,
+    pub stack: ItemStack,
+    pub behaviors: Cow<'static, [DispenseBehavior]>,
+}
+
+fn behaviors_of(stack: &ItemStack, dropper: bool) -> Cow<'static, [DispenseBehavior]> {
+    if dropper {
+        let id = entry_id(DISPENSE_BEHAVIOR_REGISTRY, DROPPER).expect("the dropper's dispense behavior is a required registry entry");
+        return Cow::Borrowed(dispense_behaviors(id));
+    }
+    if !placing::item_enabled(stack) {
+        return Cow::Borrowed(&[DispenseBehavior::DropItem]);
+    }
+    item_dispense_behaviors(stack)
+}
+
+pub fn item_dispense_behaviors(stack: &ItemStack) -> Cow<'static, [DispenseBehavior]> {
+    match stack.dispense_behavior() {
+        Some(DispenseHolder::Registered(id)) => Cow::Borrowed(dispense_behaviors(id)),
+        Some(DispenseHolder::Inline(tag)) => Cow::Owned(calcite_registries::parse_dispense_behaviors(&tag)),
+        None => Cow::Borrowed(&[]),
     }
 }
 
@@ -74,9 +111,7 @@ impl Level {
         let items = container.items.clone();
         let Some(slot) = self.random_slot(&items) else {
             self.level_event(DISPENSE_FAILED, pos, 0);
-            if !dropper {
-                self.block_game_event(BLOCK_ACTIVATE, pos, Context::of(None, Some(state)));
-            }
+            self.block_game_event(BLOCK_ACTIVATE, pos, Context::of(None, Some(state)));
             return;
         };
         let Some(stack) = items[slot].clone() else {
@@ -85,14 +120,12 @@ impl Level {
         let Some(facing) = facing(state) else {
             return;
         };
+        let behaviors = behaviors_of(&stack, dropper);
         let source = Source { pos, facing, slot };
-        let remaining = if dropper { self.drop_into(source, stack) } else { self.dispense_item(source, stack) };
-        if let Dispensed::Kept(remaining) = remaining {
-            self.store_dispensed(source, remaining);
-        }
+        self.queue_effect(Effect::Dispense(Box::new(DispenseRequest { source, stack, behaviors })));
     }
 
-    fn store_dispensed(&mut self, source: Source, remaining: ItemStack) {
+    pub fn store_dispensed(&mut self, source: Source, remaining: ItemStack) {
         if let Some(item) = self
             .block_entity_mut(source.pos)
             .and_then(|entity| entity.container_mut())
@@ -115,24 +148,6 @@ impl Level {
             }
         }
         chosen
-    }
-
-    fn drop_into(&mut self, source: Source, stack: ItemStack) -> Dispensed {
-        let own = self.inventory_at(source.pos);
-        let Some(mut into) = self.container_at_block(source.target()) else {
-            return Dispensed::Kept(self.dispense_default(source, stack));
-        };
-        let mut kept = stack.clone();
-        if self.add_item(own, &mut into, stack.copy_with_count(1), Some(source.facing.opposite())).is_none() {
-            kept.count -= 1;
-        }
-        Dispensed::Kept(kept)
-    }
-
-    fn spit(&mut self, source: Source, mut stack: ItemStack) -> ItemStack {
-        let thrown = stack.split(1);
-        self.spawn_item(source.pos, source.facing, thrown);
-        stack
     }
 
     pub(in crate::world) fn spawn_item(&mut self, pos: Pos, facing: Direction, stack: ItemStack) {

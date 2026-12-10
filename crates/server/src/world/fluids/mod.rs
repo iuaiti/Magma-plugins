@@ -35,9 +35,10 @@ static BLUE_ICE: LazyLock<Block> = LazyLock::new(|| named("minecraft:blue_ice"))
 static OBSIDIAN: LazyLock<Block> = LazyLock::new(|| named("minecraft:obsidian"));
 static COBBLESTONE: LazyLock<Block> = LazyLock::new(|| named("minecraft:cobblestone"));
 static BASALT: LazyLock<Block> = LazyLock::new(|| named("minecraft:basalt"));
+static BRITTLE_ICE: LazyLock<Block> = LazyLock::new(|| named("minecraft:brittle_ice"));
 
 pub use buckets::{Emptying, FLUID_PICKUP, Poured};
-pub use contact::FluidContact;
+pub use contact::{FluidContact, FluidTag};
 
 pub fn water() -> FluidType {
     *WATER
@@ -72,7 +73,7 @@ impl Level {
     }
 
     fn can_convert_to_source(&self, kind: FluidType) -> bool {
-        if kind.is_same(*WATER) { self.fluids.water_conversion } else { self.fluids.lava_conversion }
+        if kind == *WATER { self.fluids.water_conversion } else { self.fluids.lava_conversion }
     }
 
     pub fn fluid_tick_delay(&self, kind: FluidType) -> i32 {
@@ -132,6 +133,9 @@ impl Level {
     }
 
     fn should_spread_liquid(&mut self, kind: FluidType, pos: Pos) -> bool {
+        if kind.is_water() {
+            return self.water_stays_liquid(pos);
+        }
         if !kind.is_lava() {
             return true;
         }
@@ -149,6 +153,14 @@ impl Level {
                 self.fizz(pos);
                 return false;
             }
+        }
+        true
+    }
+
+    fn water_stays_liquid(&mut self, pos: Pos) -> bool {
+        if HORIZONTAL.iter().any(|direction| self.block(direction.opposite().relative(pos)).block() == *BLUE_ICE) {
+            self.set_block(pos, BRITTLE_ICE.default_state(), UPDATE_ALL);
+            return false;
         }
         true
     }

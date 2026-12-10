@@ -40,37 +40,37 @@ pub const FROG_VARIANT: Schema = Schema::Record(&[ASSET_ID, SPAWN_CONDITIONS]);
 pub const FROG_VARIANT_NETWORK: Schema = Schema::Record(&[ASSET_ID]);
 
 const WOLF_SOUNDS: Schema = Schema::Record(&[
-    required("ambient_sound", &SOUND_EVENT),
-    required("death_sound", &SOUND_EVENT),
-    required("growl_sound", &SOUND_EVENT),
-    required("hurt_sound", &SOUND_EVENT),
-    required("pant_sound", &SOUND_EVENT),
-    required("whine_sound", &SOUND_EVENT),
-    required("step_sound", &SOUND_EVENT),
+    optional("ambient_sound", &SOUND_EVENT),
+    optional("death_sound", &SOUND_EVENT),
+    optional("growl_sound", &SOUND_EVENT),
+    optional("hurt_sound", &SOUND_EVENT),
+    optional("pant_sound", &SOUND_EVENT),
+    optional("whine_sound", &SOUND_EVENT),
+    optional("step_sound", &SOUND_EVENT),
 ]);
 const CAT_SOUNDS: Schema = Schema::Record(&[
-    required("ambient_sound", &SOUND_EVENT),
-    required("stray_ambient_sound", &SOUND_EVENT),
-    required("hiss_sound", &SOUND_EVENT),
-    required("hurt_sound", &SOUND_EVENT),
-    required("death_sound", &SOUND_EVENT),
-    required("eat_sound", &SOUND_EVENT),
-    required("beg_for_food_sound", &SOUND_EVENT),
-    required("purr_sound", &SOUND_EVENT),
-    required("purreow_sound", &SOUND_EVENT),
+    optional("ambient_sound", &SOUND_EVENT),
+    optional("stray_ambient_sound", &SOUND_EVENT),
+    optional("hiss_sound", &SOUND_EVENT),
+    optional("hurt_sound", &SOUND_EVENT),
+    optional("death_sound", &SOUND_EVENT),
+    optional("eat_sound", &SOUND_EVENT),
+    optional("beg_for_food_sound", &SOUND_EVENT),
+    optional("purr_sound", &SOUND_EVENT),
+    optional("purreow_sound", &SOUND_EVENT),
 ]);
 const PIG_SOUNDS: Schema = Schema::Record(&[
-    required("ambient_sound", &SOUND_EVENT),
-    required("hurt_sound", &SOUND_EVENT),
-    required("death_sound", &SOUND_EVENT),
-    required("step_sound", &SOUND_EVENT),
-    required("eat_sound", &SOUND_EVENT),
+    optional("ambient_sound", &SOUND_EVENT),
+    optional("hurt_sound", &SOUND_EVENT),
+    optional("death_sound", &SOUND_EVENT),
+    optional("step_sound", &SOUND_EVENT),
+    optional("eat_sound", &SOUND_EVENT),
 ]);
 const CHICKEN_SOUNDS: Schema = Schema::Record(&[
-    required("ambient_sound", &SOUND_EVENT),
-    required("hurt_sound", &SOUND_EVENT),
-    required("death_sound", &SOUND_EVENT),
-    required("step_sound", &SOUND_EVENT),
+    optional("ambient_sound", &SOUND_EVENT),
+    optional("hurt_sound", &SOUND_EVENT),
+    optional("death_sound", &SOUND_EVENT),
+    optional("step_sound", &SOUND_EVENT),
 ]);
 
 pub const WOLF_SOUND_VARIANT: Schema = Schema::Record(&[required("adult_sounds", &WOLF_SOUNDS), required("baby_sounds", &WOLF_SOUNDS)]);

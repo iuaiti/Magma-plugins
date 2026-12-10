@@ -28,20 +28,40 @@ const DUG: &[&str] = &["execute if block 2 -60 0 dirt"];
 const CLEARED: &[&str] = &["setblock 1 -60 0 air", "clear @s", "gamemode survival"];
 
 pub fn compare(vanilla: SocketAddr, ours: SocketAddr) -> Vec<String> {
-    compare_scenarios((vanilla, None), (ours, None), GROUP, &[(OPERATOR, refused)])
+    compare_scenarios(
+        (vanilla, None),
+        (ours, None),
+        GROUP,
+        &[(OPERATOR, refused_place), (OPERATOR, refused_throw), (OPERATOR, refused_dig), (OPERATOR, recovered)],
+    )
 }
 
-fn refused(session: &mut Session) {
+fn broken() -> Sequence {
+    Sequence::starting_at(-3)
+}
+
+fn refused_place(session: &mut Session) {
     session.transcript.confirm_teleports = true;
     commands::run(session, SCENE);
-    let broken = Sequence::starting_at(-3);
-    session.step("places a block with a negative sequence", &[broken.place_on_top(GROUND)], SETTLE);
+    session.step("places a block with a negative sequence", &[broken().place_on_top(GROUND)], SETTLE);
+}
+
+fn refused_throw(session: &mut Session) {
+    session.transcript.confirm_teleports = true;
     commands::run(session, PLACED);
     commands::run(session, SNOWBALL);
-    session.step("throws a snowball with a negative sequence", &[broken.use_item(MAIN_HAND, AHEAD)], SETTLE);
+    session.step("throws a snowball with a negative sequence", &[broken().use_item(MAIN_HAND, AHEAD)], SETTLE);
+}
+
+fn refused_dig(session: &mut Session) {
+    session.transcript.confirm_teleports = true;
     commands::run(session, THROWN);
     commands::run(session, CREATIVE);
-    session.step("breaks a block with a negative sequence", &[broken.start(DIRT)], SETTLE);
+    session.step("breaks a block with a negative sequence", &[broken().start(DIRT)], SETTLE);
+}
+
+fn recovered(session: &mut Session) {
+    session.transcript.confirm_teleports = true;
     commands::run(session, DUG);
     let hand = Sequence::default();
     session.step("places a block with a sequence", &[hand.place_on_top(GROUND)], SETTLE);

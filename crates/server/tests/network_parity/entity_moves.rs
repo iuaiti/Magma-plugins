@@ -20,7 +20,7 @@ struct Place {
 }
 
 struct Path {
-    stepped: bool,
+    stepped: Option<bool>,
     points: Vec<Point>,
 }
 
@@ -74,7 +74,7 @@ impl Places {
             (play_out::MOVE_ENTITY_ROT, Some(place)) => {
                 let ground = reader.bool().expect("on ground");
                 let rotation = [reader.u8().expect("y rotation"), reader.u8().expect("x rotation")];
-                (Path { stepped: false, points: vec![place.position] }, rotation, ground)
+                (Path { stepped: None, points: vec![place.position] }, rotation, ground)
             }
             (_, Some(place)) => shifted(id, &mut reader, place),
         };
@@ -86,8 +86,9 @@ impl Places {
         }
         let kind = match (still, path.stepped) {
             (true, _) => "in place",
-            (false, true) => "stepped",
-            (false, false) => "linear",
+            (false, Some(true)) => "stepped at once",
+            (false, Some(false)) => "stepped",
+            (false, None) => "linear",
         };
         let points: Vec<[f64; 3]> = path.points.iter().map(|point| point.map(|axis| axis as f64 / TRUNCATION_STEPS)).collect();
         Some(format!("entity {entity} moves {kind} {points:?} rotation {} {} ground {ground}", rotation[0], rotation[1]))
@@ -99,7 +100,8 @@ fn shifted(id: i32, reader: &mut Reader, place: Place) -> (Path, [u8; 2], bool) 
     let ground = properties & ON_GROUND != 0;
     let steps = (properties as u32 >> STEP_COUNT_SHIFT) as i32;
     let mut at = place.position;
-    let points = deltas(reader, steps)
+    let (start, deltas) = deltas(reader, steps);
+    let points = deltas
         .into_iter()
         .map(|delta| {
             at = [0, 1, 2].map(|axis| at[axis] + i64::from(delta[axis]));
@@ -111,7 +113,7 @@ fn shifted(id: i32, reader: &mut Reader, place: Place) -> (Path, [u8; 2], bool) 
     } else {
         place.rotation
     };
-    (Path { stepped: steps > 0, points }, rotation, ground)
+    (Path { stepped: start, points }, rotation, ground)
 }
 
 fn synced(reader: &mut Reader) -> (Path, [u8; 2], bool) {
@@ -124,9 +126,9 @@ fn synced(reader: &mut Reader) -> (Path, [u8; 2], bool) {
                 at
             })
             .collect();
-        Path { stepped: true, points }
+        Path { stepped: Some(reader.bool().expect("start immediately")), points }
     } else {
-        Path { stepped: false, points: vec![point(reader)] }
+        Path { stepped: None, points: vec![point(reader)] }
     };
     let rotation = packed_rotation(reader);
     (path, rotation, reader.bool().expect("on ground"))
@@ -140,7 +142,7 @@ fn unplaced(id: i32, mut reader: Reader) -> Option<String> {
     let properties = reader.varint().expect("move properties");
     let on_ground = properties & ON_GROUND != 0;
     let steps = (properties as u32 >> STEP_COUNT_SHIFT) as i32;
-    let deltas = deltas(&mut reader, steps);
+    let (_, deltas) = deltas(&mut reader, steps);
     let still = deltas.iter().all(|delta| *delta == [0; 3]);
     match (id == play_out::MOVE_ENTITY_POS_ROT, still) {
         (false, true) => None,
@@ -153,17 +155,19 @@ fn unplaced(id: i32, mut reader: Reader) -> Option<String> {
     }
 }
 
-fn deltas(reader: &mut Reader, steps: i32) -> Vec<[i16; 3]> {
+fn deltas(reader: &mut Reader, steps: i32) -> (Option<bool>, Vec<[i16; 3]>) {
     let short = |reader: &mut Reader| reader.u16().expect("delta") as i16;
     if steps <= 0 {
-        return vec![[short(reader), short(reader), short(reader)]];
+        return (None, vec![[short(reader), short(reader), short(reader)]]);
     }
-    (0..steps)
+    let start = reader.bool().expect("start immediately");
+    let deltas = (0..steps)
         .map(|_| {
             reader.varint().expect("step ticks");
             [short(reader), short(reader), short(reader)]
         })
-        .collect()
+        .collect();
+    (Some(start), deltas)
 }
 
 fn turn(on_ground: bool, reader: &mut Reader) -> String {

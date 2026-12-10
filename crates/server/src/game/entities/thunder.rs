@@ -143,7 +143,7 @@ impl Game {
         }
         if super::cushion::is_cushion(entity) {
             let position = entity.body.position;
-            let effects = super::cushion::thunder_hit(entity, hit.bolt, self.shared.world.rules.boolean(ENTITY_DROPS));
+            let effects = super::cushion::thunder_hit(entity, self.shared.world.rules.boolean(ENTITY_DROPS));
             self.apply_entity_effects(level, id, position, effects);
             return;
         }

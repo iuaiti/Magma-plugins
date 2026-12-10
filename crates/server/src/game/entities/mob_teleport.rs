@@ -70,9 +70,11 @@ fn teleported(entity: &Entity, old: [f64; 3], directional: bool) -> Vec<Effect> 
         Effect::ToTrackers(play::entity_event(entity.id, TELEPORT_EVENT)),
         game_event_on(entity, GameEvent::named(TELEPORT_GAME_EVENT), old, None),
     ];
-    let position = entity.body.position;
-    let (sound, source) = if super::mob::is_fox(entity) { (FOX_TELEPORT_SOUND, NEUTRAL) } else { (TELEPORT_SOUND, PLAYERS) };
-    effects.push(Effect::Sound(Footstep { sound: sound_id(sound), volume: 1.0, pitch: 1.0, position }, source));
+    if !entity.silent() {
+        let position = entity.body.position;
+        let (sound, source) = if super::mob::is_fox(entity) { (FOX_TELEPORT_SOUND, NEUTRAL) } else { (TELEPORT_SOUND, PLAYERS) };
+        effects.push(Effect::Sound(Footstep { sound: sound_id(sound).into(), volume: 1.0, pitch: 1.0, position }, source));
+    }
     if directional {
         let origin = block_pos(old);
         effects.push(Effect::LevelEvent(DIRECTIONAL_PARTICLES, origin, pack_difference(origin, block_pos(entity.body.position))));

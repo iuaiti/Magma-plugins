@@ -1,0 +1,8 @@
+{
+  "type": "minecraft:chest",
+  "pools": [
+    {"rolls": 1, "entries": [{"type": "minecraft:item", "name": "minecraft:stick", "modifier": [
+      {"type": "minecraft:copy_custom_data", "source": "block_entity", "ops": [{"source": "id", "target": "id", "op": "replace"}]}
+    ]}]}
+  ]
+}

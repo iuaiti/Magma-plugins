@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_data::damage_tags::{IS_EXPLOSION, IS_FIRE};
 
 use crate::game::value_input::Input;
@@ -73,8 +74,8 @@ pub fn load(cart: &mut MinecartState, input: &mut Input) {
         }
         CartKind::Tnt => {
             cart.fuse.ticks = input.int_or("fuse", UNLIT);
-            cart.fuse.power = input.float_or("explosion_power", DEFAULT_POWER).clamp(0.0, MAX_FACTOR);
-            cart.fuse.speed_factor = input.float_or("explosion_speed_factor", DEFAULT_SPEED_FACTOR).clamp(0.0, MAX_FACTOR);
+            cart.fuse.power = input.float_or("explosion_power", DEFAULT_POWER).java_clamp(0.0, MAX_FACTOR);
+            cart.fuse.speed_factor = input.float_or("explosion_speed_factor", DEFAULT_SPEED_FACTOR).java_clamp(0.0, MAX_FACTOR);
         }
         CartKind::Hopper => cart.enabled = input.boolean_or("Enabled", true),
         CartKind::Spawner => cart.spawner = Some(Box::new(cart.spawner.as_deref().cloned().unwrap_or_default().load(input.tag))),
@@ -197,7 +198,7 @@ pub fn prime(entity: &mut Entity, ignited_by: Option<Option<u128>>, effects: &mu
     }
     effects.push(Effect::ToTrackers(calcite_protocol::play::entity_event(entity.id, PRIME_EVENT)));
     if !silent {
-        effects.push(Effect::Sound(Footstep { sound: sound_id(PRIMED_SOUND), volume: 1.0, pitch: 1.0, position }, BLOCKS));
+        effects.push(Effect::Sound(Footstep { sound: sound_id(PRIMED_SOUND).into(), volume: 1.0, pitch: 1.0, position }, BLOCKS));
     }
 }
 

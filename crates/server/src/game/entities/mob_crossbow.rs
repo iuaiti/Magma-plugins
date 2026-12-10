@@ -301,7 +301,7 @@ impl Game {
         if let Some(state) = mob::state(shooter)
             && !shooter.data.boolean(super::data::SILENT)
         {
-            let step = Footstep { sound: mob::sound_id(SHOOT_SOUND), volume: 1.0, pitch, position: shooter.body.position };
+            let step = Footstep { sound: mob::sound_id(SHOOT_SOUND).into(), volume: 1.0, pitch, position: shooter.body.position };
             self.play_footstep(level, &step, state.sound_source(), None);
         }
         Some(projectile)

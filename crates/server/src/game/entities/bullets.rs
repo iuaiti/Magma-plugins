@@ -38,7 +38,7 @@ fn aim_at(store: &Entities, players: &[PlayerMark], target: u128) -> Option<Aim>
 }
 
 fn sound(entity: &Entity, name: &str) -> Option<Effect> {
-    let step = Footstep { sound: sound_id(name), volume: 1.0, pitch: 1.0, position: entity.body.position };
+    let step = Footstep { sound: sound_id(name).into(), volume: 1.0, pitch: 1.0, position: entity.body.position };
     (!entity.data.boolean(SILENT)).then_some(Effect::Sound(step, HOSTILE))
 }
 
@@ -61,7 +61,7 @@ pub fn tick(entity: &mut Entity, airspace: &LevelAirspace, (owner, party): (Opti
             {
                 effects.push(Effect::MomentumDeflect(target, owner, normalize(entity.last_known_speed)));
             }
-            let strike = Strike { target: struck.entity.target, damage_type: MOB_PROJECTILE.get(), amount: DAMAGE, owner, motion: [dx, dz], burn_ticks: None };
+            let strike = Strike { target: struck.entity.target, damage_type: MOB_PROJECTILE.get(), amount: DAMAGE, owner, motion: [dx, dz], burn_ticks: None, weapon: None };
             effects.push(Effect::BulletStrike(Box::new(strike)));
         }
         HitResult::Block(block) => {

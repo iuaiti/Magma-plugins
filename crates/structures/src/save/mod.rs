@@ -20,7 +20,6 @@ use crate::references::{References, chunk_from_key, chunk_key};
 use template::{load_jigsaw, load_template, save_jigsaw, save_template};
 
 const MAX_REFERENCE_DISTANCE: i32 = 8;
-const INVALID: &str = "INVALID";
 
 pub enum Problem {
     Error(String),
@@ -141,11 +140,6 @@ fn regenerated_monument(pieces: Vec<Piece>, seed: i64, chunk: [i32; 2]) -> Vec<P
 impl StructureStart {
     pub fn save(&self, chunk: [i32; 2]) -> Compound {
         let mut tag = Writer::default();
-        if !self.is_valid() {
-            tag.string("id", INVALID);
-            return tag.0;
-        }
-        tag.string("id", structures()[self.structure].name);
         tag.int("ChunkX", chunk[0]);
         tag.int("ChunkZ", chunk[1]);
         tag.int("references", self.references);
@@ -153,12 +147,7 @@ impl StructureStart {
         tag.0
     }
 
-    pub fn load(tag: &Compound, seed: i64, problems: &mut Vec<Problem>) -> Option<StructureStart> {
-        let id = tag.string("id").unwrap_or_default();
-        let Some(structure) = structure_index(id) else {
-            problems.push(Problem::Error(format!("Unknown stucture id: {id}")));
-            return None;
-        };
+    pub fn load(structure: usize, tag: &Compound, seed: i64, problems: &mut Vec<Problem>) -> Option<StructureStart> {
         let chunk = [tag.int("ChunkX").unwrap_or(0), tag.int("ChunkZ").unwrap_or(0)];
         let references = tag.int("references").unwrap_or(0);
         let mut pieces: Vec<Piece> = tag
@@ -170,11 +159,14 @@ impl StructureStart {
                 _ => None,
             })
             .collect();
+        if pieces.is_empty() {
+            let class = structures()[structure].kind.java_class();
+            let identity = (structure as u32).wrapping_mul(0x9E37_79B1) >> 1;
+            problems.push(Problem::Error(format!("Structure net.minecraft.world.level.levelgen.structure.structures.{class}@{identity:x} had no pieces")));
+            return None;
+        }
         if matches!(structures()[structure].kind, crate::definition::StructureKind::OceanMonument) {
             pieces = regenerated_monument(pieces, seed, chunk);
-        }
-        if pieces.is_empty() {
-            return Some(StructureStart::invalid(structure, chunk));
         }
         Some(StructureStart::new(structure, chunk, references, pieces))
     }
@@ -212,8 +204,7 @@ pub fn load_structures(tag: &Compound, chunk: [i32; 2], seed: i64, problems: &mu
             continue;
         };
         let start = match start {
-            Tag::Compound(start) if start.string("id") == Some(INVALID) => Some(StructureStart::invalid(structure, chunk)),
-            Tag::Compound(start) => StructureStart::load(start, seed, problems),
+            Tag::Compound(start) => StructureStart::load(structure, start, seed, problems),
             _ => None,
         };
         starts.extend(start);

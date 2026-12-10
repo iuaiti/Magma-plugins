@@ -20,9 +20,9 @@ impl PredicateDef {
             PredicateDef::AnyOf(parts) => parts.iter().any(|part| part.test(region, position)),
             PredicateDef::MatchingBlocks { offset: at, blocks } => blocks.contains(region.block(offset(position, *at))),
             PredicateDef::MatchingBlockTag { offset: at, tag } => tag.contains(region.block(offset(position, *at))),
-            PredicateDef::MatchingFluids { offset: at, fluids } => {
-                let kind = region.fluid(offset(position, *at)).kind;
-                fluids.members().contains(&kind)
+            PredicateDef::MatchingFluids { offset: at, fluids, state } => {
+                let tested = offset(position, *at);
+                fluids.members().contains(&region.fluid(tested).kind) && state.matches(region.block(tested).fluid_state())
             }
             PredicateDef::Solid { offset: at } => is_solid(region.block(offset(position, *at))),
             PredicateDef::Replaceable { offset: at } => can_be_replaced(region.block(offset(position, *at))),
@@ -50,6 +50,7 @@ impl PredicateDef {
                 }
                 true
             }
+            PredicateDef::BelowHeightmap(kind) => position[1] < region.height(*kind, position[0], position[2]),
         }
     }
 }

@@ -124,7 +124,7 @@ pub fn think_with(
         Some(reins) => &mut reins.movement,
         None => &mut controls.movement,
     };
-    own_movement.set_in_water(wetness.touching_water);
+    own_movement.set_in_water(wetness.in_water());
     super::fauna::set_turtle_steering(mob_kind, own_movement, baby);
     if matches!(mob_kind, MobKind::Guardian(_)) {
         own_movement.style = calcite_ai::MoveStyle::Guardian { phase: tick_count.wrapping_add(*id) };

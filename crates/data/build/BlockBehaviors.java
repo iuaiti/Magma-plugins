@@ -71,7 +71,7 @@ public class BlockBehaviors {
         {"onPlace", new Class<?>[] {BlockState.class, Level.class, BlockPos.class, BlockState.class, boolean.class}},
         {"affectNeighborsAfterRemoval", new Class<?>[] {BlockState.class, ServerLevel.class, BlockPos.class, boolean.class}},
         {"updateIndirectNeighbourShapes", new Class<?>[] {BlockState.class, LevelAccessor.class, BlockPos.class, int.class, int.class}},
-        {"spawnAfterBreak", new Class<?>[] {BlockState.class, ServerLevel.class, BlockPos.class, ItemStack.class, boolean.class}},
+        {"spawnAfterBreak", new Class<?>[] {BlockState.class, ServerLevel.class, BlockPos.class, ItemStack.class, boolean.class, Entity.class}},
         {"spawnDestroyParticles", new Class<?>[] {Level.class, BlockPos.class, BlockState.class}},
         {"spawnDestroyByEntityParticles", new Class<?>[] {Level.class, Entity.class, BlockPos.class, BlockState.class}},
     };

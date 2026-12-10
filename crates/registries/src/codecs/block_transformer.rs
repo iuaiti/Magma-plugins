@@ -2,17 +2,15 @@ use super::common::SOUND_EVENT;
 use super::positions::DIRECTION;
 use super::state_providers::BLOCK_STATE_PROVIDER;
 use crate::schema::{ListShape, NON_NEGATIVE_INT, Preset, Schema, defaulted, list, optional, required};
-use crate::value::Value;
 
 const PARTICLES: Schema = Schema::Enum(&["none", "scrape", "wax_on", "wax_off"]);
 const DROP_STRATEGIES: Schema = Schema::Enum(&["clicked_face", "from_middle"]);
 const TRANSFORM_TYPES: Schema = Schema::Enum(&["single_block", "copper_chest"]);
 const FACES: Schema = list(&DIRECTION);
-const EMPTY_SOUND: Preset = Preset::Built(|| Value::Reference("minecraft:intentionally_empty".to_owned()));
 
 pub const TRANSFORM: Schema = Schema::Record(&[
     required("block_state_provider", &BLOCK_STATE_PROVIDER),
-    defaulted("sound", &SOUND_EVENT, EMPTY_SOUND),
+    optional("sound", &SOUND_EVENT),
     defaulted("particle", &PARTICLES, Preset::Str("none")),
     defaulted("disallowed_faces", &FACES, Preset::EmptyList),
     optional("loot", &Schema::Identifier),

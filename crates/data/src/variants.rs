@@ -52,12 +52,12 @@ pub struct SoundVariant {
     pub registry: &'static str,
     pub key: &'static str,
     pub adult: &'static [(&'static str, &'static str)],
-    pub baby: &'static [(&'static str, &'static str)],
+    pub baby: Option<&'static [(&'static str, &'static str)]>,
 }
 
 pub fn variant_sound(registry: &str, key: &str, baby: bool, sound: &str) -> Option<&'static str> {
     let variant = variants().sounds.iter().find(|variant| variant.registry == registry && variant.key == key)?;
-    let set = if baby && !variant.baby.is_empty() { variant.baby } else { variant.adult };
+    let set = variant.baby.filter(|_| baby).unwrap_or(variant.adult);
     set.iter().find(|(name, _)| *name == sound).map(|(_, event)| *event)
 }
 

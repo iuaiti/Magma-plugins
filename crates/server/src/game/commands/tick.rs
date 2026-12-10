@@ -132,7 +132,7 @@ fn sprint(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {
 }
 
 fn stop_sprinting(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {
-    if !game.stop_sprinting() {
+    if !game.stop_sprinting(&context.source) {
         return Err(failure("commands.tick.sprint.stop.fail", Vec::new()));
     }
     game.send_success(&context.source, || message("commands.tick.sprint.stop.success", Vec::new()), true);
@@ -142,7 +142,7 @@ fn stop_sprinting(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {
 fn freeze<const FROZEN: bool>(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {
     if FROZEN {
         if game.shared.tick_rate.sprinting() {
-            game.stop_sprinting();
+            game.stop_sprinting(&context.source);
         }
         if game.shared.tick_rate.stepping() {
             game.stop_stepping();

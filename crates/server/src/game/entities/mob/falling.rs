@@ -26,18 +26,6 @@ pub struct RiderFall {
     pub impact: Impact,
 }
 
-pub fn after_move(entity: &mut Entity, place: &Place, effects: &mut Vec<Effect>) {
-    let landed = entity.body.take_landed();
-    entity.finish_wading(&place.world.levels[place.level], effects);
-    let in_water = entity.in_water();
-    entity.body.settle_swim(in_water);
-    if let Some(landing) = landed
-        && !entity.in_water()
-    {
-        land(entity, &landing, place, effects);
-    }
-}
-
 pub fn land(entity: &mut Entity, landing: &Landing, place: &Place, effects: &mut Vec<Effect>) {
     let later = entity.body.swap_last_climbable(landing.climbed);
     fall_on_landing(entity, landing, place, effects);
@@ -47,16 +35,12 @@ pub fn land(entity: &mut Entity, landing: &Landing, place: &Place, effects: &mut
 fn fall_on_landing(entity: &mut Entity, landing: &Landing, place: &Place, effects: &mut Vec<Effect>) {
     let block = place.world.block_state(place.level, landing.pos);
     let safe = mob_mut(&mut entity.behavior).living.attributes.value(SAFE_FALL_DISTANCE);
-    if landing.before > 0.0 {
-        effects.push(Effect::ChangedBlock);
-    }
-    if landing.before > 0.0
-        && let Some(particles) = fall_particles(landing.before, safe, block, landing.pos, entity.body.position)
-    {
-        effects.push(Effect::Nearby(particles.packet, particles.position));
-    }
-    entity.body.fall_distance = landing.distance;
     if landing.distance > 0.0 {
+        effects.push(Effect::ChangedBlock);
+        if let Some(particles) = fall_particles(landing.distance, safe, block, landing.pos, entity.body.position) {
+            effects.push(Effect::Nearby(particles.packet, particles.position));
+        }
+        entity.body.fall_distance = landing.distance;
         let fall = fall_on(block, landing.distance, false);
         super::fall_on::fall_on_block(entity, fall, landing.pos, place, effects);
         let affected = hit_ground_state(place.world, place.level, entity.body.support(), block);
@@ -92,7 +76,7 @@ pub fn cause_fall_damage(entity: &mut Entity, fallen: &Impact, place: &Place, ef
     }
     if super::hostile::is_breeze(entity) && super::hostile::breeze_lands_loudly(fallen.distance) && !entity.data.boolean(SILENT) {
         let source = state(entity).expect("only mobs fall as mobs").sound_source();
-        let step = Footstep { sound: sound_id(super::hostile::BREEZE_LAND_SOUND), volume: FALL_VOLUME, pitch: FALL_PITCH, position: entity.body.position };
+        let step = Footstep { sound: sound_id(super::hostile::BREEZE_LAND_SOUND).into(), volume: FALL_VOLUME, pitch: FALL_PITCH, position: entity.body.position };
         effects.push(Effect::Sound(step, source));
     }
     let impact = &Impact { distance: distance_past_impulse(entity, fallen.distance), ..*fallen };
@@ -126,7 +110,7 @@ fn play_fall_sounds(entity: &Entity, damage: i32, place: &Place, effects: &mut V
     let source = state(entity).expect("only mobs fall as mobs").sound_source();
     let position = entity.body.position;
     let voice = fall_voice_of(entity, damage > BIG_FALL_DAMAGE);
-    effects.push(Effect::Sound(Footstep { sound: sound_id(voice), volume: FALL_VOLUME, pitch: FALL_PITCH, position }, source));
+    effects.push(Effect::Sound(Footstep { sound: sound_id(voice).into(), volume: FALL_VOLUME, pitch: FALL_PITCH, position }, source));
     play_block_fall_sound(entity, place, effects);
 }
 

@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_random::{RandomSource, pick_weighted};
 
 use crate::feature::defs::{FloatDef, HeightDef, Weighted};
@@ -22,7 +23,7 @@ impl FloatDef {
         match *self {
             FloatDef::Constant(value) => value,
             FloatDef::Uniform { min, max } => random.next_float() * (max - min) + min,
-            FloatDef::ClampedNormal { mean, deviation, min, max } => normal(random, mean, deviation).clamp(min, max),
+            FloatDef::ClampedNormal { mean, deviation, min, max } => normal(random, mean, deviation).java_clamp(min, max),
             FloatDef::Trapezoid { min, max, plateau } => {
                 let range = max - min;
                 let plateau_start = (range - plateau) / 2.0;

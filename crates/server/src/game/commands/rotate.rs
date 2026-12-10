@@ -1,3 +1,4 @@
+use super::super::entities::Behavior;
 use super::super::{Game, Listener};
 use super::super::play::Relatives;
 use super::super::text::Text;
@@ -42,6 +43,9 @@ fn rotate(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {
         Target::Entity(level, id) => {
             if let Some(entity) = game.entities[level].member_or_limb_mut(id) {
                 entity.body.force_rotation([y_rot, x_rot], relatives);
+                if let Behavior::Mob(mob) = &mut entity.behavior {
+                    mob.living.look_overridden = true;
+                }
             }
         }
     }

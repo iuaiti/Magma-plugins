@@ -1,6 +1,6 @@
 use std::ops::{Add, Div, Mul, Sub};
 
-use crate::mth::{max, min};
+use calcite_math::{java_max, java_min};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Interval {
@@ -48,8 +48,8 @@ impl Interval {
         let mut high = f32::NEG_INFINITY;
         for interval in intervals {
             if !interval.is_nai() {
-                low = min(interval.min, low);
-                high = max(interval.max, high);
+                low = java_min(interval.min, low);
+                high = java_max(interval.max, high);
             }
         }
         if high < low {
@@ -67,7 +67,7 @@ impl Interval {
         } else if second.is_nan() {
             Interval::exact(first)
         } else {
-            Interval::of(min(first, second), max(first, second))
+            Interval::of(java_min(first, second), java_max(first, second))
         }
     }
 
@@ -89,7 +89,7 @@ impl Interval {
         if left.is_nai() || right.is_nai() {
             Interval::NAI
         } else {
-            Interval::of(min(left.min, right.min), min(left.max, right.max))
+            Interval::of(java_min(left.min, right.min), java_min(left.max, right.max))
         }
     }
 
@@ -97,7 +97,7 @@ impl Interval {
         if left.is_nai() || right.is_nai() {
             Interval::NAI
         } else {
-            Interval::of(max(left.min, right.min), max(left.max, right.max))
+            Interval::of(java_max(left.min, right.min), java_max(left.max, right.max))
         }
     }
 
@@ -110,7 +110,7 @@ impl Interval {
         } else if input.max <= low {
             Interval::of(low, low)
         } else {
-            Interval::of(max(input.min, low), min(input.max, high))
+            Interval::of(java_max(input.min, low), java_min(input.max, high))
         }
     }
 
@@ -118,11 +118,11 @@ impl Interval {
         if input.is_nai() {
             return Interval::NAI;
         }
-        let high = max(input.min.abs(), input.max.abs());
+        let high = java_max(input.min.abs(), input.max.abs());
         if input.contains(0.0) {
             Interval::of(0.0, high)
         } else {
-            Interval::of(min(input.min.abs(), input.max.abs()), high)
+            Interval::of(java_min(input.min.abs(), input.max.abs()), high)
         }
     }
 
@@ -130,11 +130,11 @@ impl Interval {
         if input.is_nai() {
             return Interval::NAI;
         }
-        let high = max(input.min * input.min, input.max * input.max);
+        let high = java_max(input.min * input.min, input.max * input.max);
         if input.contains(0.0) {
             Interval::of(0.0, high)
         } else {
-            Interval::of(min(input.min * input.min, input.max * input.max), high)
+            Interval::of(java_min(input.min * input.min, input.max * input.max), high)
         }
     }
 
@@ -148,7 +148,7 @@ impl Interval {
             !low.is_nan() && !high.is_nan(),
             "Monotonic operator should not produce NaN"
         );
-        Interval::of(min(low, high), max(low, high))
+        Interval::of(java_min(low, high), java_max(low, high))
     }
 
     pub fn lerp(alpha: Interval, first: Interval, second: Interval) -> Interval {
@@ -204,8 +204,8 @@ impl Mul for Interval {
         let max_min = mul_bound(self.max, right.min);
         let max_max = mul_bound(self.max, right.max);
         Interval::of(
-            min(min(min_min, min_max), min(max_min, max_max)),
-            max(max(min_min, min_max), max(max_min, max_max)),
+            java_min(java_min(min_min, min_max), java_min(max_min, max_max)),
+            java_max(java_max(min_min, min_max), java_max(max_min, max_max)),
         )
     }
 }

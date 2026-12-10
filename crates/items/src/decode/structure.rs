@@ -319,7 +319,7 @@ fn case_index<'a>(by: DispatchKey, cases: &'static [Case], tag: &'a Tag) -> Data
         }),
         DispatchKey::Name => codec::string(tag).flat_map(move |name| match position(&name) {
             Some(index) => DataResult::Success(index),
-            None => DataResult::error(move || format!("Unknown element name:{name}")),
+            None => DataResult::error(move || format!("Unknown element name: {name}")),
         }),
     }
 }

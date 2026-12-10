@@ -42,7 +42,7 @@ pub struct DropChances;
 fn slot(name: &str) -> DataResult<'_, &'static str> {
     match SLOTS.iter().find(|known| **known == name) {
         Some(known) => DataResult::Success(known),
-        None => DataResult::error(move || format!("Unknown element name:{name}")),
+        None => DataResult::error(move || format!("Unknown element name: {name}")),
     }
 }
 

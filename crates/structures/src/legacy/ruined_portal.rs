@@ -81,12 +81,13 @@ fn find_suitable_y(ctx: &mut Context, placement: PortalPlacement, air_pocket: bo
     let start = start_y(ctx, tuning, placement, air_pocket, surface_y, bb.y_span());
     let corners = [[bb.min_x, bb.min_z], [bb.max_x, bb.min_z], [bb.min_x, bb.max_z], [bb.max_x, bb.max_z]];
     let columns = corners.map(|[x, z]| ctx.dimension.base_column(x, z));
-    let heightmap = heightmap(placement);
+    let on_ocean_floor = placement == PortalPlacement::OnOceanFloor;
     let mut projected = start;
     while projected > min_y {
         let mut on_ground = 0;
         for column in &columns {
-            if heightmap.is_opaque(column.block(projected)) {
+            let matches = if on_ocean_floor { column.is_solid(projected) } else { !column.is_empty(projected) };
+            if matches {
                 on_ground += 1;
                 if on_ground == tuning.corners_on_ground {
                     return projected;

@@ -3,21 +3,24 @@ mod census;
 mod collector;
 mod outcomes;
 
-use calcite_data::BlockState;
+use calcite_data::{BlockState, FluidType};
 use calcite_data::damage_type_ids::{IN_FIRE, LAVA};
+use calcite_data::game_rule_ids::PLAYERS_NETHER_PORTAL_DEFAULT_DELAY;
 use calcite_physics::CollisionContext;
 
 use self::collector::{Action, Collector, Deferred, InsideEffect};
+use crate::game::freezing::frozen_for;
 use crate::game::play::{DamageSource, EffectInstance};
 use crate::game::play::body::{Body, Footstep, Place};
 use crate::physics::{Intersection, Movement, Walker};
 use crate::world::World;
+use crate::world::portal_kind::resets_player_fall;
 use crate::world::game_events::Source;
 
 const LEGACY_OFFSET: f32 = 0.2;
 const FIRE_IGNITE_TICKS: i32 = 160;
 const LAVA_IGNITE_TICKS: i32 = 300;
-const TICKS_TO_FREEZE: i32 = 140;
+const BLOCK_FREEZE_TICKS: i32 = 1;
 const LAVA_DAMAGE: f32 = 4.0;
 const BURN_VOLUME: f32 = 0.4;
 const BURN_PITCH: f32 = 2.0;
@@ -25,6 +28,7 @@ const BURN_SPREAD: f32 = 0.4;
 const EXTINGUISH_VOLUME: f32 = 0.7;
 const EXTINGUISH_PITCH: f32 = 1.6;
 const EXTINGUISH_SPREAD: f32 = 0.4;
+const EXTINGUISH_COOLDOWN: i32 = 20;
 const BURN_SOUND: &str = "minecraft:entity.generic.burn";
 const EXTINGUISH_SOUND: &str = "minecraft:entity.generic.extinguish_fire";
 
@@ -45,6 +49,7 @@ pub enum Outcome {
     Pressed([i32; 3], BlockState, Source),
     Shriek([i32; 3], Source),
     LightOre([i32; 3]),
+    CrackIce([i32; 3]),
     StampEgg([i32; 3]),
     SensorStep([i32; 3], [f64; 3], Source),
     Splash([f64; 3]),
@@ -77,6 +82,8 @@ pub trait Insider {
     fn invulnerable_to(&self, source: &DamageSource) -> bool;
     fn add_effect(&mut self, effect: EffectInstance);
     fn silent(&self) -> bool;
+    fn extinguish_cooldown(&self) -> i32;
+    fn set_extinguish_cooldown(&mut self, ticks: i32);
 
     fn plays_sounds_silently(&self) -> bool {
         self.silent()
@@ -109,6 +116,10 @@ pub trait Insider {
     }
 
     fn held_by_webs(&self) -> bool {
+        true
+    }
+
+    fn held_by_powder_snow(&self) -> bool {
         true
     }
 
@@ -153,8 +164,11 @@ pub trait Insider {
         true
     }
 
-
     fn poison_bee(&mut self) {}
+
+    fn visited_fluid(&mut self, kind: FluidType);
+
+    fn accumulate_fall(&mut self, _movement_y: f64, _pos: [i32; 3]) {}
 }
 
 pub struct Surroundings<'a> {
@@ -167,15 +181,16 @@ pub struct Surroundings<'a> {
 }
 
 pub struct Survey {
-    stepped_on: Option<([i32; 3], BlockState)>,
+    effect_pos: [i32; 3],
+    effect_state: BlockState,
     intersections: Vec<Intersection>,
+    fall: Option<f64>,
 }
 
-pub fn survey(body: &Body, around: &Surroundings, movements: &[Movement], every_block: bool) -> Survey {
-    let stepped_on = body.on_ground.then(|| {
-        let pos = body.on_pos_below(&around.place, LEGACY_OFFSET);
-        (pos, around.world.block_state(around.level, pos))
-    });
+pub fn survey(body: &Body, around: &Surroundings, movements: &[Movement], every_block: bool, accumulate: bool) -> Survey {
+    let effect_pos = body.on_pos_below(&around.place, LEGACY_OFFSET);
+    let effect_state = around.world.block_state(around.level, effect_pos);
+    let fall = accumulate.then(|| movements.iter().fold(0.0, |y, movement| y + (movement.to[1] - movement.from[1])));
     let walker = Walker { world: around.world, level: around.level, size: around.place.size, context: around.context };
     let intersections = match walker.quiet_chunk(movements) {
         Some(chunk) if !every_block => {
@@ -184,12 +199,12 @@ pub fn survey(body: &Body, around: &Surroundings, movements: &[Movement], every_
         }
         _ => walker.intersections(movements),
     };
-    Survey { stepped_on, intersections }
+    Survey { effect_pos, effect_state, intersections, fall }
 }
 
 pub fn apply_block_effects(insider: &mut impl Insider, around: &Surroundings, survey: Survey) {
-    if let Some((pos, state)) = survey.stepped_on {
-        blocks::step_on(insider, around, pos, state);
+    if insider.body().on_ground {
+        blocks::step_on(insider, around, survey.effect_pos, survey.effect_state);
     }
     let was_on_fire = insider.on_fire();
     let was_freezing = insider.ticks_frozen() > 0;
@@ -206,6 +221,9 @@ pub fn apply_block_effects(insider: &mut impl Insider, around: &Surroundings, su
             break;
         }
         apply(insider, around, action);
+    }
+    if let Some(movement_y) = survey.fall {
+        insider.accumulate_fall(movement_y, survey.effect_pos);
     }
     if in_rain(insider.body(), around) {
         clear_fire(insider);
@@ -231,10 +249,17 @@ fn inside(insider: &mut impl Insider, around: &Surroundings, at: &Intersection, 
         if insider.reports_entered(at.state) {
             insider.outcome(Outcome::EnteredBlock(at.state));
         }
+        if at.centered {
+            insider.body_mut().reset_fall();
+        }
+        if insider.player() && resets_player_fall(at.state, around.world.rules.int(PLAYERS_NETHER_PORTAL_DEFAULT_DELAY) == 0) {
+            insider.body_mut().reset_fall();
+        }
     }
     if at.fluid {
         collector.advance_step(at.step);
         let fluid = calcite_physics::FluidState::of(at.state);
+        insider.visited_fluid(at.state.fluid_state().kind());
         if fluid.is_lava() {
             collector.apply(InsideEffect::ClearFreeze);
             collector.apply(InsideEffect::LavaIgnite);
@@ -250,8 +275,7 @@ fn apply(insider: &mut impl Insider, around: &Surroundings, action: Action) {
         Action::Effect(InsideEffect::Freeze) => {
             insider.set_in_powder_snow();
             if insider.can_freeze() {
-                let ticks = TICKS_TO_FREEZE.min(insider.ticks_frozen() + 1);
-                insider.set_ticks_frozen(ticks);
+                insider.set_ticks_frozen(frozen_for(insider.ticks_frozen(), BLOCK_FREEZE_TICKS));
             }
         }
         Action::Effect(InsideEffect::ClearFreeze) => insider.set_ticks_frozen(0),
@@ -321,7 +345,7 @@ fn lava_hurt(insider: &mut impl Insider) {
     if insider.hurt(&DamageSource::of(LAVA.get()), LAVA_DAMAGE) && insider.lava_hurt_sound() && !insider.silent() {
         let pitch = BURN_PITCH + insider.next_float() * BURN_SPREAD;
         let sound = Footstep {
-            sound: crate::game::sounds::sound_id(BURN_SOUND),
+            sound: crate::game::sounds::sound_id(BURN_SOUND).into(),
             volume: BURN_VOLUME,
             pitch,
             position: insider.body().position,
@@ -332,9 +356,16 @@ fn lava_hurt(insider: &mut impl Insider) {
 }
 
 fn extinguish_sound(insider: &mut impl Insider) {
+    if insider.extinguish_cooldown() > 0 {
+        return;
+    }
+    insider.set_extinguish_cooldown(EXTINGUISH_COOLDOWN);
+    if insider.silent() {
+        return;
+    }
     let pitch = EXTINGUISH_PITCH + (insider.next_float() - insider.next_float()) * EXTINGUISH_SPREAD;
     let sound = Footstep {
-        sound: crate::game::sounds::sound_id(EXTINGUISH_SOUND),
+        sound: crate::game::sounds::sound_id(EXTINGUISH_SOUND).into(),
         volume: EXTINGUISH_VOLUME,
         pitch,
         position: insider.body().position,

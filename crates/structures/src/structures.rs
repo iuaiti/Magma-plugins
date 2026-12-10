@@ -1,4 +1,3 @@
-use calcite_data::Direction;
 
 use crate::context::{Context, Logged};
 use crate::definition::{StructureDef, StructureKind};
@@ -57,10 +56,8 @@ fn nether_fossil<'g>(ctx: &mut Context, height: &HeightDef) -> Option<Stub<'g>> 
     let mut y = ctx.dimension.sample_height(height, &mut ctx.random);
     let column = ctx.dimension.base_column(block_x, block_z);
     while y > sea_level {
-        let current = column.block(y);
         y -= 1;
-        let below = column.block(y);
-        if current.is_air() && (below.block() == soul_sand() || below.is_face_sturdy(Direction::Up)) {
+        if column.is_empty(y + 1) && column.is_solid(y) {
             break;
         }
     }
@@ -69,8 +66,4 @@ fn nether_fossil<'g>(ctx: &mut Context, height: &HeightDef) -> Option<Stub<'g>> 
     }
     let position = [block_x, y, block_z];
     Some(Stub::new(position, move |ctx| nether_fossil_pieces(ctx, position)))
-}
-
-fn soul_sand() -> calcite_data::Block {
-    calcite_data::Block::from_name("minecraft:soul_sand").expect("soul sand is a block")
 }

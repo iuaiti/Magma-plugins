@@ -218,7 +218,7 @@ pub fn attack_sound(entity: &Entity) -> Option<(Footstep, i32)> {
     if !is_axolotl(entity) || entity.data.boolean(SILENT) {
         return None;
     }
-    Some((Footstep { sound: sound_id(ATTACK_SOUND), volume: 1.0, pitch: 1.0, position: entity.body.position }, NEUTRAL))
+    Some((Footstep { sound: sound_id(ATTACK_SOUND).into(), volume: 1.0, pitch: 1.0, position: entity.body.position }, NEUTRAL))
 }
 
 pub fn used_food(held: &ItemStack) -> Held {

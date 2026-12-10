@@ -80,7 +80,7 @@ impl<'a> Dimension<'a> {
         match self.generator {
             Generator::Noise { state, noise, .. } => noise.base_column(state, [x, z], [self.min_y, self.height]),
             Generator::Flat(terrain) => terrain.base_column([self.min_y, self.height]),
-            Generator::Debug(_) => NoiseColumn { min_y: 0, blocks: Vec::new() },
+            Generator::Debug(_) => NoiseColumn::new(self.min_y, 0),
         }
     }
 

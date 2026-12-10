@@ -39,8 +39,8 @@ public class AquaticParity {
         PrintStream out = System.out;
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
-        for (Fluid water : List.of(Fluids.WATER, Fluids.FLOWING_WATER)) {
-            MobShell.set(water.builtInRegistryHolder(), Holder.Reference.class, "tags", Set.of(FluidTags.WATER));
+        for (Fluid water : List.of(Fluids.WATER)) {
+            VillageShell.bind(water.builtInRegistryHolder(), Set.of(FluidTags.WATER));
         }
         int ticks = Integer.parseInt(args[1]);
         try {

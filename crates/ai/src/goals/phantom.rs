@@ -5,7 +5,8 @@ use crate::combat::{CombatTargeting, CombatView, Combatant};
 use crate::controls::{Controlled, MoveStyle};
 use crate::flags::{Flag, Flags};
 use crate::mob::{body_box, boxes_intersect};
-use crate::rotation::{clamp, degrees_difference};
+use crate::rotation::degrees_difference;
+use calcite_math::java_clamp;
 use crate::selector::{Goal, reduced_tick_delay};
 
 pub const PHANTOM_START_SPEED: f32 = 0.1;
@@ -257,9 +258,11 @@ impl<C: PhantomView> Goal<C> for PhantomSweepAttackGoal {
         mob.set_move_target([x, y + f64::from(target.size[1]) * 0.5, z]);
         let reach = inflated(own_box(mob), [BITE_REACH; 3]);
         if boxes_intersect(reach, body_box(target.position, target.size)) {
-            mob.hurt_target(target.id);
             mob.set_phase(PhantomPhase::Circle);
-            mob.bite_event();
+            if mob.line_of_sight(&target) {
+                mob.hurt_target(target.id);
+                mob.bite_event();
+            }
         } else if mob.horizontal_collision() || mob.hurt_recently() {
             mob.set_phase(PhantomPhase::Circle);
         }
@@ -346,7 +349,7 @@ impl<C: PhantomView> Goal<C> for PhantomCircleAroundAnchorGoal {
 
 fn approach(current: f32, target: f32, step: f32) -> f32 {
     let step = step.abs();
-    if current < target { clamp(current + step, current, target) } else { clamp(current - step, target, current) }
+    if current < target { java_clamp(current + step, current, target) } else { java_clamp(current - step, target, current) }
 }
 
 fn approach_degrees(current: f32, target: f32, step: f32) -> f32 {

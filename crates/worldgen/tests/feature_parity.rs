@@ -69,6 +69,7 @@ impl Lists {
 #[test]
 fn features_match_vanilla() {
     calcite_parity::install_reference();
+    calcite_registries::install_vanilla();
     let mut out = Vec::new();
     let mut lists = Lists::new();
     for seed in SEEDS {

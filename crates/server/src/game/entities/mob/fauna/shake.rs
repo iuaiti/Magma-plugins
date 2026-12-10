@@ -119,6 +119,6 @@ fn shake_sound(entity: &mut Entity, effects: &mut Vec<Effect>) {
     if entity.data.boolean(SILENT) {
         return;
     }
-    let sound = Footstep { sound: sound_id(SHAKE_SOUND), volume: SOUND_VOLUME, pitch, position: entity.body.position };
+    let sound = Footstep { sound: sound_id(SHAKE_SOUND).into(), volume: SOUND_VOLUME, pitch, position: entity.body.position };
     effects.push(Effect::Sound(sound, NEUTRAL));
 }

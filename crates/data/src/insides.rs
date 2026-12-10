@@ -39,6 +39,7 @@ pub enum StepRule {
     RedstoneOre,
     TurtleEgg,
     SculkSensor,
+    BrittleIce,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -2,7 +2,7 @@ use calcite_java::float_to_string;
 
 use super::checked::Checked;
 use super::noise::NOISE;
-use super::positions::{DIMENSION_MAX_Y, DIMENSION_MIN_Y, VEC3I};
+use super::positions::{DIMENSION_MAX_Y, DIMENSION_MIN_Y, VEC3I, VERTICAL_ANCHOR};
 use crate::schema::{
     DOUBLE, Dispatch, FLOAT, Field, INT, Kinds, ListShape, POSITIVE_INT, Preset, Schema, case, codec_double_range, codec_float_range, codec_int_range, defaulted, holder, list,
     non_empty_list, required,
@@ -14,6 +14,7 @@ pub const NOISE_VALUE: Schema = codec_float_range(-1_000_000.0, 1_000_000.0);
 pub const AXIS: Schema = Schema::Enum(&["x", "y", "z"]);
 pub const METRICS: [&str; 4] = ["euclidean", "euclidean_squared", "manhattan", "chebyshev"];
 pub const TILINGS: [&str; 3] = ["clamp_to_edge", "repeat", "mirrored_repeat"];
+pub const UPSCALE_MODES: [&str; 5] = ["nearest_neighbor", "interpolate_linear", "interpolate_cosine", "interpolate_cubic", "b_spline_cubic"];
 
 pub static DENSITY_FUNCTION: Schema = holder(DENSITY_FUNCTION_REGISTRY, &DENSITY_FUNCTION_DIRECT);
 pub static DENSITY_FUNCTION_DIRECT: Schema = Schema::Either(&NOISE_VALUE, &TYPED);
@@ -42,19 +43,54 @@ static SPLINE_POINTS: Schema = non_empty_list(&SPLINE_POINT);
 static MULTIPOINT: Schema = Schema::Record(&[function("coordinate"), required("points", &SPLINE_POINTS)]);
 pub static SPLINE: Schema = Schema::Either(&FLOAT, &MULTIPOINT);
 
+static GRADIENT_COORDINATE: Schema = Schema::Either(&INT, &VERTICAL_ANCHOR);
 static GRADIENT_FIELDS: [Field; 6] = [
     required("axis", &AXIS),
     defaulted("tiling", &Schema::Enum(&TILINGS), Preset::Str("clamp_to_edge")),
-    required("from_coordinate", &INT),
-    required("to_coordinate", &INT),
+    required("from_coordinate", &GRADIENT_COORDINATE),
+    required("to_coordinate", &GRADIENT_COORDINATE),
     required("from_value", &NOISE_VALUE),
     required("to_value", &NOISE_VALUE),
 ];
 static CLAMP_FIELDS: [Field; 3] = [function("input"), required("min", &NOISE_VALUE), required("max", &NOISE_VALUE)];
 static INTERVAL_FIELDS: [Field; 3] = [function("input"), required("thresholds", &list(&NOISE_VALUE)), required("functions", &FUNCTIONS)];
+static UPSCALE_AXIS: Schema = Schema::Record(&[required("mode", &Schema::Enum(&UPSCALE_MODES)), required("cell_size", &codec_int_range(1, 64))]);
+static DOMAIN_WARP_FIELDS: [Field; 4] = [
+    function("input"),
+    defaulted("offset_x", &DENSITY_FUNCTION, ZERO),
+    defaulted("offset_y", &DENSITY_FUNCTION, ZERO),
+    defaulted("offset_z", &DENSITY_FUNCTION, ZERO),
+];
 
 fn gradient(value: &Value) -> Option<String> {
-    (value.at(2).int() == value.at(3).int()).then(|| "from_coordinate cannot be equal to to_coordinate".to_owned())
+    let (from, to) = (value.at(2), value.at(3));
+    if from == to {
+        return Some("from_coordinate cannot be equal to to_coordinate".to_owned());
+    }
+    let axis = value.at(0).text();
+    let absolute = |coordinate: &Value| matches!(coordinate, Value::First(_));
+    (axis != "y" && !(absolute(from) && absolute(to))).then(|| format!("Cannot use vertical anchor for {axis} axis"))
+}
+
+fn is_zero(function: &Value) -> bool {
+    let Value::Inline(direct) = function else {
+        return false;
+    };
+    let value = match &**direct {
+        Value::First(value) => value.float(),
+        Value::Second(typed) => match typed.case() {
+            (0, body) => body.at(0).float(),
+            _ => return false,
+        },
+        _ => return false,
+    };
+    value.to_bits() == 0
+}
+
+fn domain_warp(value: &Value) -> Option<String> {
+    (1..4)
+        .all(|field| is_zero(value.at(field)))
+        .then(|| "At least one of offset_x, offset_y, or offset_z must be specified".to_owned())
 }
 
 fn clamp(value: &Value) -> Option<String> {
@@ -135,7 +171,11 @@ static TYPED: Schema = Schema::Dispatch(Dispatch {
         case("minecraft:interval_select", &Schema::Custom(&Checked { fields: &INTERVAL_FIELDS, check: interval })),
         case("minecraft:cache", &INPUT),
         case("minecraft:blend_density", &INPUT),
-        case("minecraft:interpolated", &Schema::Record(&[function("input"), required("cell_size_xz", &POSITIVE_INT), required("cell_size_y", &POSITIVE_INT)])),
+        case(
+            "minecraft:upscale",
+            &Schema::Record(&[function("input"), required("x", &UPSCALE_AXIS), required("y", &UPSCALE_AXIS), required("z", &UPSCALE_AXIS)]),
+        ),
+        case("minecraft:domain_warp", &Schema::Custom(&Checked { fields: &DOMAIN_WARP_FIELDS, check: domain_warp })),
         case("minecraft:slice", &Schema::Record(&[required("axis", &AXIS), required("coordinate", &INT), function("input")])),
         case(
             "minecraft:find_top_surface",

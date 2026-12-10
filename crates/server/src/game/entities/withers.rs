@@ -35,7 +35,7 @@ const WITHER_AMPLIFIER: i32 = 1;
 
 impl Game {
     pub(in crate::game) fn spawn_lasting_at_location(&mut self, level: usize, stack: ItemStack, position: [f64; 3]) {
-        if stack.is_empty() {
+        if !super::drop::spawnable(&stack) {
             return;
         }
         if let Some(mut entity) = item_entity(&self.shared, position, None, stack, PICKUP_DELAY) {
@@ -112,10 +112,10 @@ impl Game {
     }
 
     pub(in crate::game) fn wither_break_blocks(&mut self, level: usize, id: i32, area: &WitherBreak) {
-        let Some(source) = self.entities[level].get(id).map(super::vibration_source) else {
+        let Some((source, silent)) = self.entities[level].get(id).map(|wither| (super::vibration_source(wither), wither.silent())) else {
             return;
         };
-        self.shared.world.levels[level].wither_break_blocks(area.min, area.max, source, area.event);
+        self.shared.world.levels[level].wither_break_blocks(area.min, area.max, source, area.event, silent);
         self.send_level_events(level);
     }
 

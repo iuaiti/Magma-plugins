@@ -6,18 +6,17 @@ use calcite_items::ItemStack;
 use calcite_physics::CollisionContext;
 
 use super::super::Level;
-use super::super::blocks::{Pos, UPDATE_ALL, UPDATE_ALL_IMMEDIATE, named};
-use super::super::interaction::{NotPorted, PlaceContext, can_be_replaced, can_survive, has_tag, state_for_placement, unobstructed, update_block_state_from_item};
-use super::Source;
+use super::super::blocks::{UPDATE_ALL, UPDATE_ALL_IMMEDIATE, named};
+use super::super::interaction::{NotPorted, PlaceContext, can_be_replaced, can_survive, state_for_placement, unobstructed, update_block_state_from_item};
+use super::{Outcome, Source};
 use crate::physics::Aabb;
 
-const SHULKER_BOXES: &str = "minecraft:shulker_boxes";
 const PLACE_PITCH: f32 = 0.8;
 
 static CARVED_PUMPKIN: LazyLock<Block> = LazyLock::new(|| named("minecraft:carved_pumpkin"));
 
-pub(super) fn is_shulker_box(stack: &ItemStack) -> bool {
-    item_block(stack).is_some_and(|block| has_tag(block.default_state(), SHULKER_BOXES))
+pub(super) fn item_enabled(stack: &ItemStack) -> bool {
+    item_block(stack).is_none_or(Block::is_enabled)
 }
 
 fn item_block(stack: &ItemStack) -> Option<Block> {
@@ -25,17 +24,20 @@ fn item_block(stack: &ItemStack) -> Option<Block> {
 }
 
 impl Level {
-    pub fn dispense_block(&mut self, source: Source, mut stack: ItemStack, obstacles: &[Aabb]) -> Result<(), NotPorted> {
-        let placed = self.place_from_dispenser(source, &stack, obstacles)?;
-        if placed {
-            stack.count -= 1;
+    pub fn dispense_block(&mut self, source: Source, stack: &mut ItemStack, obstacles: &[Aabb]) -> Outcome {
+        let Some(block) = item_block(stack) else {
+            return Outcome::Failure;
+        };
+        match self.place_from_dispenser(block, source, stack, obstacles) {
+            Ok(true) => {
+                stack.count -= 1;
+                Outcome::Success
+            }
+            Ok(false) | Err(NotPorted) => Outcome::Failure,
         }
-        self.finish_dispense(source, stack, placed);
-        Ok(())
     }
 
-    fn place_from_dispenser(&mut self, source: Source, stack: &ItemStack, obstacles: &[Aabb]) -> Result<bool, NotPorted> {
-        let block = item_block(stack).ok_or(NotPorted)?;
+    fn place_from_dispenser(&mut self, block: Block, source: Source, stack: &ItemStack, obstacles: &[Aabb]) -> Result<bool, NotPorted> {
         if !block.is_enabled() {
             return Ok(false);
         }
@@ -60,18 +62,22 @@ impl Level {
             self.load_item_data(target, stack, false);
             self.apply_item_components(target, stack);
         }
-        let sound = placed.place_sound();
-        self.play_sound(sound.event, target, (sound.volume + 1.0) / 2.0, sound.pitch * PLACE_PITCH);
+        let sounds = placed.sounds();
+        if let Some(sound) = sounds.place_sound {
+            self.play_sound(sound, target, (sounds.volume + 1.0) / 2.0, sounds.pitch * PLACE_PITCH);
+        }
         self.block_game_event(BLOCK_PLACE, target, Context::of(None, Some(placed)));
         Ok(true)
     }
 
-    pub fn place_golem_head(&mut self, target: Pos) -> bool {
+    pub fn place_golem_head(&mut self, source: Source, stack: &mut ItemStack) -> Outcome {
+        let target = source.target();
         if !self.is_empty_block(target) || !self.can_spawn_golem(target) {
-            return false;
+            return Outcome::Failure;
         }
         self.set_block(target, CARVED_PUMPKIN.default_state(), UPDATE_ALL);
         self.block_game_event(BLOCK_PLACE, target, Context::default());
-        true
+        stack.count -= 1;
+        Outcome::Success
     }
 }

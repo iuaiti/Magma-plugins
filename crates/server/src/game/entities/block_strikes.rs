@@ -36,12 +36,13 @@ impl Game {
             (Owner::Gone, _) => true,
             _ => rules.boolean(MOB_GRIEFING),
         };
-        let needs_permission = match (owner, player) {
-            (Owner::Player(_), Some(player)) => player.game_mode == ADVENTURE,
-            (Owner::Gone, _) => self.shared.settings.default_game_mode == ADVENTURE,
-            _ => true,
-        };
-        let permitted = !needs_permission || impact.can_break.as_ref().is_some_and(|predicates| predicates_allow(predicates, world, pos));
+        let predicated = impact.can_break.as_ref().is_some_and(|predicates| predicates_allow(predicates, world, pos));
+        let permitted = predicated
+            || match (owner, player) {
+                (Owner::Player(_), Some(player)) => player.game_mode != ADVENTURE,
+                (Owner::Player(_), None) | (Owner::Gone, _) => self.shared.settings.default_game_mode != ADVENTURE,
+                _ => rules.boolean(MOB_GRIEFING),
+            };
         let no_item = ItemStack::new(NO_ITEM, 0, Patch::default());
         let may_prime = player.is_none_or(|player| player.may_break_with(impact.arrow.as_ref().unwrap_or(&no_item), world, pos));
         let player_source = player.map(|player| player.vibration_source());

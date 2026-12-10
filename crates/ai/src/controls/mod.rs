@@ -59,6 +59,10 @@ pub trait Controlled {
 
     fn set_no_gravity(&mut self, no_gravity: bool);
 
+    fn look_control_active(&self) -> bool {
+        true
+    }
+
     fn delta_movement(&self) -> [f64; 3];
 
     fn push(&mut self, delta: [f64; 3]);
@@ -129,7 +133,7 @@ impl Controls {
                 MoveStyle::Guardian { phase } => self.moving = self.movement.tick_guardian(mob, &mut self.look, (phase, navigating)),
                 _ => self.movement.tick(mob, &mut self.jump, navigating),
             }
-            if !self.look_paused {
+            if !self.look_paused && mob.look_control_active() {
                 self.look.tick(mob, navigating);
             }
         }

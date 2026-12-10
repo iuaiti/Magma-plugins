@@ -79,7 +79,7 @@ impl MobCtx<'_> {
             return;
         }
         let sound = crate::game::sounds::sound_id(name);
-        let step = Footstep { sound, volume: 1.0, pitch: 1.0, position: self.me.body.position };
+        let step = Footstep { sound: sound.into(), volume: 1.0, pitch: 1.0, position: self.me.body.position };
         self.effects.push(Effect::Sound(step, NEUTRAL));
     }
 
@@ -138,7 +138,7 @@ impl DolphinView for MobCtx<'_> {
     }
 
     fn liquid_to_find(&self, block: [i32; 3]) -> bool {
-        FluidState::of(self.state_at(block)).is_in(DOLPHIN_TRIES_TO_FIND)
+        FluidState::of(self.state_at(block)).is_source_of(DOLPHIN_TRIES_TO_FIND)
     }
 
     fn blocks_jump(&self, block: [i32; 3]) -> bool {
@@ -319,7 +319,7 @@ pub fn attack_sound(entity: &mut Entity) -> Option<(Footstep, i32)> {
         return None;
     }
     let sound = crate::game::sounds::sound_id(dolphin::ATTACK_SOUND);
-    Some((Footstep { sound, volume: 1.0, pitch: 1.0, position: entity.body.position }, NEUTRAL))
+    Some((Footstep { sound: sound.into(), volume: 1.0, pitch: 1.0, position: entity.body.position }, NEUTRAL))
 }
 
 pub fn dolphin_interact(entity: &mut Entity, player: &Interactor) -> Option<Interacted> {
@@ -330,7 +330,7 @@ pub fn dolphin_interact(entity: &mut Entity, player: &Interactor) -> Option<Inte
     let mut effects = Vec::new();
     if !entity.data.boolean(SILENT) {
         let sound = crate::game::sounds::sound_id(dolphin::EAT_SOUND);
-        effects.push(Effect::Sound(Footstep { sound, volume: 1.0, pitch: 1.0, position: entity.body.position }, NEUTRAL));
+        effects.push(Effect::Sound(Footstep { sound: sound.into(), volume: 1.0, pitch: 1.0, position: entity.body.position }, NEUTRAL));
     }
     let Entity { data, behavior, .. } = entity;
     let mob = mob_mut(behavior);

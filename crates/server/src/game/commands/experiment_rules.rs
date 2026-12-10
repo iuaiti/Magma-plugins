@@ -43,7 +43,7 @@ pub(super) fn add(commands: &mut Commands) {
     for rule in game_rules().iter().filter(|rule| !rule.enabled && rule.available_with(features)) {
         let parser = match rule.kind {
             GameRuleKind::Bool { .. } => Parser::Bool,
-            GameRuleKind::Int { min, max, .. } => Parser::Integer { min, max },
+            GameRuleKind::Int(rule) => Parser::Integer { min: rule.lowest(), max: rule.highest() },
         };
         for name in [rule.name.to_owned(), format!("{NAMESPACE_PREFIX}{}", rule.name)] {
             let literal = commands.tree.add(gamerule, Kind::Literal(name), copy(&literal_flags));

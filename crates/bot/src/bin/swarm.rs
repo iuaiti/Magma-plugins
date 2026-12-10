@@ -221,12 +221,12 @@ fn run(address: SocketAddr, name: &str, index: u64, measure_from: Instant, until
         let mut reader = Reader::new(&packet);
         let id = reader.varint().map_err(|error| format!("{error:?}"))?;
         match (state, id) {
-            (State::Login, login_out::LOGIN_COMPRESSION) => {
+            (State::Login, login_out::SETUP_COMPRESSION) => {
                 let threshold = reader.varint().map_err(|error| format!("{error:?}"))?;
-                client.enable_compression(usize::try_from(threshold).unwrap_or(0));
+                client.setup_compression(usize::try_from(threshold).unwrap_or(0));
             }
             (State::Login, login_out::LOGIN_FINISHED) => {
-                send(&mut client, &login::login_acknowledged())?;
+                client.finish_login(&packet).map_err(|error| error.to_string())?;
                 send(&mut client, &configuration::client_information(&information()).map_err(|error| format!("{error:?}"))?)?;
                 state = State::Configuration;
             }

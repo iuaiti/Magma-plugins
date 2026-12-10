@@ -8,7 +8,6 @@ use super::chunk_io::Scanned;
 type ChunkPos = (i32, i32);
 
 const STORAGE_MISSES_LIMIT: usize = 131_072;
-const INVALID_START: &str = "INVALID";
 const STARTS_PATHS: [&[&str]; 2] = [&["Level", "Structures", "Starts"], &["structures", "starts"]];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -143,9 +142,7 @@ fn stored_starts(chunk: &Compound) -> Option<Vec<(usize, i32)>> {
         let Tag::Compound(start) = tag else {
             continue;
         };
-        if start.string("id").unwrap_or("") != INVALID_START {
-            known.push((structure, start.int("references").unwrap_or(0)));
-        }
+        known.push((structure, start.int("references").unwrap_or(0)));
     }
     Some(known)
 }

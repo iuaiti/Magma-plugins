@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_data::BlockState;
 
 use crate::game::entities::Entities;
@@ -56,7 +57,7 @@ pub fn random_target(level: &Level, position: [f64; 3], draw: [f64; 3], diameter
     let top = f64::from(level.min_y() + level.dimension_type.logical_height - 1);
     let [x, y, z] = position;
     let spread = f64::from(diameter);
-    [x + (draw[0] - 0.5) * spread, (y + (draw[1] - 0.5) * spread).clamp(min_y, top), z + (draw[2] - 0.5) * spread]
+    [x + (draw[0] - 0.5) * spread, (y + (draw[1] - 0.5) * spread).java_clamp(min_y, top), z + (draw[2] - 0.5) * spread]
 }
 
 pub fn find_landing(destination: &Destination, [xx, yy, zz]: [f64; 3], invalid: impl Fn(BlockState) -> bool) -> Option<[f64; 3]> {

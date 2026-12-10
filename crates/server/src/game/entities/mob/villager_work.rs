@@ -112,7 +112,7 @@ impl WorkerView for MobCtx<'_> {
             };
             inventory.remove(slot, 1);
             self.effects.push(Effect::PlaceBlock([x, y, z], place));
-            let sound = Footstep { sound: super::voice::sound_id(CROP_PLANTED), volume: VOLUME, pitch: VOLUME, position: [f64::from(x), f64::from(y), f64::from(z)] };
+            let sound = Footstep { sound: super::voice::sound_id(CROP_PLANTED).into(), volume: VOLUME, pitch: VOLUME, position: [f64::from(x), f64::from(y), f64::from(z)] };
             self.effects.push(Effect::Sound(sound, BLOCKS));
             return;
         }

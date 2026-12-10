@@ -155,7 +155,7 @@ pub fn parrot_ai_step_start(
     let able = alive && !entity.data.boolean(crate::game::entities::data::SILENT);
     if let Some((sound, pitch)) = parrot::imitate_nearby_mobs(able, store, &entity.bounding_box(), level_random) {
         let position = entity.body.position;
-        let step = crate::game::play::body::Footstep { sound: super::super::voice::sound_id(sound), volume: parrot::IMITATION_VOLUME, pitch, position };
+        let step = crate::game::play::body::Footstep { sound: super::super::voice::sound_id(sound).into(), volume: parrot::IMITATION_VOLUME, pitch, position };
         effects.push(crate::game::entities::tick::Effect::Sound(step, crate::game::sounds::NEUTRAL));
     }
 }

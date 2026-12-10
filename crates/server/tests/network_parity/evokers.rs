@@ -12,7 +12,6 @@ const DYING_TICKS: u64 = 25;
 const ARENA: &[&str] = &[
     "gamerule random_tick_speed 0",
     "gamerule mob_drops false",
-    "gamerule natural_regeneration false",
     "gamemode creative",
     "time set 18000",
     "tp @s 10.6 -60 0.5 -90 0",

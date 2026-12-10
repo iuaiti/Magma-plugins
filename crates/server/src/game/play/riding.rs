@@ -113,9 +113,9 @@ impl PlayListener {
         };
         let seed = shared.world.levels[self.level_index()].sound_seeds.borrow_mut().next_long();
         let sound = Sound { source: NEUTRAL, position: step.position, volume: step.volume, pitch: step.pitch, seed };
-        let packet = play::sound(step.sound as i32, &sound);
+        let (packet, fixed) = crate::game::sounds::event_packet(step.sound, &sound);
         send(commands, packet.clone());
-        self.signal(Signal::Nearby { position: step.position, range: f64::from(range(step.volume)), packet });
+        self.signal(Signal::Nearby { position: step.position, range: f64::from(fixed.unwrap_or_else(|| range(step.volume))), packet });
     }
 
     pub fn stop_riding_removed(&mut self, store: &mut Entities, shared: &Shared, commands: &Outbox) {

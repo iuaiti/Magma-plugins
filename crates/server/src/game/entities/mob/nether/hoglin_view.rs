@@ -40,7 +40,7 @@ pub fn make_sound(ctx: &mut MobCtx<'_>, sound: &str) {
     if ctx.data.boolean(SILENT) {
         return;
     }
-    let step = Footstep { sound: sound_id(sound), volume: VOLUME, pitch, position: ctx.me.body.position };
+    let step = Footstep { sound: sound_id(sound).into(), volume: VOLUME, pitch, position: ctx.me.body.position };
     ctx.effects.push(Effect::Sound(step, HOSTILE));
 }
 

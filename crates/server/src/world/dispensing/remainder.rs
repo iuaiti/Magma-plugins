@@ -1,28 +1,32 @@
 use calcite_items::ItemStack;
 
 use super::super::Level;
-use super::Source;
+use super::{Outcome, Source};
 
 const CONTAINER_STACK_LIMIT: i32 = 99;
 
 impl Level {
-    pub(super) fn consume_with_remainder(&mut self, source: Source, mut stack: ItemStack, remainder: ItemStack) -> ItemStack {
+    pub fn consume_with_remainder(&mut self, source: Source, stack: &mut ItemStack, remainder: ItemStack) -> Outcome {
         stack.count -= 1;
         if stack.is_empty() {
-            return remainder;
+            return Outcome::Replaced(remainder);
         }
         let leftover = match self.block_entity_mut(source.pos).and_then(|entity| entity.container_mut()) {
             Some(container) => {
                 container.items[source.slot] = Some(stack.clone());
-                insert_item(&mut container.items, remainder)
+                let leftover = insert_item(&mut container.items, remainder);
+                if let Some(Some(stored)) = container.items.get(source.slot) {
+                    *stack = stored.clone();
+                }
+                leftover
             }
             None => remainder,
         };
         if !leftover.is_empty() {
             self.spawn_item(source.pos, source.facing, leftover);
-            self.dispensed(source, true);
+            self.dispensed_with_click(source);
         }
-        stack
+        Outcome::Success
     }
 }
 

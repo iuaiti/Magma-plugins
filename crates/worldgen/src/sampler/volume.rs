@@ -1,8 +1,7 @@
 use crate::context::SamplerContext;
 use crate::definition::Axis;
-use crate::mth::clamp;
+use calcite_math::java_clamp;
 use crate::noise::VolumePoints;
-use crate::sampler::interpolated::Cells;
 use crate::sampler::islands::island_density;
 use crate::sampler::point::{leaky_relu, squeeze};
 use crate::sampler::{Node, NodeId, Program};
@@ -50,10 +49,10 @@ impl Program {
                 self.sample_volume(ctx, *shift_z, &mut shift_z_values, volume);
                 let noise = &self.noises[*noise as usize];
                 let mut index = 0;
-                for z in 0..volume.size_z {
-                    let base_z = f64::from(volume.block_z(z)) * xz_scale;
-                    for x in 0..volume.size_x {
-                        let base_x = f64::from(volume.block_x(x)) * xz_scale;
+                for x in 0..volume.size_x {
+                    let base_x = f64::from(volume.block_x(x)) * xz_scale;
+                    for z in 0..volume.size_z {
+                        let base_z = f64::from(volume.block_z(z)) * xz_scale;
                         for y in 0..volume.size_y {
                             let noise_x = base_x + f64::from(out[index]);
                             let noise_y = f64::from(volume.block_y(y)) * y_scale;
@@ -78,10 +77,10 @@ impl Program {
                 self.sample_volume(ctx, shift[2], &mut shift_z_values, volume);
                 let noise = &self.noises[*noise as usize];
                 let mut index = 0;
-                for z in 0..volume.size_z {
-                    let base_z = f64::from(volume.block_z(z)) * xz_scale;
-                    for x in 0..volume.size_x {
-                        let base_x = f64::from(volume.block_x(x)) * xz_scale;
+                for x in 0..volume.size_x {
+                    let base_x = f64::from(volume.block_x(x)) * xz_scale;
+                    for z in 0..volume.size_z {
+                        let base_z = f64::from(volume.block_z(z)) * xz_scale;
                         for y in 0..volume.size_y {
                             let noise_x = base_x + f64::from(out[index]);
                             let noise_y = f64::from(volume.block_y(y)) * y_scale
@@ -165,7 +164,7 @@ impl Program {
                 if *constant > value { *constant } else { value }
             }),
             Node::Clamp(input, low, high) => {
-                self.map_volume(ctx, *input, out, (volume, mask), |value| clamp(value, *low, *high))
+                self.map_volume(ctx, *input, out, (volume, mask), |value| java_clamp(value, *low, *high))
             }
             Node::RangeChoiceConst {
                 input,
@@ -195,10 +194,10 @@ impl Program {
                 self.sample_volume(ctx, *input, out, volume);
                 if let Some(blender) = ctx.blender() {
                     let mut index = 0;
-                    for z in 0..volume.size_z {
-                        let block_z = volume.block_z(z);
-                        for x in 0..volume.size_x {
-                            let block_x = volume.block_x(x);
+                    for x in 0..volume.size_x {
+                        let block_x = volume.block_x(x);
+                        for z in 0..volume.size_z {
+                            let block_z = volume.block_z(z);
                             for y in 0..volume.size_y {
                                 out[index] =
                                     blender.blend_density(block_x, volume.block_y(y), block_z, out[index]);
@@ -208,21 +207,11 @@ impl Program {
                     }
                 }
             }
-            Node::Interpolated {
-                input,
-                cell_xz,
-                cell_y,
-                inverse_xz,
-                inverse_y,
-            } => {
-                let cells = Cells {
-                    xz: *cell_xz,
-                    y: *cell_y,
-                    inverse_xz: *inverse_xz,
-                    inverse_y: *inverse_y,
-                };
-                self.interpolated_volume(ctx, *input, &cells, out, volume);
-            }
+            Node::Upscale { input, upscaler } => self.upscaled_volume(ctx, *input, upscaler, out, volume),
+            Node::UpscaleNearest { input, cells } => self.nearest_volume(ctx, *input, *cells, out, volume),
+            Node::WarpConst { input, offset } => self.warp_const_volume(ctx, *input, *offset, out, volume),
+            Node::WarpXz { input, offset_x, offset_z } => self.warped_xz_volume(ctx, [*input, *offset_x, *offset_z], out, volume),
+            Node::Warp { input, offsets } => self.warped_volume(ctx, *input, *offsets, out, volume),
             Node::SliceX(input, slice) => self.slice_x(ctx, *input, *slice, out, volume),
             Node::SliceY(input, slice) => self.slice_y(ctx, *input, *slice, out, volume),
             Node::SliceZ(input, slice) => self.slice_z(ctx, *input, *slice, out, volume),
@@ -238,17 +227,17 @@ impl Program {
                 assert!(volume.size_y == 1, "Cannot sample with sizeY={}", volume.size_y);
                 self.sample_volume(ctx, *upper_bound, out, volume);
                 let mut index = 0;
-                for z in 0..volume.size_z {
-                    let block_z = volume.block_z(z);
-                    for x in 0..volume.size_x {
+                for x in 0..volume.size_x {
+                    let block_x = volume.block_x(x);
+                    for z in 0..volume.size_z {
                         let upper = out[index];
                         let surface = self.find_surface(
                             ctx,
                             *density,
                             *lower_bound,
                             *cell_height,
-                            volume.block_x(x),
-                            block_z,
+                            block_x,
+                            volume.block_z(z),
                             upper,
                         );
                         out[index] = surface as f32;
@@ -289,10 +278,10 @@ impl Program {
 
     fn naive_volume(&self, ctx: &mut SamplerContext, id: NodeId, out: &mut [f32], volume: &Volume) {
         let mut index = 0;
-        for z in 0..volume.size_z {
-            let block_z = volume.block_z(z);
-            for x in 0..volume.size_x {
-                let block_x = volume.block_x(x);
+        for x in 0..volume.size_x {
+            let block_x = volume.block_x(x);
+            for z in 0..volume.size_z {
+                let block_z = volume.block_z(z);
                 for y in 0..volume.size_y {
                     out[index] = self.sample(ctx, id, block_x, volume.block_y(y), block_z);
                     index += 1;
@@ -328,11 +317,11 @@ fn gradient_volume(out: &mut [f32], volume: &Volume, axis: Axis, compute: impl F
             }
         }
         Axis::Z => {
-            let plane = (volume.size_x * volume.size_y) as usize;
             for z in 0..volume.size_z {
                 let value = compute(volume.block_z(z));
-                let start = volume.index(0, 0, z);
-                out[start..start + plane].fill(value);
+                for x in 0..volume.size_x {
+                    fill_column(out, volume, x, z, value);
+                }
             }
         }
     }

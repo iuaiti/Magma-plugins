@@ -64,7 +64,7 @@ impl PathNavigation {
                 position[1] > next[1] && !body.on_ground && floor(position[0]) == floor(next[0]) && floor(position[2]) == floor(next[2])
             };
             if advance {
-                self.path.as_mut().expect("the path is checked above").advance();
+                self.advance_path(level, mob);
             }
         }
         if let Some(path) = &self.path
@@ -145,7 +145,7 @@ impl PathNavigation {
         let waypoint = f64::from(self.max_distance_to_waypoint);
         let close = x_distance < waypoint && z_distance < waypoint && y_distance < f64::from(self.max_vertical_distance_to_waypoint());
         if close || self.can_cut_corner(path.next_node().path_type) && self.should_target_next_node(level, mob, position) {
-            self.path.as_mut().expect("following needs a path").advance();
+            self.advance_path(level, mob);
         }
         self.do_stuck_detection(level, mob, position);
     }
@@ -241,7 +241,7 @@ impl PathNavigation {
         let body = mob.path_body();
         let to = [to[0], to[1] + f64::from(body.height) * 0.5, to[2]];
         let collision = body.collision_context();
-        let context = ClipContext { from, to, block: ClipBlock::Collider, fluid, collision: &collision, instant_nether_portals: false };
+        let context = ClipContext { from, to, block: ClipBlock::Collider, fluid, collision: &collision };
         clip(&LevelBlocks(level), &context).miss
     }
 

@@ -8,12 +8,14 @@ use calcite_physics::{CollisionContext, FluidState, collision_shape};
 use super::collector::{Collector, Deferred, InsideEffect};
 use super::{Insider, Outcome, Surroundings};
 use crate::game::entities::mob::attracts_bees;
+use crate::game::entities::mob::in_entity_tag;
 use crate::game::play::{DamageSource, EffectInstance};
 use crate::game::play::body::Body;
 use crate::physics::Intersection;
 use crate::world::interaction::{is_true, value};
 
 const LIT: &str = "lit";
+const DOES_NOT_BREAK_BRITTLE_ICE: &str = "minecraft:does_not_break_brittle_ice";
 const AGE: &str = "age";
 const DRAG: &str = "drag";
 const WEB_SLOWDOWN: [f64; 3] = [0.25, 0.05f32 as f64, 0.25];
@@ -77,6 +79,16 @@ fn stamps_eggs(insider: &impl Insider, around: &Surroundings, pos: [i32; 3]) -> 
     insider.living() && around.mob_griefing
 }
 
+fn cracks_brittle_ice(insider: &impl Insider, around: &Surroundings, pos: [i32; 3]) -> bool {
+    if !insider.living() || in_entity_tag(insider.kind(), DOES_NOT_BREAK_BRITTLE_ICE) {
+        return false;
+    }
+    if insider.player() {
+        return !insider.spawn_protected(pos);
+    }
+    around.mob_griefing
+}
+
 pub(super) fn step_on(insider: &mut impl Insider, around: &Surroundings, pos: [i32; 3], state: BlockState) {
     match state.block().step_rule() {
         StepRule::RedstoneOre if !insider.stepping_carefully() => insider.outcome(Outcome::LightOre(pos)),
@@ -89,6 +101,7 @@ pub(super) fn step_on(insider: &mut impl Insider, around: &Surroundings, pos: [i
             let source = insider.vibration_source();
             insider.outcome(Outcome::Shriek(pos, source));
         }
+        StepRule::BrittleIce if cracks_brittle_ice(insider, around, pos) => insider.outcome(Outcome::CrackIce(pos)),
         StepRule::Magma if !insider.stepping_carefully() && insider.living() => {
             insider.hurt(&DamageSource::of(HOT_FLOOR.get()), HOT_FLOOR_DAMAGE);
         }
@@ -184,7 +197,9 @@ fn sweet_berry_bush(insider: &mut impl Insider, state: BlockState) {
 fn powder_snow(insider: &mut impl Insider, around: &Surroundings, at: &Intersection, collector: &mut Collector) {
     let in_snow = around.world.block_state(around.level, insider.body().block_position()).block();
     if !insider.living() || Some(in_snow) == KNOWN.powder_snow {
-        insider.make_stuck(SNOW_SLOWDOWN);
+        if insider.held_by_powder_snow() {
+            insider.make_stuck(SNOW_SLOWDOWN);
+        }
         let known = insider.known_movement();
         if known[0] != 0.0 || known[2] != 0.0 {
             let position = insider.body().position;

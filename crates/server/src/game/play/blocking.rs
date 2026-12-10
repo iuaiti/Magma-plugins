@@ -1,9 +1,10 @@
 use calcite_data::attribute_ids::KNOCKBACK_RESISTANCE;
 use calcite_data::damage_tags::IS_PROJECTILE;
-use calcite_items::{BlocksAttacks, EquipmentSlot, ItemStack, SoundRef};
+use calcite_items::{BlocksAttacks, EquipmentSlot, ItemStack};
 
 use super::PlayListener;
 use super::body::view_vector;
+use super::held_sound::{HeldSound, held_sound};
 use super::combat::{Arena, Culprit, DamageSource};
 use super::sight::Signal;
 use super::wear::Wear;
@@ -19,11 +20,6 @@ const BLOCKED_KNOCKBACK: f32 = 0.5;
 const RAVAGER: &str = "minecraft:ravager";
 const BOARS: [&str; 2] = ["minecraft:hoglin", "minecraft:zoglin"];
 const NORMALIZE_EPSILON: f32 = 1.0e-5;
-
-pub enum HeldSound {
-    Registered(u32),
-    Direct(String, Option<f32>),
-}
 
 pub struct ShieldSound {
     pub sound: HeldSound,
@@ -41,13 +37,6 @@ pub struct Blocked {
     pub amount: f32,
     pub sound: Option<HeldSound>,
     pub broke: bool,
-}
-
-pub fn held_sound(sound: SoundRef) -> HeldSound {
-    match sound {
-        SoundRef::Registered(id) => HeldSound::Registered(id),
-        SoundRef::Direct(name, range) => HeldSound::Direct(name.to_owned(), range),
-    }
 }
 
 pub enum Rebound {
@@ -69,6 +58,11 @@ pub fn rebound(source: &DamageSource, damage: f32, blocked: f32) -> Option<Rebou
     } else {
         (blocked < damage).then_some(Rebound::Shoved(attacker.position))
     }
+}
+
+pub fn zero_damage_blocked(source: &DamageSource, blocking: &BlocksAttacks, angle: f64) -> Option<Option<HeldSound>> {
+    let blocks = source.knocks_back_at_zero_damage() && blocking.blocked_damage(source.kind as u32, 1.0, angle).is_some();
+    blocks.then(|| blocking.block_sound.map(held_sound))
 }
 
 pub fn shove_from(attacker: [f64; 3], defender: [f64; 3]) -> (f64, f64, f64) {
@@ -96,17 +90,18 @@ impl PlayListener {
     }
 
     pub(super) fn apply_item_blocking(&mut self, source: &DamageSource, damage: f32, arena: &mut Arena) -> Option<Blocked> {
-        if damage <= 0.0 {
-            return None;
-        }
         let stack = self.item_blocking_with()?;
         let blocking = stack.attack_blocking()?;
         if blocking.bypassed_by(source.kind as u32) || source.direct.as_ref().is_some_and(|direct| direct.pierces) {
             return None;
         }
         let angle = angle_to(source.source_position(), self.movement.body.position, self.movement.body.head);
+        if damage <= 0.0 {
+            return zero_damage_blocked(source, &blocking, angle).map(|sound| Blocked { amount: 0.0, sound, broke: false });
+        }
         let amount = blocking.blocked_damage(source.kind as u32, damage, angle);
-        let broke = self.hurt_blocking_item(&stack, &blocking, amount, arena);
+        let broke = self.hurt_blocking_item(&stack, &blocking, amount.unwrap_or(0.0), arena);
+        let amount = amount?;
         match rebound(source, damage, amount) {
             Some(Rebound::Ravager(ravager)) => self.signal(Signal::BlockedMob(ravager)),
             Some(Rebound::Thrown(power, from)) => self.thrown_by(power, from, arena),
@@ -116,7 +111,7 @@ impl PlayListener {
             }
             None => {}
         }
-        if amount > 0.0 && !broke && !source.is(IS_PROJECTILE) && let Some(attacker) = source.direct.as_ref().filter(|direct| direct.living() && direct.disables_blocking > 0.0) {
+        if !broke && !source.is(IS_PROJECTILE) && let Some(attacker) = source.direct.as_ref().filter(|direct| direct.living() && direct.disables_blocking > 0.0) {
             self.disable_blocking(&stack, &blocking, attacker.disables_blocking, arena);
         }
         Some(Blocked { amount, sound: blocking.block_sound.map(held_sound), broke })
@@ -133,7 +128,7 @@ impl PlayListener {
     }
 
     pub(in crate::game) fn blocks_with_item(&mut self, source: &DamageSource, damage: f32, arena: &mut Arena) -> bool {
-        self.apply_item_blocking(source, damage, arena).is_some_and(|blocked| blocked.amount > 0.0)
+        self.apply_item_blocking(source, damage, arena).is_some()
     }
 
     fn hurt_blocking_item(&mut self, stack: &ItemStack, blocking: &BlocksAttacks, amount: f32, arena: &mut Arena) -> bool {

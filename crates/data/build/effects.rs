@@ -24,6 +24,7 @@ fn kind(name: &str, entry: &Value) -> &'static str {
         Some("WeavingMobEffect") => "EffectKind::Weaving",
         Some("OozingMobEffect") => "EffectKind::Oozing",
         Some("InfestedMobEffect") => "EffectKind::Infested",
+        Some("FreezingMobEffect") => "EffectKind::Freezing",
         other => panic!("mob effect {name} is a {other:?}, whose behavior is not ported"),
     }
 }

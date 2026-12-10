@@ -57,7 +57,7 @@ impl MobCtx<'_> {
     }
 
     pub(super) fn entity_sound_in(&mut self, sound: &str, source: i32, volume: f32, pitch: f32) {
-        let step = Footstep { sound: sound_id(sound), volume, pitch, position: self.me.body.position };
+        let step = Footstep { sound: sound_id(sound).into(), volume, pitch, position: self.me.body.position };
         self.effects.push(Effect::Heard(Heard { sound: step, source, entity: true, except: None }));
     }
 

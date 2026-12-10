@@ -28,10 +28,7 @@ impl Thrown {
     }
 }
 
-pub enum Instantiation {
-    Failed(Tag),
-    Thrown(Thrown),
-}
+pub struct Instantiation(pub Tag);
 
 pub struct Instantiated {
     pub id: Rc<str>,

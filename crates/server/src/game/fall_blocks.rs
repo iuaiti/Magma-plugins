@@ -7,10 +7,10 @@ use super::sounds::sound_id;
 use crate::world::blocks::{UPDATE_ALL, UPDATE_CLIENTS, UPDATE_LIMIT};
 use crate::world::game_events::{BLOCK_CHANGE, BLOCK_DESTROY, Context};
 use crate::world::interaction::{value, with};
+use crate::world::destroy_event::DESTROY_BLOCK;
 
 const BLOCKS: i32 = 4;
 const EGGS: &str = "eggs";
-const DESTROY_EVENT: i32 = 2001;
 const EGG_BREAK_SOUND: &str = "minecraft:entity.turtle.egg_break";
 const EGG_BREAK_VOLUME: f32 = 0.7;
 const EGG_BREAK_PITCH: f32 = 0.9;
@@ -54,7 +54,7 @@ impl Game {
         let world = &mut self.shared.world.levels[level];
         let pitch = EGG_BREAK_PITCH + world.random.next_float() * EGG_BREAK_SPREAD;
         let position = pos.map(|axis| f64::from(axis) + 0.5);
-        let sound = Footstep { sound: sound_id(EGG_BREAK_SOUND), volume: EGG_BREAK_VOLUME, pitch, position };
+        let sound = Footstep { sound: sound_id(EGG_BREAK_SOUND).into(), volume: EGG_BREAK_VOLUME, pitch, position };
         self.play_footstep(level, &sound, BLOCKS, None);
         let eggs: i32 = value(state, EGGS).and_then(|eggs| eggs.parse().ok()).unwrap_or(1);
         let world = &mut self.shared.world.levels[level];
@@ -63,7 +63,7 @@ impl Game {
         } else {
             world.set_block(pos, with(state, EGGS, &(eggs - 1).to_string()), UPDATE_CLIENTS);
             world.block_game_event(BLOCK_DESTROY, pos, Context::of(None, Some(state)));
-            world.level_event(DESTROY_EVENT, pos, i32::from(state.id()));
+            world.level_event(DESTROY_BLOCK, pos, i32::from(state.id()));
         }
         self.send_level_events(level);
     }

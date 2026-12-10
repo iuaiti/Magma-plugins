@@ -10,12 +10,13 @@ mod piston;
 mod steps;
 mod wading;
 
+use calcite_math::JavaFloat;
 use std::array;
 use std::cell::Cell;
 
 use calcite_data::BlockState;
+use calcite_math::java_clamp;
 use calcite_physics::{CollisionContext, SUPPORT_OFFSET};
-use calcite_random::{LegacyRandom, RandomSource, unique_seed};
 use calcite_world::SavedPlayer;
 
 use super::relative::Relatives;
@@ -28,7 +29,8 @@ pub use collider::Collider;
 pub use physique::{Afflicted, Bearing, Grip, Immersion, Physique, StepSound};
 pub use bouncing::bounce_sound;
 pub use steps::{Footstep, WingBeat};
-pub use wading::{Pushing, Waded, Wading};
+pub use wading::{Pushing, Wading};
+use physique::FallRule;
 use steps::Stride;
 
 const X: usize = 0;
@@ -38,7 +40,7 @@ const MAX_LOADED_MOTION: f64 = 10.0;
 const SUPPORT_PROBE: f64 = 1.0e-6;
 const MAX_HORIZONTAL: f64 = 3.0e7;
 const LANDING_OFFSET: f32 = 0.2;
-pub const NEW_ENTITY_TURN: f32 = std::f64::consts::TAU as f32;
+pub const NEW_ENTITY_TURN: f32 = 360.0;
 
 pub struct Place<'a> {
     pub world: &'a World,
@@ -65,7 +67,6 @@ pub enum Motion {
 
 #[derive(Clone)]
 pub struct Landing {
-    pub before: f64,
     pub distance: f64,
     pub pos: [i32; 3],
     pub climbed: Option<[i32; 3]>,
@@ -92,15 +93,13 @@ pub struct Body {
     pub fall_distance: f64,
     pub colliders: Vec<Aabb>,
     support: Option<[i32; 3]>,
-    waded: Option<Waded>,
-    wading: Option<Wading>,
+    fall_rule: FallRule,
+    remote: bool,
     motions: Vec<Motion>,
     movements: Vec<Movement>,
     final_movements: Vec<Movement>,
-    landed: Option<Landing>,
     stride: Stride,
     wall_impact: Option<f32>,
-    pub boat_checked_delta_y: f64,
     piston: piston::PistonDeltas,
     last_climbable: Cell<Option<[i32; 3]>>,
 }
@@ -120,19 +119,14 @@ impl Body {
             .and_then(|saved| saved.motion)
             .unwrap_or_default()
             .map(|value| if value.abs() > MAX_LOADED_MOTION { 0.0 } else { value });
-        let head = match saved {
-            Some(saved) => saved.rotation.map_or(0.0, |[y_rot, _]| y_rot),
-            None => LegacyRandom::new(unique_seed()).next_float() * NEW_ENTITY_TURN,
-        };
         Body {
             position,
             rotation,
-            head,
+            head: rotation[0],
             motions: Vec::new(),
             movements: Vec::new(),
             final_movements: Vec::new(),
             stuck: [0.0; 3],
-            landed: None,
             stride: Stride::default(),
             delta: motion,
             on_ground: saved.and_then(|saved| saved.on_ground).unwrap_or(false),
@@ -148,12 +142,11 @@ impl Body {
             support: None,
             on_ground_no_blocks: false,
             wall_impact: None,
-            boat_checked_delta_y: 0.0,
             colliders: Vec::new(),
             piston: piston::PistonDeltas::default(),
             last_climbable: Cell::new(None),
-            wading: None,
-            waded: None,
+            fall_rule: FallRule::Landing,
+            remote: false,
         }
     }
 
@@ -166,7 +159,6 @@ impl Body {
             movements: Vec::new(),
             final_movements: Vec::new(),
             stuck: [0.0; 3],
-            landed: None,
             stride: Stride::default(),
             delta,
             on_ground: false,
@@ -182,12 +174,11 @@ impl Body {
             support: None,
             on_ground_no_blocks: false,
             wall_impact: None,
-            boat_checked_delta_y: 0.0,
             colliders: Vec::new(),
             piston: piston::PistonDeltas::default(),
             last_climbable: Cell::new(None),
-            wading: None,
-            waded: None,
+            fall_rule: FallRule::Landing,
+            remote: false,
         }
     }
 
@@ -224,9 +215,9 @@ impl Body {
 
     pub fn snap_to(&mut self, [x, y, z]: [f64; 3], rotation: [f32; 2]) {
         self.set_position([
-            x.clamp(-MAX_HORIZONTAL, MAX_HORIZONTAL),
+            x.java_clamp(-MAX_HORIZONTAL, MAX_HORIZONTAL),
             y,
-            z.clamp(-MAX_HORIZONTAL, MAX_HORIZONTAL),
+            z.java_clamp(-MAX_HORIZONTAL, MAX_HORIZONTAL),
         ]);
         self.snap_rotation(rotation);
     }
@@ -263,7 +254,7 @@ impl Body {
 
     pub fn snap_rotation(&mut self, [y_rot, x_rot]: [f32; 2]) {
         self.set_y_rot(y_rot % 360.0);
-        self.set_x_rot(clamp_float(x_rot, -90.0, 90.0) % 360.0);
+        self.set_x_rot(java_clamp(x_rot, -90.0, 90.0) % 360.0);
     }
 
     pub fn teleport_to(&mut self, change: [f64; 3], rotation: [f32; 2], relatives: Relatives) {
@@ -281,7 +272,7 @@ impl Body {
         let x_offset = if relatives.has_x_rot() { start_x_rot } else { 0.0 };
         self.set_y_rot(y_offset + y_rot);
         self.head = y_offset + y_rot;
-        self.set_x_rot(clamp_float(x_offset + x_rot, -90.0, 90.0));
+        self.set_x_rot(java_clamp(x_offset + x_rot, -90.0, 90.0));
         let mut delta = known_movement;
         if relatives.rotates_delta() {
             delta = turned_delta(delta, start_x_rot - self.rotation[1], start_y_rot - self.rotation[0]);
@@ -306,7 +297,7 @@ impl Body {
 
     fn set_x_rot(&mut self, x_rot: f32) {
         if x_rot.is_finite() {
-            self.rotation[1] = (x_rot % 360.0).clamp(-90.0, 90.0);
+            self.rotation[1] = (x_rot % 360.0).java_clamp(-90.0, 90.0);
         }
     }
 
@@ -363,21 +354,59 @@ impl Body {
         !place.world.levels[place.level].has_columns_at(low, high)
     }
 
-    pub fn check_fall(&mut self, place: &Place, context: &CollisionContext, movement: [f64; 3], on_ground: bool, in_water: bool) -> Option<Landing> {
+    pub fn check_fall(&mut self, place: &Place, context: &CollisionContext, movement: [f64; 3], on_ground: bool, multiplier: f32) -> Option<Landing> {
         self.check_supporting_block(place, context, on_ground, Some(movement));
-        let before = self.fall_distance;
-        if movement[Y] < 0.0 && !in_water {
-            self.fall_distance -= f64::from(movement[Y] as f32);
-        }
+        self.add_fall(movement[Y], multiplier);
         if !on_ground {
             return None;
         }
         Some(Landing {
-            before,
             distance: self.fall_distance,
             pos: self.on_pos_below(place, LANDING_OFFSET),
             climbed: self.last_climbable.take(),
         })
+    }
+
+    pub fn add_fall(&mut self, movement_y: f64, multiplier: f32) {
+        if movement_y < 0.0 {
+            self.fall_distance -= movement_y;
+        }
+        self.fall_distance *= f64::from(multiplier);
+    }
+
+    pub fn authoritative(&self) -> bool {
+        !self.remote
+    }
+
+    pub fn accumulate_fall(&mut self, movement_y: f64, multiplier: f32, pos: [i32; 3]) -> Option<Landing> {
+        self.add_fall(movement_y, multiplier);
+        match self.fall_rule {
+            FallRule::Landing => {
+                if !self.on_ground {
+                    return None;
+                }
+                let climbed = self.last_climbable.take();
+                let landing = (self.fall_distance > 0.0).then_some(Landing { distance: self.fall_distance, pos, climbed });
+                self.reset_fall();
+                landing
+            }
+            FallRule::Ignored => None,
+            FallRule::Reset => {
+                self.reset_fall();
+                None
+            }
+            FallRule::Boat { passenger } => {
+                if !passenger && self.on_ground {
+                    self.reset_fall();
+                }
+                None
+            }
+        }
+    }
+
+    pub fn follow_fall_rule(&mut self, physique: &Physique) {
+        self.fall_rule = physique.fall;
+        self.remote = !physique.authoritative;
     }
 
     pub fn block_center_within(&self, point: [f64; 3], range: f64) -> bool {
@@ -394,13 +423,13 @@ impl Body {
         self.position.map(|value| value.floor() as i32)
     }
 
+    pub fn landing_pos(&self, place: &Place) -> [i32; 3] {
+        self.on_pos_below(place, LANDING_OFFSET)
+    }
+
     pub fn on_pos_below(&self, place: &Place, offset: f32) -> [i32; 3] {
         calcite_physics::on_pos_below(self.position, self.support, offset, |support| place.block(support))
     }
-}
-
-fn clamp_float(value: f32, min: f32, max: f32) -> f32 {
-    if value < min { min } else { value.min(max) }
 }
 
 fn turned_delta([x, y, z]: [f64; 3], x_turn: f32, y_turn: f32) -> [f64; 3] {

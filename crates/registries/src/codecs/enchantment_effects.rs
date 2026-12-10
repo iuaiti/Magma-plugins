@@ -124,10 +124,10 @@ static EXPLODE: Schema = Schema::Record(&[
     required("radius", &LEVEL_BASED_VALUE),
     defaulted("create_fire", &Schema::Bool, Preset::Bool(false)),
     required("block_interaction", &EXPLOSION_INTERACTION),
-    required("small_particle", &PARTICLE),
-    required("large_particle", &PARTICLE),
+    optional("small_particle", &PARTICLE),
+    optional("large_particle", &PARTICLE),
     defaulted("block_particles", &BLOCK_PARTICLES, Preset::EmptyList),
-    required("sound", &SOUND_EVENT),
+    optional("sound", &SOUND_EVENT),
 ]);
 static IGNITE: Schema = Schema::Record(&[required("duration", &LEVEL_BASED_VALUE)]);
 static IMPULSE: Schema = Schema::Record(&[

@@ -69,7 +69,7 @@ pub fn milk_with(baby: bool, player: &Interactor, milk_sound: &str) -> Option<In
         return None;
     }
     let sound = Footstep {
-        sound: sound_id(milk_sound),
+        sound: sound_id(milk_sound).into(),
         volume: MILK_VOLUME,
         pitch: MILK_PITCH,
         position: player.position,

@@ -21,7 +21,7 @@ import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.entity.ai.village.poi.PoiRecord;
 import net.minecraft.world.entity.ai.village.poi.PoiType;
-import net.minecraft.world.entity.ai.village.poi.PoiTypes;
+import net.minecraft.world.entity.ai.village.poi.PoiTypeIds;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.Path;
@@ -29,7 +29,7 @@ import net.minecraft.world.phys.Vec3;
 
 final class VillageShell {
     static final int NOT_VILLAGE = 6;
-    static final List<ResourceKey<PoiType>> KINDS = List.of(PoiTypes.HOME, PoiTypes.MEETING, PoiTypes.BEE_NEST, PoiTypes.FARMER, PoiTypes.ARMORER);
+    static final List<ResourceKey<PoiType>> KINDS = List.of(PoiTypeIds.HOME, PoiTypeIds.MEETING, PoiTypeIds.BEE_NEST, PoiTypeIds.FARMER, PoiTypeIds.ARMORER);
 
     static Holder.Reference<PoiType> kind(int index) {
         return BuiltInRegistries.POINT_OF_INTEREST_TYPE.getOrThrow(KINDS.get(index));
@@ -59,7 +59,7 @@ final class VillageShell {
         List<SectionPos> centers;
 
         Pois() {
-            super(null, null, null, false, null, null, null);
+            super(null, null, null, false, null, null);
         }
 
         static Pois create() {

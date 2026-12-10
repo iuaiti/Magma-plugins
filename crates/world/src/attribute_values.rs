@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use calcite_data::{EnvValue, EnvironmentAttributeData, Operation, SpawnSettings};
-use calcite_math::{clamp_f32, max_f32, min_f32};
+use calcite_math::{java_clamp, java_max, java_min};
 
 use crate::timeline::lerp;
 
@@ -34,11 +34,11 @@ fn multiply4(left: [f32; 4], right: [f32; 4]) -> [f32; 4] {
 }
 
 fn add_channel(left: f32, right: f32) -> f32 {
-    min_f32(left + right, 1.0)
+    java_min(left + right, 1.0)
 }
 
 fn subtract_channel(left: f32, right: f32) -> f32 {
-    max_f32(left - right, 0.0)
+    java_max(left - right, 0.0)
 }
 
 fn greyscale(rgb: &[f32]) -> f32 {
@@ -46,7 +46,7 @@ fn greyscale(rgb: &[f32]) -> f32 {
 }
 
 fn scaled(value: f32, scale: f32) -> f32 {
-    clamp_f32(value * scale, 0.0, 1.0)
+    java_clamp(value * scale, 0.0, 1.0)
 }
 
 pub fn lerp3(alpha: f32, from: [f32; 3], to: [f32; 3]) -> [f32; 3] {
@@ -109,8 +109,8 @@ fn float(operation: Operation, subject: f32, argument: &EnvValue) -> f32 {
         (Operation::Add, EnvValue::Float(value)) => subject + value,
         (Operation::Subtract, EnvValue::Float(value)) => subject - value,
         (Operation::Multiply, EnvValue::Float(value)) => subject * value,
-        (Operation::Minimum, EnvValue::Float(value)) => min_f32(subject, *value),
-        (_, EnvValue::Float(value)) => max_f32(subject, *value),
+        (Operation::Minimum, EnvValue::Float(value)) => java_min(subject, *value),
+        (_, EnvValue::Float(value)) => java_max(subject, *value),
         (_, other) => panic!("{other:?} is not a float modifier argument"),
     }
 }
@@ -204,7 +204,7 @@ pub fn apply(operation: Operation, subject: &EnvValue, argument: &EnvValue) -> E
 pub fn sanitize(data: &EnvironmentAttributeData, value: EnvValue) -> EnvValue {
     match (data.range, value) {
         (Some((min, max)), EnvValue::Float(value)) if !(value >= min && value <= max) => {
-            EnvValue::Float(if value < min { min } else { min_f32(value, max) })
+            EnvValue::Float(if value < min { min } else { java_min(value, max) })
         }
         (_, value) => value,
     }

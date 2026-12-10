@@ -62,6 +62,7 @@ const CREATIVE_LOOKS: &[&str] = &[
     "data get entity @s SelectedItem",
 ];
 const CLEAN_UP: &[&str] = &["kill @e[type=item]"];
+const HERD_TICK: &[&str] = &["tick step 1"];
 const INLINE_GEAR: &str = r#"item replace entity @e[tag=inline,limit=1] armor.body with minecraft:stick[equippable={slot:"body",equip_sound:{sound_id:"custom:equip"},can_be_sheared:true,shearing_sound:{sound_id:"custom:snip",range:8f}}]"#;
 const INLINE_TOTEM: &str = r#"item replace entity @e[tag=inline,limit=1] weapon.offhand with minecraft:totem_of_undying[death_protection={death_effects:[{type:"play_sound",sound:{sound_id:"custom:saved"}}]}]"#;
 const INLINE_LOOKS: &[&str] = &["data get entity @e[tag=inline,limit=1] equipment", "execute if entity @e[type=item]"];
@@ -123,6 +124,7 @@ fn strip(party: &mut Party<'_>) {
 }
 
 fn inline_sounds(party: &mut Party<'_>) {
+    commands(party, HERD_TICK, SETTLE);
     let summon = format!("summon wolf ~2 ~ ~-4 {{NoAI:1b,UUID:[I;7,12,1,8],Owner:{},Tags:[\"inline\"]}}", uuid_array(OPERATOR));
     let wolf = commands(party, &[summon.as_str(), "tick step 1", INLINE_GEAR], SETTLE);
     party.step_for(OPERATOR, "shears inline gear off a wolf", &[use_on(wolf[0])], SETTLE);

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::definition::{Axis, Binary, Metric, Rounding, Tiling, Unary};
+use crate::definition::{Axis, Binary, Metric, Rounding, Tiling, Unary, UpscaleAxis};
 use crate::interval::Interval;
 
 pub type IrId = u32;
@@ -57,10 +57,13 @@ pub enum Ir {
         functions: Vec<IrId>,
     },
     BlendDensity(IrId),
-    Interpolated {
+    Upscale {
         input: IrId,
-        cell_xz: i32,
-        cell_y: i32,
+        axes: [UpscaleAxis; 3],
+    },
+    DomainWarp {
+        input: IrId,
+        offsets: [IrId; 3],
     },
     Slice {
         axis: Axis,
@@ -164,15 +167,11 @@ impl Ir {
                 }
             }
             Ir::BlendDensity(input) => Ir::BlendDensity(map(*input)),
-            Ir::Interpolated {
-                input,
-                cell_xz,
-                cell_y,
-            } => Ir::Interpolated {
-                input: map(*input),
-                cell_xz: *cell_xz,
-                cell_y: *cell_y,
-            },
+            Ir::Upscale { input, axes } => Ir::Upscale { input: map(*input), axes: *axes },
+            Ir::DomainWarp { input, offsets } => {
+                let input = map(*input);
+                Ir::DomainWarp { input, offsets: offsets.map(&mut map) }
+            }
             Ir::Slice {
                 axis,
                 coordinate,

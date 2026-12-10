@@ -61,6 +61,6 @@ pub static PLACEMENT_MODIFIER: Schema = Schema::Dispatch(Dispatch {
         case("minecraft:in_square", &Schema::Unit),
         case("minecraft:offset", &Schema::Record(&[required("x", &OFFSET), required("y", &OFFSET), required("z", &OFFSET)])),
         case("minecraft:randomly_selected", &Schema::Record(&[required("placements", &non_empty_list(&PLACEMENT_MODIFIER))])),
-        case("minecraft:fixed_placement", &Schema::Record(&[required("positions", &list(&VEC3I))])),
+        case("minecraft:fixed_placement", &Schema::Record(&[required("positions", &non_empty_list(&VEC3I))])),
     ],
 });

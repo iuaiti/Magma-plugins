@@ -80,7 +80,7 @@ fn returns_home(entity: &Entity) -> bool {
 pub fn hit_sound(entity: &mut Entity, name: &str, effects: &mut Vec<Effect>) {
     let pitch = HIT_PITCH / (entity.random.next_float() * HIT_PITCH_SPREAD + HIT_PITCH_BASE);
     if !entity.data.boolean(SILENT) {
-        effects.push(Effect::Sound(Footstep { sound: sound_id(name), volume: 1.0, pitch, position: entity.body.position }, NEUTRAL));
+        effects.push(Effect::Sound(Footstep { sound: sound_id(name).into(), volume: 1.0, pitch, position: entity.body.position }, NEUTRAL));
     }
 }
 

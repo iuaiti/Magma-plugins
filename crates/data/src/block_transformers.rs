@@ -1,6 +1,6 @@
 use std::sync::OnceLock;
 
-use crate::Direction;
+use crate::{Direction, SoundEvent};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransformParticle {
@@ -18,7 +18,7 @@ pub enum DropStrategy {
 
 pub struct TransformData {
     pub block_state_provider: &'static str,
-    pub sound: u32,
+    pub sound: Option<SoundEvent>,
     pub particle: TransformParticle,
     pub disallowed_faces: &'static [Direction],
     pub loot: Option<&'static str>,

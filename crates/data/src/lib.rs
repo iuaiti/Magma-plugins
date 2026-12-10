@@ -14,6 +14,7 @@ mod entity_data;
 mod entity_types;
 mod environment;
 mod environment_attributes;
+mod fluid_properties;
 mod fluids;
 mod debug_names;
 mod game_events;
@@ -42,6 +43,7 @@ mod runtime_id;
 mod slot_ranges;
 mod snapshot;
 mod sounds;
+mod dispensing;
 mod spawns;
 mod sulfur_cube_archetypes;
 mod tag_flags;
@@ -62,7 +64,7 @@ pub use blocks::{Block, BlockState, Property};
 pub use chat_types::{ChatParameter, ChatTypeData, chat_types, install_chat_types};
 pub use commands::{COMMAND_NODES, CommandNodeData, CommandNodeKind, command_tree};
 pub use damage_types::{
-    DamageScaling, DamageTypeData, DeathMessageType, damage_tag_bit, damage_type_id, damage_types, install_damage_types,
+    DamageScaling, DamageTag, DamageTypeData, DeathMessageType, damage_tag_bit, damage_type_id, damage_types, install_damage_types,
 };
 pub use dimensions::{DimensionType, TimelineSet, install_dimension_types};
 pub use effects::{EffectKind, EffectModifier, MobEffectDefinition, PotionEffect, SuspiciousEffect, mob_effect_id, mob_effects, potion_effects, potion_name, suspicious_effects};
@@ -72,13 +74,14 @@ pub use variants::{PaintingSize, SoundVariant, SpawnCondition, SpawnSelector, Va
 pub use environment::{AttributeEntry, AttributeTrack, Easing, EnvValue, Operation, SpawnSettings, TriState, attribute_default, attributes_provided_by_biomes, install_attribute_defaults, biome_attributes, every_biome_attribute, install_biome_attributes};
 pub use environment_attributes::{EnvironmentAttributeData, environment_attribute, environment_attributes, ids as env_ids};
 pub use entity_types::{EntityTypeDefinition, RestRule, burns_in_daylight, entity_type_id, entity_types, freeze_immune, illager_friend, walks_on_powder_snow};
+pub use fluid_properties::{FluidStateTest, ValueMatch};
 pub use fluids::{Bucket, BucketKind, BucketPickup, FluidState, FluidType, LiquidContainer, PickupRule, bucket, empty_bucket};
 pub use insides::{InsideRule, InsideShape, Plate, PlateKind, StepRule};
 pub use interactions::{
-    AfterBreakRule, AttackRule, CauldronCleaning, CauldronKind, CloneRule, DestroyRule, DestroyedRule, DropsRule, ExperienceRange, ExplosionRule, ExplosionTrigger, Fluid, ProjectileHitRule, ItemInteraction, ItemNameRule, ItemPlaceRule, ItemUseOnRule, ItemUseRule, OpenSounds, PlaceRule, PlaceSound, PlacedByRule, ReplaceRule, UseDuration,
+    AfterBreakRule, AttackRule, CauldronCleaning, CauldronKind, CloneRule, DestroyRule, DestroyedRule, DropsRule, ExperienceRange, ExplosionRule, ExplosionTrigger, Fluid, ProjectileHitRule, ItemInteraction, ItemNameRule, ItemPlaceRule, ItemUseOnRule, ItemUseRule, OpenSounds, PlaceRule, PlacedByRule, ReplaceRule, UseDuration,
     PlayerDestroyRule, SignApplicator, Steering, UseItemRule, UseRule, WillDestroyRule, host_block, infested_block, is_plant_head, item_interaction, unwaxed_block, waxed_block,
 };
-pub use game_rules::{GameRuleDefinition, GameRuleKind, game_rules};
+pub use game_rules::{GameRuleDefinition, GameRuleKind, IntRule, game_rules};
 pub use enchantment_values::{Checks, Draw, EntityMatch, Subject, ValueEffect, ValueFilter, ValueOp, ValueRequirement, ValueScene, draw_from, enchantment_value, modify_value, reads_loot, without_loot};
 pub use enchantment_effects::{Disk, DiskTest, LocationCondition, LocationEffect, LocationPart, ParticleSpawn, PositionKind, PositionSource, VelocitySource};
 pub use items::{
@@ -105,13 +108,14 @@ pub use registries::{Registry, entry_id, install_synchronized, particle_id, regi
 pub use runtime_id::RuntimeId;
 pub use respawn::{BedBehavior, BedRule, BedTime, RespawnRole};
 pub use slot_ranges::{SlotRangeData, slot_range, slot_ranges};
-pub use sounds::SoundType;
+pub use dispensing::{DispenseBehavior, DispenseSound, ShootProjectile, dispense_behaviors, install_dispense_behaviors};
+pub use sounds::{BlockSoundSet, EMPTY_SOUND_SET, install_block_sound_sets, sound_set_keys};
 pub use spawns::{
     MobCategory, MonsterSpawnLight, Placement, SpawnCost, SpawnCount, SpawnType, Spawner, ValidSpawn,
     fortress_enemies, mob_categories, mob_category, monster_spawn_light, spawn_type, valid_spawn,
 };
 pub use sulfur_cube_archetypes::{ArchetypeExplosion, ArchetypeModifier, ArchetypeSounds, ContactDamage, SulfurCubeArchetype, install_sulfur_cube_archetypes, sulfur_cube_archetypes};
-pub use tags::{NamedTag, RegistryTagSet, TagSet, install_tags, restore_tags, tag_generation, tagged, tags};
+pub use tags::{LiveTag, NamedTag, RegistryTagSet, TagSet, install_tags, restore_tags, tag_generation, tagged, tags};
 pub use timelines::{TimeMarkerData, TimelineData, install_timelines, timelines};
 pub use translations::translation;
 
@@ -125,7 +129,7 @@ mod generated {
     use crate::environment_attributes::EnvironmentAttributeData;
     use crate::entity_types::{EntityTypeDefinition, RestRule};
     use crate::fluids::{Bucket, BucketKind, BlockFluidRules, FluidRules, FluidType, LiquidContainer, PickupRule};
-    use crate::game_rules::{GameRuleDefinition, GameRuleKind};
+    use crate::game_rules::{GameRuleDefinition, GameRuleKind, IntRule};
     use crate::interactions::{
         AfterBreakRule, AttackRule, CauldronCleaning, CauldronKind, BlockInteraction, CloneRule, DestroyedRule, ExperienceRange, ExplosionRule, ExplosionTrigger, ItemInteraction, ItemNameRule, ItemPlaceRule, ItemUseOnRule, ItemUseRule, PlaceRule, PlacedByRule, ProjectileHitRule, ReplaceRule, SignApplicator, StateInteraction, UseDuration,
         DestroyRule, DropsRule, PlayerDestroyRule, Steering, UseItemRule, UseRule, WillDestroyRule,
@@ -145,7 +149,7 @@ mod generated {
 }
 
 pub use generated::{
-    BUILD_TIME, DATA_PACK_VERSION, MAX_CHUNK_COORDINATE, PREDICATES, PROTOCOL_VERSION, RESOURCE_PACK_VERSION, STABLE,
+    BUILD_TIME, DATA_PACK_FORMAT, DATA_PACK_VERSION, MAX_CHUNK_COORDINATE, PREDICATES, PROTOCOL_VERSION, RESOURCE_PACK_VERSION, STABLE,
     TAGS, VERSION_ID, VERSION_NAME, VERSION_SERIES, WORLD_VERSION,
     attribute_ids, damage_tags, damage_type_ids, data_serializers, effect_ids, entity_data_ids, game_rule_ids, packets,
 };

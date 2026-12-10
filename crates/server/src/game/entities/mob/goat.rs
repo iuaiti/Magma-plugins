@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_ai::brain::behaviors::{
     AnimalMakeLove, AnimalPanic, BabyFollowAdult, CountDownCooldownTicks, FollowTemptation, LongJumpMidJump, LongJumpToRandomPos, LookAtTargetSink, Lookable,
     MID_JUMP_TIME_OUT, MoveToTargetSink, PREPARE_RAM_TIME_OUT, PrepareRamNearestTarget, RANDOM_JUMP_TIME_OUT, RandomStroll, SetEntityLookTargetSometimes,
@@ -86,7 +87,7 @@ pub fn constructed(mob: &mut MobState) {
 
 pub fn clamped_head(body: f32, head: f32) -> f32 {
     let limit = MAX_HEAD_Y_ROT as f32;
-    body + calcite_java::mth::wrap_degrees(head - body).clamp(-limit, limit)
+    body + calcite_java::mth::wrap_degrees(head - body).java_clamp(-limit, limit)
 }
 
 pub fn screaming(data: &SynchedData) -> bool {

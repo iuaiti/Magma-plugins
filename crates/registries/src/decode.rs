@@ -126,7 +126,7 @@ fn kind_index<'a>(dispatch: &'static Dispatch, kind: &'a JsonElement) -> DataRes
     match dispatch.kinds {
         Kinds::Names => json::string(kind).flat_map(move |name| match find(name) {
             Some(index) => DataResult::Success(index),
-            None => DataResult::error(move || format!("Unknown element name:{name}")),
+            None => DataResult::error(move || format!("Unknown element name: {name}")),
         }),
         Kinds::Registry(registry) => references::identifier(kind).flat_map(move |id| match find(&id) {
             Some(index) => DataResult::Success(index),
@@ -176,7 +176,7 @@ fn out_of_range(message: Option<RangeMessage>, min: &str, max: &str, value: &str
 fn enumerated<'a>(names: &'static [&'static str], input: &'a JsonElement) -> DataResult<'a, Value> {
     json::string(input).flat_map(move |name| match names.iter().position(|candidate| *candidate == name) {
         Some(_) => DataResult::Success(Value::String(name.to_owned())),
-        None => DataResult::error(move || format!("Unknown element name:{name}")),
+        None => DataResult::error(move || format!("Unknown element name: {name}")),
     })
 }
 

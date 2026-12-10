@@ -1,5 +1,5 @@
 use crate::registries;
-use crate::schema::{Presence, Preset, Schema};
+use crate::schema::Schema;
 
 pub fn schema(schema: &'static Schema, visited: &mut Vec<*const Schema>) -> Result<(), String> {
     let pointer: *const Schema = schema;
@@ -20,12 +20,6 @@ pub fn schema(schema: &'static Schema, visited: &mut Vec<*const Schema>) -> Resu
         }
         Schema::Record(fields) => {
             for field in *fields {
-                if let Presence::Default(Preset::Reference(registry, name))
-                | Presence::Always(Preset::Reference(registry, name)) = field.presence
-                    && registries::id_of(registry, name).is_none()
-                {
-                    return Err(format!("{name} is missing from {registry}"));
-                }
                 self::schema(field.schema, visited)?;
             }
             Ok(())

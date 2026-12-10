@@ -1,6 +1,7 @@
 pub mod bonus_chest;
 mod columns;
 mod coral;
+mod crevasse;
 mod disk;
 pub mod end;
 mod freeze;
@@ -10,7 +11,7 @@ mod ground;
 mod ice;
 mod iceberg;
 mod lake;
-mod large_dripstone;
+mod large_speleothem;
 mod magma;
 mod monster_room;
 pub(crate) mod mossy_carpet;
@@ -73,7 +74,8 @@ pub fn place_on_any_level<L: SculkLevel + TemplateLevel>(feature: FeatureId, lev
         FeatureDef::BlockBlob { state, can_place_on } => piles::place_blob(*state, can_place_on, level, random, origin),
         FeatureDef::Speleothem(def) => speleothem::place(def, level, random, origin),
         FeatureDef::SpeleothemCluster(def) => speleothem::place_cluster(def, level, random, origin),
-        FeatureDef::LargeDripstone(def) => large_dripstone::place(def, level, random, origin),
+        FeatureDef::LargeSpeleothem(def) => large_speleothem::place(def, level, random, origin),
+        FeatureDef::Crevasse(def) => crevasse::place(def, level, random, origin),
         FeatureDef::SculkPatch(def) => sculk::place(def, level, random, origin),
         FeatureDef::CoralTree(placed) => coral::tree(*placed, level, random, origin),
         FeatureDef::CoralClaw(placed) => coral::claw(*placed, level, random, origin),

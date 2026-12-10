@@ -6,7 +6,6 @@ use calcite_protocol::play::BlockHit;
 
 use super::PlayListener;
 use super::block_item::{Placed, Used};
-use super::chatting::Followup;
 use super::igniting::Igniter;
 use super::item_use::Held;
 use super::placing::Nearby;
@@ -24,7 +23,7 @@ impl PlayListener {
         nearby: &mut Nearby,
         commands: &Outbox,
         shared: &mut Shared,
-        (scores, followups): (&mut Scores, &mut Vec<Followup>),
+        scores: &mut Scores,
     ) -> Used {
         let Some(mut stack) = self.inventory.item_by_slot(slot).filter(|stack| !stack.is_empty()).cloned() else {
             return Used::Pass;
@@ -34,7 +33,7 @@ impl PlayListener {
         }
         let count = stack.count;
         let used_stack = stack.clone();
-        let used = self.use_stack_on(&mut stack, hit, slot, nearby, commands, shared, (scores, followups));
+        let used = self.use_stack_on(&mut stack, hit, slot, nearby, commands, shared, scores);
         if self.has_infinite_materials() {
             stack.count = count;
         }
@@ -56,7 +55,7 @@ impl PlayListener {
         nearby: &mut Nearby,
         commands: &Outbox,
         shared: &mut Shared,
-        (scores, followups): (&mut Scores, &mut Vec<Followup>),
+        scores: &mut Scores,
     ) -> Used {
         if !self.may_place_on(stack, &shared.world.levels[self.level], hit.pos) {
             return Used::Pass;
@@ -93,7 +92,7 @@ impl PlayListener {
                 }
                 used
             }
-            ItemUseOnRule::Potion => self.pour_bottle(stack, hit, commands, shared, followups),
+            ItemUseOnRule::Potion => self.pour_bottle(stack, hit, commands, shared),
             ItemUseOnRule::DebugStick if self.debug_stick(stack, hit.pos, true, commands, shared) => Used::Success { to_self: false },
             ItemUseOnRule::DebugStick => Used::Fail,
             ItemUseOnRule::SpawnEgg => self.hatch_on_block(stack, hit, &mut nearby.placing, (commands, shared)),

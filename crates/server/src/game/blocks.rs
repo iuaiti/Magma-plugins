@@ -157,7 +157,7 @@ impl Game {
                     continue;
                 }
                 Effect::Dispense(request) => {
-                    self.dispense_to_entities(level, *request);
+                    self.dispense_from(level, *request);
                     continue;
                 }
                 Effect::Shriek(pos, player) => {
@@ -267,7 +267,8 @@ impl Game {
                         pitch,
                         seed,
                     };
-                    (play::sound(event as i32, &sound), position, f64::from(range(volume)))
+                    let (packet, fixed) = super::sounds::event_packet(event, &sound);
+                    (packet, position, f64::from(fixed.unwrap_or_else(|| range(volume))))
                 }
             };
             self.broadcast_near(level, position, range, &packet);

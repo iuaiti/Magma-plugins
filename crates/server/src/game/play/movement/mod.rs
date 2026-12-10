@@ -39,7 +39,6 @@ pub struct Situation<'a> {
 pub struct Movement {
     pub body: Body,
     pub wetness: Wetness,
-    pub eyes_were_in_water: bool,
     splash: Option<[f64; 3]>,
     first_good: [f64; 3],
     last_good: [f64; 3],
@@ -91,7 +90,6 @@ impl Movement {
         Movement {
             body,
             wetness: Wetness::default(),
-            eyes_were_in_water: false,
             splash: None,
             first_good: [0.0; 3],
             last_good: [0.0; 3],

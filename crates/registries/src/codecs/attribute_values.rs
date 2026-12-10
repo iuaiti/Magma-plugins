@@ -63,7 +63,7 @@ impl Custom for TriState {
         let names = || {
             json::string(input).flat_map(|name| match name {
                 "true" | "false" | "default" => DataResult::Success(Value::String(name.to_owned())),
-                _ => DataResult::error(move || format!("Unknown element name:{name}")),
+                _ => DataResult::error(move || format!("Unknown element name: {name}")),
             })
         };
         either(json::boolean(input).map(|flag| Value::String(flag.to_string())), names).map(Either::unwrap)

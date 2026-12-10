@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_data::damage_type_ids::ON_FIRE;
 use calcite_data::{EntityTypeDefinition, entity_types};
 use calcite_java::uuid::{UuidKey, uuid_to_string};
@@ -77,6 +78,7 @@ pub struct Entity {
     pub invulnerable: bool,
     pub invulnerable_time: i32,
     pub boarding_cooldown: i32,
+    pub extinguish_cooldown: i32,
     pub fire_ticks: i32,
     pub glowing_tag: bool,
     pub name_settled: bool,
@@ -163,6 +165,7 @@ impl Entity {
             vehicle: None,
             passengers: Vec::new(),
             boarding_cooldown: 0,
+            extinguish_cooldown: 0,
             leash: None,
             last_known_speed: [0.0; 3],
             last_known_position: None,
@@ -248,7 +251,7 @@ impl Entity {
         }
     }
 
-    fn y_head_rot(&self) -> f32 {
+    pub(in crate::game) fn y_head_rot(&self) -> f32 {
         if matches!(self.behavior, Behavior::Mob(_)) { self.body.head } else { 0.0 }
     }
 
@@ -256,7 +259,7 @@ impl Entity {
         Live {
             id: self.id,
             uuid: self.uuid,
-            position: self.body.position,
+            position: self.tracking_position(),
             rotation: self.body.rotation,
             head: self.y_head_rot(),
             delta: self.delta(),
@@ -270,6 +273,10 @@ impl Entity {
                 _ => None,
             },
         }
+    }
+
+    fn tracking_position(&self) -> [f64; 3] {
+        super::hanging::hanging(self).map_or(self.body.position, |hanging| hanging.pos.map(f64::from))
     }
 
     pub fn delta(&self) -> [f64; 3] {
@@ -329,8 +336,8 @@ impl Entity {
         if self.boarding_cooldown > 0 {
             self.boarding_cooldown -= 1;
         }
+        self.extinguish_cooldown = self.extinguish_cooldown.wrapping_sub(1);
         self.was_in_powder_snow = std::mem::take(&mut self.in_powder_snow);
-        self.wetness.eyes_were_in_water = self.eye_in_water();
         self.update_fluid_interaction(place, effects);
         if self.fire_ticks <= 0 {
             return None;
@@ -350,7 +357,6 @@ impl Entity {
         if burning.is_some() {
             self.fire_ticks -= 1;
         }
-        self.damp_lava_fall();
         let min_y = place.dimension_type.min_y;
         if self.body.position[1] < f64::from(min_y - BELOW_WORLD) {
             below_world(self);
@@ -362,7 +368,7 @@ impl Entity {
 }
 
 pub(super) fn pitch(x_rot: f32) -> f32 {
-    (x_rot % FULL_TURN).clamp(-MAX_PITCH, MAX_PITCH)
+    (x_rot % FULL_TURN).java_clamp(-MAX_PITCH, MAX_PITCH)
 }
 
 pub fn insecure_uuid(random: &mut impl RandomSource) -> u128 {

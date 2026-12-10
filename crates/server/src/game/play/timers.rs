@@ -3,7 +3,6 @@ use calcite_world::{SavedPlayer, SavedWardenTracker};
 use super::sleeping::SLEEP_LONG_ENOUGH;
 use super::entity_data::{EntityData, MAX_AIR};
 
-const THAW_PER_TICK: i32 = 2;
 const SLEEP_WAKE_TICKS: i32 = 110;
 const WARNING_DECAY_TICKS: i32 = 12000;
 const MAX_WARNING_LEVEL: i32 = 4;
@@ -21,6 +20,7 @@ pub struct Timers {
     pub take_xp_delay: i32,
     pub in_powder_snow: bool,
     pub was_in_powder_snow: bool,
+    pub extinguish_cooldown: i32,
     pub fall_fly_ticks: i32,
     pub shoulder_sat_at: i64,
     remove_arrow_time: i32,
@@ -47,6 +47,7 @@ impl Timers {
             take_xp_delay: 0,
             in_powder_snow: false,
             was_in_powder_snow: false,
+            extinguish_cooldown: 0,
             fall_fly_ticks: 0,
             shoulder_sat_at: 0,
             remove_arrow_time: 0,
@@ -104,6 +105,7 @@ impl Timers {
     }
 
     pub fn tick_base(&mut self, data: &mut EntityData) {
+        self.extinguish_cooldown = self.extinguish_cooldown.wrapping_sub(1);
         self.was_in_powder_snow = std::mem::take(&mut self.in_powder_snow);
         if self.fire > 0 {
             self.fire -= 1;
@@ -112,10 +114,6 @@ impl Timers {
         if self.hurt_time > 0 {
             self.hurt_time -= 1;
         }
-    }
-
-    pub fn thaw(&mut self, data: &mut EntityData) {
-        data.set_ticks_frozen((data.ticks_frozen() - THAW_PER_TICK).max(0));
     }
 
     pub fn tick_impulse_grace(&mut self) {

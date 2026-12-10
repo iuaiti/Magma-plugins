@@ -162,6 +162,7 @@ impl Level {
             RandomTickRule::WeatheringChest => self.weathering_chest_random_tick(state, pos),
             RandomTickRule::Speleothem => self.speleothem_random_tick(state, pos),
             RandomTickRule::PointedDripstone => self.pointed_dripstone_random_tick(state, pos),
+            RandomTickRule::Icicle => self.icicle_random_tick(state, pos),
             RandomTickRule::RedstoneOre => self.redstone_ore_random_tick(state, pos),
             RandomTickRule::BuddingAmethyst => self.budding_amethyst_random_tick(pos),
             RandomTickRule::ChorusFlower => self.chorus_flower_random_tick(state, pos),

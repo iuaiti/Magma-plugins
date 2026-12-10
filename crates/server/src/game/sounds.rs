@@ -56,6 +56,25 @@ pub fn holder_packet(holder: SoundHolder, sound: &Sound) -> (Vec<u8>, Option<f32
     }
 }
 
+pub fn event_packet(event: calcite_data::SoundEvent, sound: &Sound) -> (Vec<u8>, Option<f32>) {
+    match event {
+        calcite_data::SoundEvent::Registered(id) => (play::sound(id as i32, sound), None),
+        calcite_data::SoundEvent::Direct(name, range) => {
+            (play::direct_sound(name, range, sound).expect("an identifier fits a sound packet"), range)
+        }
+    }
+}
+
+pub fn entity_event_packet(event: calcite_data::SoundEvent, (source, entity): (i32, i32), (volume, pitch): (f32, f32), seed: i64) -> (Vec<u8>, Option<f32>) {
+    match event {
+        calcite_data::SoundEvent::Registered(id) => (play::sound_entity(id as i32, source, entity, volume, pitch, seed), None),
+        calcite_data::SoundEvent::Direct(name, range) => (
+            play::direct_sound_entity(name, range, (source, entity), (volume, pitch), seed).expect("an identifier fits a sound packet"),
+            range,
+        ),
+    }
+}
+
 pub fn sound_packet(event: &SoundEvent, position: [f64; 3], volume: f32, pitch: f32, seed: i64) -> Vec<u8> {
     play::sound(sound_id(event.name) as i32, &Sound {
         source: event.source,
@@ -82,21 +101,21 @@ impl Game {
             pitch: step.pitch,
             seed,
         };
-        let packet = play::sound(step.sound as i32, &sound);
-        self.send_sound(&PlacedSound { range: None, level, position: step.position, volume: step.volume, packet }, except);
+        let (packet, range) = event_packet(step.sound, &sound);
+        self.send_sound(&PlacedSound { range, level, position: step.position, volume: step.volume, packet }, except);
     }
 
     pub(super) fn play_heard(&self, level: usize, entity: i32, heard: &Heard) {
         let except = heard.except.and_then(|uuid| self.player_by_profile(uuid));
         let step = &heard.sound;
         let seed = self.shared.world.levels[level].sound_seeds.borrow_mut().next_long();
-        let packet = if heard.entity {
-            play::sound_entity(step.sound as i32, heard.source, entity, step.volume, step.pitch, seed)
+        let (packet, range) = if heard.entity {
+            entity_event_packet(step.sound, (heard.source, entity), (step.volume, step.pitch), seed)
         } else {
             let sound = Sound { source: heard.source, position: step.position, volume: step.volume, pitch: step.pitch, seed };
-            play::sound(step.sound as i32, &sound)
+            event_packet(step.sound, &sound)
         };
-        self.send_sound(&PlacedSound { range: None, level, position: step.position, volume: step.volume, packet }, except);
+        self.send_sound(&PlacedSound { range, level, position: step.position, volume: step.volume, packet }, except);
     }
 
     pub(super) fn send_nearby_particles(&self, level: usize, position: [f64; 3], particles: &SimpleParticles) {
@@ -140,10 +159,7 @@ impl Game {
     pub(super) fn play_held(&self, level: usize, sound: &HeldSound, source: i32, position: [f64; 3], (volume, pitch): (f32, f32), except: Option<ConnectionId>) {
         let seed = self.shared.world.levels[level].sound_seeds.borrow_mut().next_long();
         let placed = Sound { source, position, volume, pitch, seed };
-        let (packet, range) = match sound {
-            HeldSound::Registered(id) => (play::sound(*id as i32, &placed), None),
-            HeldSound::Direct(name, range) => (play::direct_sound(name, *range, &placed).expect("an identifier fits a sound packet"), *range),
-        };
+        let (packet, range) = sound.packet(&placed);
         self.send_sound(&PlacedSound { range, level, position, volume, packet }, except);
     }
 }

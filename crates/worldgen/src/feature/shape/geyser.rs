@@ -27,7 +27,7 @@ pub(super) fn update_shape<L: ShapeLevel + ?Sized>(level: &mut L, state: BlockSt
 }
 
 pub fn potent_sulfur_state<L: LevelReader + ?Sized>(level: &L, state: BlockState, position: [i32; 3]) -> (BlockState, bool) {
-    if level.fluid(Direction::Up.relative(position)).kind != FluidKind::Water {
+    if !level.fluid(Direction::Up.relative(position)).is_source_of(FluidKind::Water) {
         return (with(state, STATE, "dry"), false);
     }
     let below = level.block(Direction::Down.relative(position));

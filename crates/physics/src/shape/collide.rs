@@ -1,6 +1,6 @@
 use super::{EPSILON, VoxelShape};
 use crate::aabb::Aabb;
-use crate::java::{java_max, java_min};
+use calcite_math::{java_max, java_min};
 
 impl VoxelShape {
     pub fn collide(&self, axis: usize, moving: &Aabb, distance: f64) -> f64 {

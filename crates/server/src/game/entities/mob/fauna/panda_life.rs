@@ -56,7 +56,7 @@ fn held(entity: &Entity) -> Option<&ItemStack> {
 }
 
 fn sound(entity: &Entity, name: &str, volume: f32, pitch: f32) -> Option<Effect> {
-    let step = Footstep { sound: sound_id(name), volume, pitch, position: entity.body.position };
+    let step = Footstep { sound: sound_id(name).into(), volume, pitch, position: entity.body.position };
     (!entity.data.boolean(SILENT)).then_some(Effect::Sound(step, NEUTRAL))
 }
 
@@ -220,7 +220,7 @@ pub fn attack_sound(entity: &Entity) -> Option<(Footstep, i32)> {
     if !is_panda(entity) || entity.data.boolean(SILENT) {
         return None;
     }
-    Some((Footstep { sound: sound_id("minecraft:entity.panda.bite"), volume: 1.0, pitch: 1.0, position: entity.body.position }, NEUTRAL))
+    Some((Footstep { sound: sound_id("minecraft:entity.panda.bite").into(), volume: 1.0, pitch: 1.0, position: entity.body.position }, NEUTRAL))
 }
 
 pub fn after_think(entity: &mut Entity, effects: &mut Vec<Effect>) {

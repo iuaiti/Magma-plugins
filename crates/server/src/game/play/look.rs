@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use crate::outbox::Outbox;
 
 use calcite_java::mth::{atan2, rad_to_deg, wrap_degrees};
@@ -38,7 +39,7 @@ impl PlayListener {
     ) {
         let [y_rot, x_rot] = look_rotation(self.eye_position(shared, from_eyes), target);
         let body = &mut self.movement.body;
-        body.rotation = [y_rot, (x_rot % FULL_TURN).clamp(-RIGHT_ANGLE, RIGHT_ANGLE)];
+        body.rotation = [y_rot, (x_rot % FULL_TURN).java_clamp(-RIGHT_ANGLE, RIGHT_ANGLE)];
         body.head = y_rot;
         send(commands, play::player_look_at(from_eyes, target, entity));
     }

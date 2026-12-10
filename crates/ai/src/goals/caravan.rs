@@ -72,7 +72,7 @@ impl LlamaFollowCaravanGoal {
         let [x, y, z] = mob.body().position();
         let [dx, dy, dz] = [head.position[0] - x, head.position[1] - y, head.position[2] - z];
         let distance_to = ((dx as f32) * (dx as f32) + (dy as f32) * (dy as f32) + (dz as f32) * (dz as f32)).sqrt();
-        let scale = calcite_math::max_f64(f64::from(distance_to) - WANTED_DISTANCE, 0.0);
+        let scale = calcite_math::java_max(f64::from(distance_to) - WANTED_DISTANCE, 0.0);
         let length = (dx * dx + dy * dy + dz * dz).sqrt();
         if length < NORMALIZE_EPSILON {
             return [x + 0.0 * scale, y + 0.0 * scale, z + 0.0 * scale];

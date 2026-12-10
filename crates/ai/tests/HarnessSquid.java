@@ -17,9 +17,10 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.control.JumpControl;
-import net.minecraft.world.entity.ai.control.LookControl;
+import net.minecraft.world.entity.ai.control.StandardLookControl;
 import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.entity.ai.goal.GoalSelector;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
@@ -34,6 +35,7 @@ final class HarnessSquid extends Squid implements MobShell.Recorded {
 
     List<String> events;
     boolean alive;
+    boolean inWater;
     int levitation;
     LivingEntity hurtBy;
 
@@ -58,7 +60,7 @@ final class HarnessSquid extends Squid implements MobShell.Recorded {
         MobShell.set(squid, Mob.class, "goalSelector", new GoalSelector());
         MobShell.set(squid, Mob.class, "targetSelector", new GoalSelector());
         MobShell.set(squid, Squid.class, "movementVector", Vec3.ZERO);
-        squid.lookControl = new LookControl(squid);
+        squid.lookControl = new StandardLookControl(squid);
         squid.moveControl = new MoveControl<>(squid);
         squid.jumpControl = new JumpControl(squid);
         squid.events = new ArrayList<>();
@@ -83,7 +85,22 @@ final class HarnessSquid extends Squid implements MobShell.Recorded {
     }
 
     void setTouchingWater(boolean touching) {
-        this.wasTouchingWater = touching;
+        this.inWater = touching;
+    }
+
+    @Override
+    public AttributeInstance getAttribute(Holder<Attribute> attribute) {
+        return null;
+    }
+
+    @Override
+    public boolean isInWater() {
+        return this.inWater;
+    }
+
+    @Override
+    public boolean isInLiquid() {
+        return this.isInWater() || this.isInLava();
     }
 
     void setIdle(int ticks) {
@@ -156,14 +173,6 @@ final class HarnessSquid extends Squid implements MobShell.Recorded {
 
     @Override
     protected void applyEffectsFromBlocks() {
-    }
-
-    @Override
-    protected void removeFrost() {
-    }
-
-    @Override
-    protected void tryAddFrost() {
     }
 
     @Override

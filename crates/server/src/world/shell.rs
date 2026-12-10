@@ -8,7 +8,6 @@ use calcite_structures::StructureStart;
 use calcite_structures::definition::structures;
 use calcite_structures::legacy::simple::{SWAMP_HUT, scattered_piece_at};
 use calcite_world::{Loaded, RandomSequences, Recoverable, Weather, WorldBorder, parse};
-use calcite_worldgen::biome_manager::obfuscate_seed;
 
 use super::chunk_map::ChunkMap;
 use super::drops::SharedSequences;
@@ -52,7 +51,7 @@ pub fn vector(words: &[&str], first: usize) -> [f64; 3] {
 
 fn empty_chunk(x: i32, z: i32, dimension: &DimensionType, biome: &str) -> calcite_world::Chunk {
     let mut root = Compound::new();
-    root.insert("Status".into(), Tag::String("minecraft:full".into()));
+    root.insert("status".into(), Tag::String("minecraft:full".into()));
     let mut sections = Vec::new();
     for y in dimension.min_section()..dimension.min_section() + dimension.section_count() as i32 {
         let mut biomes = Compound::new();
@@ -89,8 +88,6 @@ impl Shell {
             sea_level,
             border: WorldBorder::load(None).value,
             weather: LevelWeather::new(&dimension_name, dimension_type, &weather),
-            debug: false,
-            biome_seed: obfuscate_seed(0),
             sequences: SharedSequences::new(RandomSequences::load(None).value),
             loot: super::loot_world::LootWorld {
                 scores: super::loot_world::ScoreMirror::default(),

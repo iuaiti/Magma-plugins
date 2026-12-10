@@ -49,10 +49,8 @@ const VARIANTS: [&str; 2] = ["red", "brown"];
 const MUTATE_CHANCE: i32 = 1024;
 const MILK_VOLUME: f32 = 1.0;
 const MILK_PITCH: f32 = 1.0;
-const STEP_VOLUME: f32 = 0.15;
 const CONVERT_SOUND: &str = "minecraft:entity.mooshroom.convert";
 const CONVERT_VOLUME: f32 = 2.0;
-const STEP_PITCH: f32 = 1.0;
 const HALF: f64 = 0.5;
 
 #[derive(Default)]
@@ -83,11 +81,7 @@ pub fn voice(baby: bool, voice: Voice) -> Option<u32> {
 }
 
 pub fn step_sound(baby: bool) -> StepSound {
-    StepSound::Fixed {
-        sound: voice(baby, Voice::Step).expect("the classic cow sounds have a step sound"),
-        volume: STEP_VOLUME,
-        pitch: STEP_PITCH,
-    }
+    super::variants::fixed_step(voice(baby, Voice::Step))
 }
 
 pub fn offspring(random: &mut LegacyRandom, mother: &SynchedData, father: &SynchedData) -> Inherit {
@@ -134,12 +128,12 @@ pub fn struck_by_lightning(entity: &mut Entity, bolt: u128) -> Option<Effect> {
     mooshroom.last_bolt = Some(bolt);
     let flipped = 1 - variant(&entity.data);
     set_variant(&mut entity.data, flipped);
-    let convert = Footstep { sound: sound_id(CONVERT_SOUND), volume: CONVERT_VOLUME, pitch: MILK_PITCH, position: entity.body.position };
+    let convert = Footstep { sound: sound_id(CONVERT_SOUND).into(), volume: CONVERT_VOLUME, pitch: MILK_PITCH, position: entity.body.position };
     (!entity.data.boolean(SILENT)).then_some(Effect::Sound(convert, NEUTRAL))
 }
 
 fn sound(name: &str, position: [f64; 3]) -> Footstep {
-    Footstep { sound: sound_id(name), volume: MILK_VOLUME, pitch: MILK_PITCH, position }
+    Footstep { sound: sound_id(name).into(), volume: MILK_VOLUME, pitch: MILK_PITCH, position }
 }
 
 pub fn stew_component() -> u16 {
@@ -205,7 +199,7 @@ fn feed(entity: &mut Entity, held: &ItemStack) -> Option<Interacted> {
     mooshroom.stew_effects = Some(Value::List(entries));
     let options: Vec<u8> = SPELL_COLOR.to_be_bytes().into_iter().chain(SPELL_POWER.to_be_bytes()).collect();
     let spell = play::speed_particles(&particles(SPELL, SPELL_COUNT), &options);
-    let eat = Footstep { sound: sound_id(EAT_SOUND), volume: EAT_VOLUME, pitch: MILK_PITCH, position: entity.body.position };
+    let eat = Footstep { sound: sound_id(EAT_SOUND).into(), volume: EAT_VOLUME, pitch: MILK_PITCH, position: entity.body.position };
     let effects = std::iter::once(Effect::Nearby(spell, center)).chain(voiced(entity, eat)).collect();
     Some(Interacted { swing: Some(Swing::Predicted), held: Held::Consumed, effects })
 }

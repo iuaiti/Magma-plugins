@@ -358,11 +358,11 @@ pub fn suggest_item_predicate(builder: Builder) -> Suggestions<Message> {
                 suggest_resources(items.iter().copied(), &mut builder, "");
             }
             Hint::Tags => suggest_resources(calcite_data::tags().names(ITEMS), &mut builder, ""),
-            Hint::Components => suggest_resources(once(COUNT).chain(persistent_components()), &mut builder, ""),
-            Hint::Predicates => {
+            Hint::Components => {
                 let predicates = registry(PREDICATE_TYPES).map_or(&[][..], |predicates| predicates.entries);
                 suggest_resources(once(COUNT).chain(predicates.iter().copied()), &mut builder, "");
             }
+            Hint::Predicates => suggest_resources(once(COUNT).chain(persistent_components()), &mut builder, ""),
         }
     }
     builder.build()

@@ -197,7 +197,7 @@ fn run(run: &Run, lists: &mut Lists, out: &mut Vec<String>) {
             }
             let saved = start.save(*chunk);
             out.push(format!("{start_prefix} saved {saved}"));
-            let reloaded = StructureStart::load(&saved, run.seed, &mut Vec::new()).map_or_else(|| "INVALID".to_owned(), |start| start.save(*chunk).to_string());
+            let reloaded = StructureStart::load(start.structure, &saved, run.seed, &mut Vec::new()).map_or_else(|| "INVALID".to_owned(), |start| start.save(*chunk).to_string());
             out.push(format!("{start_prefix} reloaded {reloaded}"));
         }
         order.extend((0..starts.len()).map(|index| (*chunk, index)));
@@ -206,7 +206,7 @@ fn run(run: &Run, lists: &mut Lists, out: &mut Vec<String>) {
     references(&prefix, &generated, REFERENCE_RADIUS.min(run.radius - 8), out);
     if run.dimension != "end" {
         let all: Vec<&StructureStart> = order.iter().map(|(chunk, index)| &generated[chunk][*index]).collect();
-        beard::run(out, &prefix, &dimension, &generated, &all);
+        beard::run(out, &prefix, &dimension, &generated, &all, run.seed, last);
     }
 }
 

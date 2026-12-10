@@ -85,8 +85,8 @@ impl<W: PathWorld> Search<'_, W> {
         match self.state_type(x, y - 1, z) {
             PathType::Open | PathType::Water | PathType::Lava | PathType::Walkable => PathType::Open,
             PathType::PowderSnow => PathType::OnTopOfPowderSnow,
-            PathType::Trapdoor => PathType::OnTopOfTrapdoor,
-            below @ (PathType::Fire | PathType::Damaging | PathType::StickyHoney | PathType::DamageCautious) => below,
+            PathType::DropDown => PathType::OnTopOfDropDown,
+            below @ (PathType::Fire | PathType::Damaging | PathType::Sticky | PathType::DamageCautious) => below,
             _ => self.near_hazard(x, y, z).unwrap_or(PathType::Walkable),
         }
     }
@@ -118,7 +118,7 @@ impl<W: PathWorld> Search<'_, W> {
             kind = match self.state_type(x, y - 1, z) {
                 PathType::Fire | PathType::Lava => PathType::Fire,
                 PathType::Damaging => PathType::Damaging,
-                PathType::Cocoa => PathType::Cocoa,
+                PathType::AvoidInAir => PathType::AvoidInAir,
                 PathType::Fence if [x, y - 1, z] == self.mob.block => kind,
                 PathType::Fence => PathType::Fence,
                 PathType::Walkable | PathType::Open | PathType::Water => PathType::Open,

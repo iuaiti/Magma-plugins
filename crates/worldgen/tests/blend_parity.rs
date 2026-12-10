@@ -7,7 +7,11 @@ use calcite_physics::BlockGetter;
 use calcite_worldgen::biome::{biome, biome_name};
 use calcite_worldgen::blending::{BlendingData, Blender, CarvingFilter, DIRECTION8, HEIGHT_RANGE_CHUNKS, OldArea, OldChunk, Packed, Sides};
 use calcite_worldgen::definition::settings;
-use calcite_worldgen::{Biome, BiomeRegion, BiomeSource, CarverBiomes, HeightmapKind, LastResult, NoiseGenerator, ParameterList, ProtoChunk, RandomState};
+use calcite_worldgen::biome_manager::obfuscate_seed;
+use calcite_worldgen::{
+    Biome, BiomeSource, BlockBiomes, CachedBiomes, CarverBiomes, HeightmapKind, LastResult, NoiseGenerator, NoiseGrid, ParameterList, ProtoChunk,
+    RandomState,
+};
 
 const SEEDS: [i64; 2] = [0, 20_261_106];
 const TARGETS: [[i32; 2]; 11] = [[0, 0], [0, 1], [1, 2], [3, 4], [4, 4], [6, 6], [1, -3], [0, -4], [-1, -7], [7, 0], [2, 9]];
@@ -127,8 +131,8 @@ impl OldChunk for Old {
         self.primed.then(|| self.chunk.height_at(HeightmapKind::WorldSurfaceWg, x & 15, z & 15))
     }
 
-    fn noise_biome(&self, quart: [i32; 3]) -> Biome {
-        self.chunk.noise_biome(quart)
+    fn old_biome(&self, [x, z]: [i32; 2], quart_y: i32) -> Biome {
+        self.chunk.biome(x + 2, (quart_y << 2) + 2, z + 2)
     }
 }
 
@@ -147,16 +151,14 @@ fn old_chunk([chunk_x, chunk_z]: [i32; 2]) -> Old {
             }
         }
     }
+    let palette: Vec<Biome> = OLD_BIOMES.iter().map(|name| biome(&format!("minecraft:{name}"))).collect();
     for section in 0..chunk.section_count() {
-        let quart_y = chunk.section_y(section) << 2;
-        for y in 0..4 {
-            for z in 0..4 {
-                for x in 0..4 {
-                    let quart = [(chunk_x << 2) + x, quart_y + y, (chunk_z << 2) + z];
-                    chunk.set_biome(section, x, y, z, old_biome(quart));
-                }
-            }
-        }
+        let min_y = chunk.section_y(section) << 4;
+        let biomes = BlockBiomes::loaded(palette.clone(), 4, |index| {
+            let [x, y, z] = [index as i32 & 15, index as i32 >> 8, (index as i32 >> 4) & 15];
+            old_biome([(chunk_x * 16 + x) >> 2, (min_y + y) >> 2, (chunk_z * 16 + z) >> 2])
+        });
+        chunk.load_section_biomes(section, biomes);
     }
     let primed = (chunk_x * 3 + chunk_z).rem_euclid(4) != 0;
     if primed {
@@ -274,7 +276,32 @@ fn print_blender(out: &mut Vec<String>, prefix: &str, blender: Option<&Blender>,
     }
 }
 
-fn print(out: &mut Vec<String>, prefix: &str, chunk: &mut ProtoChunk) {
+fn run_length(values: &[&str]) -> String {
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for index in 1..=values.len() {
+        if index == values.len() || values[index] != values[start] {
+            parts.push(format!("{}*{}", values[start], index - start));
+            start = index;
+        }
+    }
+    parts.join(" ")
+}
+
+fn upscale(seed: i64, chunks: &mut [ProtoChunk]) {
+    let [x, z] = [chunks[4].x(), chunks[4].z()];
+    let grid = NoiseGrid::gather([x, z], chunks[4].min_y() >> 4, chunks[4].section_count(), |quart| {
+        let chunk = &chunks[(((quart[2] >> 2) - z + 1) * 3 + (quart[0] >> 2) - x + 1) as usize];
+        match chunk.noise_biomes() {
+            Some(noise) => noise.noise_biome(quart),
+            None => chunk.biome(quart[0] << 2, quart[1] << 2, quart[2] << 2),
+        }
+    });
+    let cached = CachedBiomes::new(grid, obfuscate_seed(seed));
+    chunks[4].fill_biomes(|min, _| cached.fill_section(min));
+}
+
+fn print(out: &mut Vec<String>, prefix: &str, chunk: &ProtoChunk) {
     for index in 0..chunk.section_count() {
         let section = chunk.section(index);
         let section_y = chunk.section_y(index);
@@ -286,16 +313,22 @@ fn print(out: &mut Vec<String>, prefix: &str, chunk: &mut ProtoChunk) {
                 }
             }
         }
+        let noise = chunk.noise_biomes().expect("a generated chunk keeps its noise biomes until features");
         let names: Vec<&str> = (0..4)
             .flat_map(|y| (0..4).flat_map(move |z| (0..4).map(move |x| [x, y, z])))
-            .map(|[x, y, z]| biome_name(section.biome(x, y, z)))
+            .map(|[x, y, z]| biome_name(noise.noise_biome([(chunk.x() << 2) | x, (section_y << 2) + y, (chunk.z() << 2) | z])))
+            .collect();
+        let biomes = section.biomes();
+        let blocks: Vec<&str> = (0..16)
+            .flat_map(|y| (0..16).flat_map(move |z| (0..16).map(move |x| [x, y, z])))
+            .map(|[x, y, z]| biome_name(biomes.get(x, y, z)))
             .collect();
         let marks = chunk.post_processing(index);
         let post = marks.iter().fold(FNV_OFFSET, |hash, &mark| fnv(hash, i64::from(mark)));
         out.push(format!("{prefix} section {section_y} blocks={} post={}:{}", hash as i64, marks.len(), post as i64));
-        out.push(format!("{prefix} section {section_y} biomes={}", names.join(" ")));
+        out.push(format!("{prefix} section {section_y} noise_biomes={}", names.join(" ")));
+        out.push(format!("{prefix} section {section_y} biomes={}", run_length(&blocks)));
     }
-    chunk.prime_heightmaps(&HeightmapKind::FINAL);
     let keys = ["WORLD_SURFACE_WG", "OCEAN_FLOOR_WG", "WORLD_SURFACE", "OCEAN_FLOOR", "MOTION_BLOCKING", "MOTION_BLOCKING_NO_LEAVES"];
     for (kind, key) in HeightmapKind::WORLDGEN.into_iter().chain(HeightmapKind::FINAL).zip(keys) {
         let heights: Vec<String> = (0..16)
@@ -332,19 +365,18 @@ impl Generation<'_> {
             }
             let mut chunk = ProtoChunk::new(pos[0], pos[1], MIN_Y, HEIGHT);
             let blender = world.blender(pos);
-            self.source.create_blended_biomes(&self.state, blender.as_ref(), &mut chunk, &mut self.last);
+            self.source.create_noise_biomes(&self.state, blender.as_ref(), &mut chunk, &mut self.last);
             chunks.push(chunk);
             if index == 4 {
                 center = blender;
             }
         }
         print_blender(out, &prefix, center.as_ref(), [x, z]);
-        let region = BiomeRegion::new(self.seed, std::array::from_fn(|index| &chunks[index]));
+        upscale(self.seed, &mut chunks);
         let chunk = &mut chunks[4];
-        self.generator.build_blended_terrain(
+        self.generator.build_terrain(
             &self.state,
-            (&region, &self.source),
-            (&mut self.last, &mut self.carver_biomes),
+            (&self.source, &mut self.last, &mut self.carver_biomes),
             (None, center.as_ref()),
             chunk,
         );

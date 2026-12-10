@@ -6,7 +6,7 @@ use calcite_data::BlockState;
 
 use crate::evaluator::{EvaluatorKind, NodeEvaluator};
 use crate::finder::PathFinder;
-use crate::java::max_f32;
+use calcite_math::java_max;
 use calcite_physics::BlockEntityShape;
 
 use crate::mob::PathfinderMob;
@@ -215,7 +215,7 @@ impl PathNavigation {
     }
 
     fn max_path_length_for(&self, follow_range: f64) -> f32 {
-        max_f32(follow_range as f32, self.required_path_length)
+        java_max(follow_range as f32, self.required_path_length)
     }
 
     pub fn reset_max_visited_nodes_multiplier(&mut self) {
@@ -295,6 +295,10 @@ impl PathNavigation {
 
     pub fn max_distance_to_waypoint(&self) -> f32 {
         self.max_distance_to_waypoint
+    }
+
+    pub fn stuck_countdown(&self) -> i32 {
+        (tuning().navigation.stuck_check_interval - (self.tick - self.last_stuck_check)).max(0)
     }
 
     pub fn set_can_float(&mut self, value: bool) {

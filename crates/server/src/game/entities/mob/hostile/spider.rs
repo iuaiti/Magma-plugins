@@ -2,7 +2,7 @@ use calcite_ai::{
     AvoidEntityGoal, FloatGoal, HurtByTargetGoal, LeapAtTargetGoal, LeaperView, LookAtPlayerGoal, NearestAttackableTargetGoal, Prey,
     RandomLookAroundGoal, RandomStrollGoal, SpiderAttackGoal, SpiderTargetGoal, SpiderView, Threats,
 };
-use calcite_data::effect_ids::{INVISIBILITY, POISON, REGENERATION, SPEED, STRENGTH};
+use calcite_data::effect_ids::{INVISIBILITY, REGENERATION, SPEED, STRENGTH};
 use calcite_data::entity_data_ids::SPIDER_DATA_FLAGS_ID;
 use calcite_protocol::play::EntityValue;
 use calcite_random::RandomSource;
@@ -86,10 +86,6 @@ pub fn set_climbing(data: &mut SynchedData, climbing: bool) {
     let flags = data.byte(SPIDER_DATA_FLAGS_ID);
     let flags = if climbing { flags | CLIMBING } else { flags & !CLIMBING };
     data.set(SPIDER_DATA_FLAGS_ID, EntityValue::Byte(flags));
-}
-
-pub fn ignores_effect(effect: usize) -> bool {
-    effect == POISON
 }
 
 pub fn random_effect(random: &mut impl RandomSource) -> usize {

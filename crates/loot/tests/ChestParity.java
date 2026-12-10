@@ -76,7 +76,7 @@ public class ChestParity {
 
         @Override
         public StructureStart getStructureAt(final BlockPos pos, final HolderSet<Structure> structures) {
-            return StructureStart.INVALID_START;
+            return null;
         }
     }
 
@@ -86,7 +86,7 @@ public class ChestParity {
         static int nextId;
 
         ShellLevel() {
-            super(null, null, null, null, null, null, false, 0L, null, false);
+            super(null, null, null, null, null, null, null, false);
         }
 
         @Override

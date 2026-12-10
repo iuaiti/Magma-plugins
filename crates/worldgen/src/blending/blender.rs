@@ -8,7 +8,8 @@ use super::data::{BlendingData, NO_VALUE};
 use super::{HEIGHT_RANGE_CHUNKS, shift_noise};
 use crate::biome::Biome;
 use crate::context::DensityBlender;
-use crate::mth::{clamp, clamp_f64, lerp_f64};
+use crate::mth::lerp_f64;
+use calcite_math::java_clamp;
 
 const HEIGHT_RANGE_CELLS: i32 = (7 << 2) - 1;
 const DENSITY_RANGE_CHUNKS: i32 = 5 >> 2;
@@ -74,7 +75,7 @@ impl Blender {
             return BlendingOutput { alpha: 1.0, offset: 0.0 };
         }
         let average = weighted / total_weight;
-        let alpha = clamp_f64(closest / f64::from(HEIGHT_RANGE_CELLS + 1), 0.0, 1.0);
+        let alpha = java_clamp(closest / f64::from(HEIGHT_RANGE_CELLS + 1), 0.0, 1.0);
         let alpha = 3.0 * alpha * alpha - 2.0 * alpha * alpha * alpha;
         BlendingOutput { alpha: alpha as f32, offset: height_to_offset(average) as f32 }
     }
@@ -104,7 +105,7 @@ impl Blender {
             return noise;
         }
         let average = weighted / total_weight;
-        let alpha = clamp_f64(closest / 3.0, 0.0, 1.0);
+        let alpha = java_clamp(closest / 3.0, 0.0, 1.0);
         lerp_f64(alpha, average, f64::from(noise)) as f32
     }
 
@@ -126,7 +127,7 @@ impl Blender {
             return None;
         }
         let shift = shift_noise().get(f64::from(quart_x), 0.0, f64::from(quart_z)) * 12.0;
-        let alpha = clamp((closest + shift) / (HEIGHT_RANGE_CELLS + 1) as f32, 0.0, 1.0);
+        let alpha = java_clamp((closest + shift) / (HEIGHT_RANGE_CELLS + 1) as f32, 0.0, 1.0);
         if alpha > 0.5 { None } else { closest_biome }
     }
 

@@ -33,7 +33,8 @@ mod tracking;
 use calcite_data::packets::play::{clientbound, serverbound};
 
 use crate::component::Component;
-use crate::configuration::{ClientInformation, read_click_payload, read_client_information, read_custom_payload, read_resource_pack};
+use crate::configuration::{ClientInformation, read_click_payload, read_client_information, read_resource_pack};
+use crate::custom_payload::{self, Payload};
 use crate::cookie;
 use crate::inbound::{self, PacketError, Table};
 use crate::reader::{DecodeError, MAX_STRING};
@@ -223,6 +224,7 @@ pub enum Serverbound {
         id: u128,
         action: i32,
     },
+    CustomPayload(Payload),
     Ignored,
 }
 
@@ -328,10 +330,7 @@ impl Serverbound {
                 let (id, action) = read_resource_pack(reader)?;
                 Ok(Serverbound::ResourcePack { id, action })
             }
-            serverbound::CUSTOM_PAYLOAD => {
-                read_custom_payload(reader)?;
-                Ok(Serverbound::Ignored)
-            }
+            serverbound::CUSTOM_PAYLOAD => Ok(Serverbound::CustomPayload(custom_payload::read(reader)?)),
             serverbound::PONG => {
                 reader.i32()?;
                 Ok(Serverbound::Ignored)
@@ -463,7 +462,8 @@ pub fn add_transient_block(position: i64, state: i32) -> Vec<u8> {
 }
 
 pub fn transfer(host: &str, port: i32) -> Result<Vec<u8>, EncodeError> {
-    Ok(PacketWriter::new(clientbound::TRANSFER).utf(host, MAX_STRING)?.varint(port).finish())
+    const NO_PROPERTIES: i32 = 0;
+    Ok(PacketWriter::new(clientbound::TRANSFER).utf(host, MAX_STRING)?.varint(port).varint(NO_PROPERTIES).finish())
 }
 
 pub fn player_loaded() -> Vec<u8> {

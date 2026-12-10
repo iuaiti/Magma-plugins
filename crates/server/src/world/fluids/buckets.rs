@@ -8,9 +8,9 @@ use super::super::blocks::{Pos, UPDATE_ALL, UPDATE_ALL_IMMEDIATE, UPDATE_LIMIT, 
 use super::super::game_events::{Context, Source};
 use super::super::interaction::{Effect, ParticleEffect, can_survive, is_true, with_bool};
 use super::containers::can_place_liquid;
-use super::{WATER, WATERLOGGED};
+use super::{LAVA, WATER, WATERLOGGED};
+use crate::world::destroy_event::DESTROY_BLOCK;
 
-const DESTROY_EVENT: i32 = 2001;
 const FLUID_PLACE: &str = "minecraft:fluid_place";
 pub const FLUID_PICKUP: &str = "minecraft:fluid_pickup";
 const EVAPORATE_VOLUME: f32 = 0.5;
@@ -51,14 +51,18 @@ impl Level {
         let state = self.block(pos);
         let container = state.block().liquid_container();
         let may_replace = state.can_be_replaced_by_fluid();
-        let place = may_replace || container != LiquidContainer::None && can_place_liquid(state, fluid, emptying.creative);
+        let place = may_replace || container != LiquidContainer::None && can_place_liquid(state, fluid.source_state(), emptying.creative);
         if !(state.is_air() || place && (!emptying.shift || hit.is_none())) {
             return match hit {
                 Some((hit, direction)) => self.empty_bucket(emptying, direction.relative(hit), None, effects),
                 None => None,
             };
         }
-        if self.block_flag(calcite_data::env_ids::WATER_EVAPORATES, pos) && fluid.is_water() {
+        if self.block_flag(calcite_data::env_ids::WATER_EVAPORATES, pos) && fluid == *WATER {
+            if !self.is_in_valid_bounds(pos) {
+                self.drain_events(effects);
+                return None;
+            }
             let spread = (self.random.next_float() - self.random.next_float()) * EVAPORATE_PITCH_SPREAD;
             self.drain_events(effects);
             effects.push(self.sound_effect(*EVAPORATE, pos, EVAPORATE_VOLUME, EVAPORATE_PITCH + spread));
@@ -66,12 +70,12 @@ impl Level {
             return Some(Poured::Evaporated);
         }
         if container != LiquidContainer::None && fluid == *WATER {
-            self.place_liquid(pos, state, fluid.source_state(false));
+            self.place_liquid(pos, state, fluid.source_state());
         } else {
             if may_replace && !state.is_liquid() {
                 self.destroy_block(pos, true, UPDATE_LIMIT);
             }
-            let placed = self.set_block(pos, fluid.source_state(false).legacy_block(), UPDATE_ALL_IMMEDIATE);
+            let placed = self.set_block(pos, fluid.source_state().legacy_block(), UPDATE_ALL_IMMEDIATE);
             if !placed && !state.fluid_state().is_source() {
                 self.drain_events(effects);
                 return None;
@@ -81,7 +85,7 @@ impl Level {
         if emptying.quiet {
             return Some(Poured::Placed);
         }
-        let sound = if fluid.is_lava() { *EMPTY_LAVA } else { *EMPTY };
+        let sound = if fluid == *LAVA { *EMPTY_LAVA } else { *EMPTY };
         effects.push(self.sound_effect(sound, pos, 1.0, 1.0));
         self.block_game_event(FLUID_PLACE, pos, Context::of(emptying.source, None));
         Some(Poured::Placed)
@@ -109,7 +113,7 @@ impl Level {
             }
             PickupRule::PowderSnow => {
                 self.set_block(pos, BlockState::AIR, UPDATE_ALL_IMMEDIATE);
-                self.level_event(DESTROY_EVENT, pos, i32::from(state.id()));
+                self.level_event(DESTROY_BLOCK, pos, i32::from(state.id()));
                 Some(pickup.item)
             }
         }

@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_physics::{Aabb, CollisionContext};
 
 use super::World;
@@ -107,7 +108,7 @@ fn relative_position(area: &FoundRectangle, axis: usize, position: [f64; 3], siz
     let width = f64::from(area.axis1_size) - f64::from(size.width);
     let height = f64::from(area.axis2_size) - f64::from(size.height);
     let corner = area.min_corner.map(f64::from);
-    let inverse_lerp = |value: f64, end: f64| (value / end).clamp(0.0, 1.0);
+    let inverse_lerp = |value: f64, end: f64| (value / end).java_clamp(0.0, 1.0);
     let right = if width > 0.0 { inverse_lerp(position[axis] - (corner[axis] + f64::from(size.width) / 2.0), width) } else { 0.5 };
     let up = if height > 0.0 { inverse_lerp(position[Y] - corner[Y], height) } else { 0.0 };
     let forward_axis = if axis == X { Z } else { X };

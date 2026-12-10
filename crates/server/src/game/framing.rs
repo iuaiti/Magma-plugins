@@ -42,7 +42,7 @@ impl Game {
             return;
         };
         let sound = frame::add_item_sound(entity);
-        self.play_footstep(level, &Footstep { sound, volume: 1.0, pitch: 1.0, position }, NEUTRAL, None);
+        self.play_footstep(level, &Footstep { sound: sound.into(), volume: 1.0, pitch: 1.0, position }, NEUTRAL, None);
     }
 
     pub(in crate::game) fn hurt_frame(&mut self, level: usize, id: i32, source: &DamageSource) -> Option<bool> {

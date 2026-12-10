@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_data::game_rule_ids::TNT_EXPLODES;
 use calcite_data::{Block, BlockState};
 use calcite_nbt::Tag;
@@ -53,7 +54,7 @@ impl TntState {
         data.set(FUSE, EntityValue::Int(fuse));
         let state = input.read("block_state", block_state).unwrap_or_else(tnt);
         data.set(BLOCK_STATE, EntityValue::BlockState(i32::from(state.id())));
-        self.explosion_power = input.float_or("explosion_power", DEFAULT_POWER).clamp(0.0, MAX_POWER);
+        self.explosion_power = input.float_or("explosion_power", DEFAULT_POWER).java_clamp(0.0, MAX_POWER);
         self.owner = input.read("owner", uuid);
     }
 
@@ -135,7 +136,6 @@ pub fn tick(entity: &mut Entity, world: &mut World, level: usize) -> Vec<Effect>
     let physique = physique(entity);
     let delta = entity.body.delta;
     entity.body.move_by(&Place { world, level, size }, &physique, delta);
-    super::landing::land_inert(entity, world, level, &mut effects);
     entity.apply_block_effects(world, level, old_position, &mut effects);
     entity.body.delta = entity.body.delta.map(|value| value * f64::from(AIR_DRAG));
     if entity.body.on_ground {

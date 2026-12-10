@@ -30,8 +30,10 @@ impl PlayListener {
             let old = self.movement.body.position;
             if self.random_teleport(target, context) {
                 self.vibrate_on(GameEvent::named(TELEPORT_GAME_EVENT), old, None);
-                let sound = registered(TELEPORT_SOUND);
-                self.sound_for_all(sound, PLAYERS, 1.0, 1.0, context);
+                if !self.silent() {
+                    let sound = registered(TELEPORT_SOUND);
+                    self.sound_for_all(sound, PLAYERS, 1.0, 1.0, context);
+                }
                 if directional {
                     let origin = block_pos(old);
                     let data = pack_difference(origin, block_pos(self.movement.body.position));

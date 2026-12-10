@@ -12,6 +12,7 @@ const TRUNK_FIELDS: [Field; 3] = [
     required("height_rand_b", &codec_int_range(0, 24)),
 ];
 static TRUNK: [Field; 3] = TRUNK_FIELDS;
+const ONE: Preset = Preset::Built(|| Value::Case(0, Box::new(Value::Record(vec![Some(Value::Int(1))]))));
 static BRANCH_START_FIELDS: [Field; 2] = [required("min_inclusive", &INT), required("max_inclusive", &INT)];
 
 fn branch_start(value: &Value) -> Option<String> {
@@ -32,7 +33,10 @@ pub static TRUNK_PLACER: Schema = Schema::Dispatch(Dispatch {
     key: "type",
     kinds: Kinds::Registry("minecraft:worldgen/trunk_placer_type"),
     cases: &[
-        case("minecraft:straight_trunk_placer", &Schema::Record(&TRUNK)),
+        case(
+            "minecraft:straight_trunk_placer",
+            &Schema::Record(&[TRUNK_FIELDS[0], TRUNK_FIELDS[1], TRUNK_FIELDS[2], defaulted("trunk_width", &POSITIVE_INT_PROVIDER, ONE)]),
+        ),
         case("minecraft:forking_trunk_placer", &Schema::Record(&TRUNK)),
         case("minecraft:giant_trunk_placer", &Schema::Record(&TRUNK)),
         case("minecraft:mega_jungle_trunk_placer", &Schema::Record(&TRUNK)),

@@ -41,21 +41,14 @@ impl RuleValue {
     fn default_of(kind: GameRuleKind) -> RuleValue {
         match kind {
             GameRuleKind::Bool { default } => RuleValue::Bool(default),
-            GameRuleKind::Int { default, .. } => RuleValue::Int(default),
+            GameRuleKind::Int(rule) => RuleValue::Int(rule.default),
         }
     }
 
     fn read(kind: GameRuleKind, tag: &Tag) -> Result<RuleValue, String> {
         match kind {
             GameRuleKind::Bool { .. } => calcite_codec::boolean(tag).into_result().map(RuleValue::Bool),
-            GameRuleKind::Int { min, max, .. } => {
-                let value = calcite_codec::int(tag).into_result()?;
-                if (min..=max).contains(&value) {
-                    Ok(RuleValue::Int(value))
-                } else {
-                    Err(format!("Value {value} outside of range [{min}:{max}]"))
-                }
-            }
+            GameRuleKind::Int(rule) => rule.check(calcite_codec::int(tag).into_result()?).map(RuleValue::Int),
         }
     }
 }

@@ -11,7 +11,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.control.JumpControl;
-import net.minecraft.world.entity.ai.control.LookControl;
+import net.minecraft.world.entity.ai.control.StandardLookControl;
 import net.minecraft.world.entity.ai.control.MoveControl;
 import net.minecraft.world.entity.ai.goal.GoalSelector;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
@@ -43,7 +43,7 @@ final class HarnessGhast extends Ghast implements MobShell.Recorded {
         mob.navigation = MobShell.navigation(level, mob, mob.events);
         mob.navigation.script = script;
         mob.clearHome();
-        mob.lookControl = new LookControl(mob);
+        mob.lookControl = new StandardLookControl(mob);
         mob.moveControl = new Ghast.GhastMoveControl<>(mob, false, () -> false);
         mob.jumpControl = new JumpControl(mob);
         MobShell.set(mob, Mob.class, "navigation", mob.navigation);
@@ -113,7 +113,7 @@ final class HarnessGhast extends Ghast implements MobShell.Recorded {
     }
 
     @Override
-    public boolean isInFluidDeeperThan(double depth, TagKey<Fluid> fluid) {
+    public boolean isFluidDeepEnoughToSwim(TagKey<Fluid> fluid) {
         return false;
     }
 

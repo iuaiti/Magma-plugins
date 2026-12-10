@@ -32,7 +32,7 @@ pub fn shear_with(entity: &Entity, player: &Interactor) -> Option<Interacted> {
 }
 
 pub fn shear_effects(entity: &Entity, source: i32, tool: &ItemStack) -> Vec<Effect> {
-    let sound = Footstep { sound: sound_id(SHEAR_SOUND), volume: 1.0, pitch: 1.0, position: entity.body.position };
+    let sound = Footstep { sound: sound_id(SHEAR_SOUND).into(), volume: 1.0, pitch: 1.0, position: entity.body.position };
     let heard = Heard { sound, source, entity: true, except: None };
     let height = f64::from(entity.size().height);
     let shearing = Shearing { table: SHEARING_TABLE, tool: tool.clone(), shorn: Shorn::Dropped(height) };

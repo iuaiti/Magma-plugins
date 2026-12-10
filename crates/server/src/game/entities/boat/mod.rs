@@ -41,7 +41,7 @@ pub struct BoatState {
     out_of_control_ticks: f32,
     water_level: f64,
     land_friction: f32,
-    last_yd: f64,
+    pub(super) last_yd: f64,
     above_bubble_column: bool,
     bubble_down: bool,
     paddle_positions: [f32; 2],
@@ -150,11 +150,14 @@ pub fn gravity(entity: &Entity) -> f64 {
 
 pub fn steered_fall(entity: &mut Entity, place: &Place, context: &calcite_physics::CollisionContext, movement: [f64; 3], on_ground: bool) {
     entity.body.check_supporting_block(place, context, on_ground, Some(movement));
-    let passenger = entity.vehicle.is_some();
-    entity.body.check_boat_fall(place, passenger, movement[1], on_ground);
-    let checked = entity.body.boat_checked_delta_y;
+    let multiplier = entity.wetness.contact.fall_distance_multiplier();
+    entity.body.add_fall(movement[1], multiplier);
+    let delta_y = entity.body.delta[1];
     if let Some(boat) = state_mut(entity) {
-        boat.last_yd = checked;
+        boat.last_yd = delta_y;
+    }
+    if entity.vehicle.is_none() && on_ground {
+        entity.body.reset_fall();
     }
 }
 

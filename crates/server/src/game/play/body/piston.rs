@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use super::moving::MoveCause;
 use super::physique::Physique;
 use super::{Body, Place};
@@ -35,7 +36,7 @@ impl Body {
         let Some(axis) = (0..3).find(|&axis| delta[axis] != 0.0) else {
             return [0.0; 3];
         };
-        let total = (delta[axis] + self.piston.deltas[axis]).clamp(-LIMIT, LIMIT);
+        let total = (delta[axis] + self.piston.deltas[axis]).java_clamp(-LIMIT, LIMIT);
         let amount = total - self.piston.deltas[axis];
         self.piston.deltas[axis] = total;
         let mut limited = [0.0; 3];

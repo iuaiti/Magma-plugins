@@ -116,8 +116,9 @@ pub fn thunder_hit(entity: &mut Entity, bolt: u128) {
         return;
     }
     golem.last_lightning_bolt = Some(bolt);
+    let waxed = golem.next_weathering_tick == IGNORE_WEATHERING;
     let weather = weather_state(&entity.data);
-    if weather != UNAFFECTED {
+    if weather != UNAFFECTED && !waxed {
         if let Some(golem) = copper_golem_mut(entity) {
             golem.next_weathering_tick = UNSET_WEATHERING;
         }
@@ -130,7 +131,7 @@ pub fn golem_sound(entity: &Entity, name: &str) -> Option<Effect> {
         return None;
     }
     let source = state(entity)?.sound_source();
-    let step = Footstep { sound: sound_id(name), volume: 1.0, pitch: 1.0, position: entity.body.position };
+    let step = Footstep { sound: sound_id(name).into(), volume: 1.0, pitch: 1.0, position: entity.body.position };
     Some(Effect::Sound(step, source))
 }
 

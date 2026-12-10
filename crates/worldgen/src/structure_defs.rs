@@ -107,6 +107,29 @@ pub enum StructureKind {
     Shipwreck { beached: bool },
 }
 
+impl StructureKind {
+    pub fn java_class(&self) -> &'static str {
+        match self {
+            StructureKind::Jigsaw(_) => "JigsawStructure",
+            StructureKind::BuriedTreasure => "BuriedTreasureStructure",
+            StructureKind::DesertPyramid => "DesertPyramidStructure",
+            StructureKind::EndCity => "EndCityStructure",
+            StructureKind::Fortress => "NetherFortressStructure",
+            StructureKind::Igloo => "IglooStructure",
+            StructureKind::JungleTemple => "JungleTempleStructure",
+            StructureKind::WoodlandMansion => "WoodlandMansionStructure",
+            StructureKind::OceanMonument => "OceanMonumentStructure",
+            StructureKind::Stronghold => "StrongholdStructure",
+            StructureKind::SwampHut => "SwampHutStructure",
+            StructureKind::Mineshaft { .. } => "MineshaftStructure",
+            StructureKind::NetherFossil { .. } => "NetherFossilStructure",
+            StructureKind::OceanRuin { .. } => "OceanRuinStructure",
+            StructureKind::RuinedPortal { .. } => "RuinedPortalStructure",
+            StructureKind::Shipwreck { .. } => "ShipwreckStructure",
+        }
+    }
+}
+
 pub struct JigsawStructureDef {
     pub start_pool: PoolId,
     pub start_jigsaw_name: Option<NameId>,

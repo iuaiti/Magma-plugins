@@ -307,6 +307,7 @@ impl Game {
             held_item: collider.held_item,
             walks_on_powder_snow: collider.walks_on_powder_snow,
             fall_distance: player.fall_distance(),
+            drives_forward: player.drives_forward(),
         }
     }
 
@@ -400,7 +401,7 @@ fn tick_entity(
         Behavior::Item(_) => {
             if calcite_ai::tracing() {
                 let ([x, y, z], [dx, dy, dz]) = (entity.body.position, entity.body.delta);
-                eprintln!("ITEMTRACE {} {} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {} {:016x}", entity.id, entity.tick_count, x.to_bits(), y.to_bits(), z.to_bits(), dx.to_bits(), dy.to_bits(), dz.to_bits(), entity.in_water(), entity.fluid_height(true).to_bits());
+                eprintln!("ITEMTRACE {} {} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {} {:016x}", entity.id, entity.tick_count, x.to_bits(), y.to_bits(), z.to_bits(), dx.to_bits(), dy.to_bits(), dz.to_bits(), entity.in_water(), entity.fluid_height(calcite_data::FluidType::is_water).to_bits());
             }
             entity.base_tick(&world.levels[level], &mut effects);
             let rest = item::tick_motion(entity, world, level, &mut effects);
@@ -513,7 +514,7 @@ pub fn motion_effects(entity: &mut Entity) -> Vec<Effect> {
             Motion::Swam { volume, position } => {
                 let pitch = 1.0 + (entity.random.next_float() - entity.random.next_float()) * SWIM_PITCH_SPREAD;
                 if !silent {
-                    effects.push(Effect::Sound(Footstep { sound: mob::sound_id(GENERIC_SWIM), volume, pitch, position }, NEUTRAL));
+                    effects.push(Effect::Sound(Footstep { sound: mob::sound_id(GENERIC_SWIM).into(), volume, pitch, position }, NEUTRAL));
                 }
             }
             Motion::Chimed(position) => {

@@ -117,13 +117,13 @@ fn converse(address: SocketAddr, bot: &Bot) -> Vec<String> {
         }
         if !configuring {
             match id {
-                login_out::LOGIN_COMPRESSION => {
+                login_out::SETUP_COMPRESSION => {
                     let threshold = Reader::new(&packet[1..]).varint().expect("threshold");
-                    client.enable_compression(usize::try_from(threshold).expect("threshold"));
+                    client.setup_compression(usize::try_from(threshold).expect("threshold"));
                 }
                 login_out::LOGIN_FINISHED => {
                     configuring = true;
-                    client.send(&login::login_acknowledged()).expect("acknowledgement sent");
+                    client.finish_login(&packet).expect("acknowledgement sent");
                     let mut info = information();
                     info.language = bot.language.to_owned();
                     client.send(&configuration::client_information(&info).expect("short")).expect("information sent");

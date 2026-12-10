@@ -124,12 +124,12 @@ fn modify<L: LevelReader + ?Sized>(
             let height = y_size.sample(random);
             let width = xz_size.sample(random);
             let length = xz_size.sample(random);
-            for dx in 0..=width {
-                for dy in 0..=height {
-                    for dz in 0..=length {
-                        let x_edge = dx == 0 || dx == width;
-                        let y_edge = dy == 0 || dy == height;
-                        let z_edge = dz == 0 || dz == length;
+            for dx in 0..width {
+                for dy in 0..height {
+                    for dz in 0..length {
+                        let x_edge = dx == 0 || dx == width - 1;
+                        let y_edge = dy == 0 || dy == height - 1;
+                        let z_edge = dz == 0 || dz == length - 1;
                         if (*edges || !(x_edge && y_edge)) && (*edges || !(z_edge && y_edge)) && (*edges || !(x_edge && z_edge))
                             && (*interior || x_edge || y_edge || z_edge)
                         {

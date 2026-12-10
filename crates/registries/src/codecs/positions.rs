@@ -4,7 +4,7 @@ use calcite_nbt::Tag;
 
 use crate::decode::{Decoding, decode};
 use crate::encode::encode;
-use crate::schema::{Custom, Preset, Schema, codec_int_range, required};
+use crate::schema::{Custom, Preset, Schema, codec_int_range};
 use crate::value::Value;
 
 pub const DIMENSION_MIN_Y: i32 = -2032;
@@ -61,12 +61,6 @@ impl Custom for Vec3i {
 
 const ANCHOR_Y: Schema = codec_int_range(DIMENSION_MIN_Y, DIMENSION_MAX_Y);
 const ANCHORS: [&str; 4] = ["absolute", "above_bottom", "below_top", "relative_to_sea_level"];
-static ANCHOR_FIELDS: [[crate::schema::Field; 1]; 4] = [
-    [required(ANCHORS[0], &ANCHOR_Y)],
-    [required(ANCHORS[1], &ANCHOR_Y)],
-    [required(ANCHORS[2], &ANCHOR_Y)],
-    [required(ANCHORS[3], &ANCHOR_Y)],
-];
 
 pub struct VerticalAnchor;
 
@@ -74,23 +68,21 @@ pub const VERTICAL_ANCHOR: Schema = Schema::Custom(&VerticalAnchor);
 
 pub fn anchor_text(value: &Value) -> String {
     let (kind, body) = value.case();
-    let offset = body.at(0).int();
-    match kind {
-        0 => format!("{offset} absolute"),
-        1 => format!("{offset} above bottom"),
-        2 => format!("{offset} below top"),
-        _ => format!("{offset} relative to sea level"),
-    }
+    format!("{} {}", body.at(0).int(), ANCHORS[usize::from(kind)])
 }
 
 impl Custom for VerticalAnchor {
     fn decode<'a>(&self, decoding: &Decoding, input: &'a JsonElement) -> DataResult<'a, Value> {
-        let read = |kind: usize| {
-            json::map(input)
-                .flat_map(|members| crate::decode::record(decoding, &ANCHOR_FIELDS[kind], members))
-                .map(move |body| Value::Case(kind as u16, Box::new(body)))
-        };
-        xor(read(0), xor(read(1), xor(read(2), read(3))))
+        json::map(input).flat_map(move |members| {
+            let [(key, offset)] = members else {
+                let count = members.len();
+                return DataResult::error(move || format!("Expected one field, got {count} in {}", json::nbt_source(input).unwrap_or_else(|| input.to_string())));
+            };
+            let Some(kind) = ANCHORS.iter().position(|name| name == key) else {
+                return DataResult::error(move || format!("Unknown element name: {key}"));
+            };
+            decode(decoding, &ANCHOR_Y, offset).map(move |offset| Value::Case(kind as u16, Box::new(Value::Record(vec![Some(offset)]))))
+        })
     }
 
     fn encode(&self, value: &Value) -> Tag {

@@ -55,7 +55,7 @@ impl MobCtx<'_> {
         if self.data.boolean(SILENT) {
             return;
         }
-        let step = Footstep { sound: sound_id(name), volume: 1.0, pitch: 1.0, position: self.me.body.position };
+        let step = Footstep { sound: sound_id(name).into(), volume: 1.0, pitch: 1.0, position: self.me.body.position };
         self.effects.push(Effect::Sound(step, NEUTRAL));
     }
 

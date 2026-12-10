@@ -6,11 +6,11 @@ use super::super::game_events::{BLOCK_DESTROY, Context, Source};
 use super::super::Level;
 use super::super::blocks::{Pos, UPDATE_ALL, UPDATE_SUPPRESS_DROPS};
 use super::{Effect, NotPorted, facing, value, with_bool};
+use crate::world::destroy_event::DESTROY_BLOCK;
 
 const HALF: &str = "half";
 const PART: &str = "part";
 const WATER_NAME: &str = "minecraft:water";
-const DESTROY_EVENT: i32 = 2001;
 const CRACKED: &str = "cracked";
 const DISARMED: &str = "disarmed";
 const QUIET_FLAGS: u32 = 260;
@@ -135,7 +135,7 @@ fn remove_head(level: &mut Level, pos: Pos, state: BlockState, effects: &mut Vec
 
 fn destroy_event(pos: Pos, state: BlockState) -> Effect {
     Effect::Event {
-        kind: DESTROY_EVENT,
+        kind: DESTROY_BLOCK,
         pos,
         data: i32::from(state.id()),
         from_actor: true,

@@ -166,6 +166,6 @@ fn ints(tag: &Tag, len: usize) -> DataResult<'_, Value> {
 fn enumerated<'a>(names: &'static [(&'static str, i32)], tag: &'a Tag) -> DataResult<'a, Value> {
     codec::string(tag).flat_map(move |name| match names.iter().position(|(candidate, _)| *candidate == name) {
         Some(index) => DataResult::Success(Value::Enum(index as u16)),
-        None => DataResult::error(move || format!("Unknown element name:{name}")),
+        None => DataResult::error(move || format!("Unknown element name: {name}")),
     })
 }

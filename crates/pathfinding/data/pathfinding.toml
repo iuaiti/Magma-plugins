@@ -1,4 +1,4 @@
-# What vanilla 26.3 hardcodes in its path finding: the default cost of each path type, the blocks
+# What vanilla 26.4 hardcodes in its path finding: the default cost of each path type, the blocks
 # and tags that WalkNodeEvaluator.getPathTypeFromState sorts into path types, and the tuning numbers
 # of the path finder, the node evaluators and PathNavigation. The crate checks every name and value
 # here when it first loads this file.
@@ -10,7 +10,7 @@ blocked = -1.0
 open = 0.0
 walkable = 0.0
 walkable_door = 0.0
-trapdoor = 0.0
+drop_down = 0.0
 powder_snow = -1.0
 on_top_of_powder_snow = 0.0
 fence = -1.0
@@ -28,26 +28,28 @@ door_wood_closed = -1.0
 door_iron_closed = -1.0
 breach = 4.0
 leaves = -1.0
-sticky_honey = 8.0
-cocoa = 0.0
+sticky = 8.0
+avoid_in_air = 0.0
 damage_cautious = 0.0
-on_top_of_trapdoor = 0.0
+on_top_of_drop_down = 0.0
 big_mobs_close_to_danger = 4.0
 
-# The blocks and block tags behind WalkNodeEvaluator.getPathTypeFromState, checked in this order.
-# Tags are read from the data packs in use, so a pack that changes them changes path types too.
+# PathType's block tags: WalkNodeEvaluator.getPathTypeFromState first returns the earliest path type,
+# in PathType order, whose tag holds the block. Tags are read from the data packs in use, so a pack
+# that changes them changes path types too.
+[tagged]
+open = "minecraft:pathfinding/open"
+drop_down = "minecraft:pathfinding/drop_down"
+powder_snow = "minecraft:pathfinding/powder_snow"
+rail = "minecraft:pathfinding/rails"
+damaging = "minecraft:pathfinding/damaging"
+leaves = "minecraft:pathfinding/leaves"
+sticky = "minecraft:pathfinding/sticky"
+avoid_in_air = "minecraft:pathfinding/avoid_in_air"
+damage_cautious = "minecraft:pathfinding/damage_cautious"
+
+# The blocks and block tags getPathTypeFromState checks after the tagged path types, in this order.
 [blocks]
-# Thin blocks a mob can stand on but not jump onto from the side: trapdoors, lily pads, big dripleaves.
-trapdoor_tags = ["minecraft:trapdoors"]
-trapdoor_blocks = ["minecraft:lily_pad", "minecraft:big_dripleaf"]
-powder_snow = ["minecraft:powder_snow"]
-# Blocks that hurt on contact.
-damaging = ["minecraft:cactus", "minecraft:sweet_berry_bush"]
-sticky_honey = ["minecraft:honey_block"]
-cocoa = ["minecraft:cocoa"]
-# Blocks that only some mobs fear: wither roses and pointed dripstone.
-damage_cautious_blocks = ["minecraft:wither_rose"]
-damage_cautious_tags = ["minecraft:speleothems"]
 # NodeEvaluator.isBurningBlock: fire, lava, magma, lava cauldrons and lit campfires.
 burning_tags = ["minecraft:fire"]
 burning_blocks = ["minecraft:lava", "minecraft:magma_block", "minecraft:lava_cauldron"]

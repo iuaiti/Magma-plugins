@@ -5,6 +5,7 @@ use crate::writer::{EncodeError, PacketWriter};
 
 const DIRECT_HOLDER: i32 = 0;
 
+#[derive(Clone, Copy)]
 pub enum ExplosionSound<'a> {
     Registered(i32),
     Direct(&'a str, Option<f32>),
@@ -21,11 +22,9 @@ pub struct Explode<'a> {
     pub center: [f64; 3],
     pub radius: f32,
     pub block_count: i32,
-    pub knockback: Option<[f64; 3]>,
-    pub particle: &'a [u8],
-    pub sound: ExplosionSound<'a>,
+    pub particle: Option<&'a [u8]>,
+    pub sound: Option<ExplosionSound<'a>>,
     pub block_particles: &'a [ExplosionParticle<'a>],
-    pub play_sound: bool,
 }
 
 pub fn explode(explode: &Explode) -> Result<Vec<u8>, EncodeError> {
@@ -37,16 +36,17 @@ pub fn explode(explode: &Explode) -> Result<Vec<u8>, EncodeError> {
         .f64(z)
         .f32(explode.radius)
         .i32(explode.block_count)
-        .bool(explode.knockback.is_some());
-    if let Some([x, y, z]) = explode.knockback {
-        writer.f64(x).f64(y).f64(z);
+        .bool(explode.particle.is_some());
+    if let Some(particle) = explode.particle {
+        writer.bytes(particle);
     }
-    writer.bytes(explode.particle);
+    writer.bool(explode.sound.is_some());
     match explode.sound {
-        ExplosionSound::Registered(event) => {
+        None => {}
+        Some(ExplosionSound::Registered(event)) => {
             writer.varint(event + 1);
         }
-        ExplosionSound::Direct(name, range) => {
+        Some(ExplosionSound::Direct(name, range)) => {
             writer.varint(DIRECT_HOLDER).utf(name, MAX_STRING)?.bool(range.is_some());
             if let Some(range) = range {
                 writer.f32(range);
@@ -61,5 +61,5 @@ pub fn explode(explode: &Explode) -> Result<Vec<u8>, EncodeError> {
             .f32(particle.speed)
             .varint(particle.weight);
     }
-    Ok(writer.bool(explode.play_sound).finish())
+    Ok(writer.finish())
 }

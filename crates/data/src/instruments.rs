@@ -6,6 +6,12 @@ pub enum SoundEvent {
     Direct(&'static str, Option<f32>),
 }
 
+impl From<u32> for SoundEvent {
+    fn from(id: u32) -> SoundEvent {
+        SoundEvent::Registered(id)
+    }
+}
+
 pub struct ItemInstrument {
     pub sound_event: SoundEvent,
     pub use_duration: f32,

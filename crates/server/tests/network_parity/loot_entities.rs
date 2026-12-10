@@ -13,10 +13,12 @@ const GROUP: &str = "loot-entities";
 const VANISH: Duration = Duration::from_millis(1500);
 const COPIED: &str = "loot give @s loot entities:copied";
 const BARREL: &str = "loot give @s mine 5 -62 5";
+const UNCHECKED_SOURCE: &str = r#"loot give @s loot {pools:[{rolls:1,entries:[{type:"minecraft:item",name:"minecraft:stick",modifier:[{type:"minecraft:copy_custom_data",source:"block_entity",ops:[{source:"id",target:"id",op:"replace"}]}]}]}]}"#;
 const STEPS: &[&str] = &[
     "forceload add 0 0",
     "setblock 5 -62 5 barrel{CustomName:\"Box\",Items:[{Slot:0b,id:\"minecraft:apple\",count:3}]}",
     COPIED,
+    UNCHECKED_SOURCE,
     "data merge storage entities:source {a:1b,numbers:[1,2,3],deep:{x:\"y\",old:2}}",
     COPIED,
     BARREL,

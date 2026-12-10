@@ -29,7 +29,7 @@ use crate::world::blocks::Pos;
 use crate::world::drops::ItemDrop;
 use crate::world::falling::Fall;
 use crate::world::tnt::Primed;
-use crate::world::dispensing::EntityDispense;
+use crate::world::dispensing::DispenseRequest;
 use crate::game::explosion::Explosion;
 use crate::world::interaction::Experience;
 
@@ -62,7 +62,7 @@ pub enum Signal {
     Crafted(Crafted),
     Fall(Fall),
     Primed(Primed),
-    Dispense(Box<EntityDispense>),
+    Dispense(Box<DispenseRequest>),
     Explode(Box<Explosion>),
     Global { kind: i32, pos: Pos, data: i32 },
     Own(Vec<u8>),
@@ -103,7 +103,7 @@ pub enum Signal {
     CatalystKill(crate::world::game_events::CatalystKill),
     Trample(crate::game::fall_blocks::Trampled),
     CrackEgg(Pos, Option<calcite_data::BlockState>),
-    MeltBrokenIce(Pos),
+    MeltBrokenIce(Pos, calcite_data::BlockState),
     Geyser(crate::world::potent_sulfur::Geyser),
     Bell(crate::world::bell::BellCall),
     PushUp(Box<calcite_physics::VoxelShape>),
@@ -444,7 +444,7 @@ impl PlayListener {
                 Motion::Bounced(pos) => signals.push(Signal::Bounced(bounce_sound(pos))),
                 Motion::Swam { volume, position } => {
                     let pitch = 1.0 + (self.random.next_float() - self.random.next_float()) * SWIM_PITCH_SPREAD;
-                    signals.push(Signal::Stepped(Footstep { sound: *SWIM_SOUND, volume, pitch, position }));
+                    signals.push(Signal::Stepped(Footstep { sound: (*SWIM_SOUND).into(), volume, pitch, position }));
                 }
                 Motion::Chimed(position) => {
                     let chime = self.movement.body.chime(self.timers.age as i32, position, || self.random.next_float());

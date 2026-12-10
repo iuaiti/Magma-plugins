@@ -63,9 +63,15 @@ pub struct Struck {
     thought: Thought,
 }
 
+#[derive(Clone, Copy)]
+struct Controller {
+    rotation: [f32; 2],
+    drives_forward: bool,
+}
+
 struct Thought {
     bred: Option<Breeding>,
-    controller: Option<[f32; 2]>,
+    controller: Option<Controller>,
     travels: bool,
     dead: bool,
     halted: bool,
@@ -256,7 +262,9 @@ fn finish_after_thought(
     effects.extend(super::grew_up(entity, was_baby));
     let tick_count = entity.tick_count;
     let flags = super::reins::control_flags(entity, store);
-    mob_mut(&mut entity.behavior).selectors.update_control_flags(tick_count, (flags.no_mob_controller, flags.not_in_boat), flags.gates_targets);
+    let mob = mob_mut(&mut entity.behavior);
+    mob.selectors.update_control_flags(tick_count, (flags.no_mob_controller, flags.not_in_boat), flags.gates_targets);
+    mob.living.look_overridden = false;
     effects.extend(motion_effects(entity));
     track_drowning(entity, &mut effects);
     let game_time = world.levels[level].game_time();
@@ -294,17 +302,18 @@ fn track_drowning(entity: &mut Entity, effects: &mut Vec<Effect>) {
         return;
     }
     let eyes_in_water = entity.eye_in_water();
+    let freezing = entity.freezing_in_powder_snow();
     let block = entity.body.block_position();
     let silent = entity.data.boolean(SILENT);
     let Entity { data, behavior, .. } = entity;
     let MobKind::Zombie(zombie) = &mut mob_mut(behavior).kind else {
         return;
     };
-    let Some(drowning) = zombie.track_drowning(data, eyes_in_water) else {
+    let Some(converting) = zombie.track_drowning(data, eyes_in_water).or_else(|| zombie.track_freezing(data, freezing)) else {
         return;
     };
-    let after = if silent { Vec::new() } else { vec![Effect::LevelEvent(drowning.event, block, 0)] };
-    effects.push(Effect::Convert(Box::new(Conversion { kind: drowning.into, keep: true, after, grown_from: None, finalized: false })));
+    let after = if silent { Vec::new() } else { vec![Effect::LevelEvent(converting.event, block, 0)] };
+    effects.push(Effect::Convert(Box::new(Conversion { kind: converting.into, keep: true, after, grown_from: None, finalized: false })));
 }
 
 fn effective_ai(entity: &Entity) -> bool {
@@ -419,7 +428,7 @@ fn detect_equipment_updates(entity: &mut Entity, around: (&World, usize), level_
     let has_changed = matches!(kind, MobKind::Allay(_)).then_some(super::allay::equipment_has_changed as super::equipment::HasChanged);
     let detected = equipment.detect_changes(id, &mut living.attributes, has_changed);
     effects.extend(detected.packets.into_iter().map(Effect::ToTrackers));
-    super::hostile::follow_sulfur_body(entity, &detected.changed);
+    super::hostile::follow_sulfur_body(entity, &detected.changed, around, level_random, effects);
     super::enchanted_location::relocate_equipment(entity, &detected.changed, around, level_random, effects);
 }
 
@@ -447,7 +456,7 @@ fn think_step(entity: &mut Entity, crowd: &Crowd, (players, keepers, strays): (&
     super::guardian::ai_step_start(entity);
     super::nether::ai_step_start(entity);
     super::happy_ghast_life::ai_step_start(entity);
-    let controller = controller_rotation(entity, players);
+    let controller = controller_of(entity, players);
     let travels = effective_ai(entity) && controller.is_none();
     let thinking = travels && super::is_mob(entity);
     let dead = dead_or_dying(entity);
@@ -507,7 +516,7 @@ fn act_step(entity: &mut Entity, crowd: &Crowd, (players, keepers, strays): (&[P
     let (store, world, level) = (crowd.store, crowd.world, crowd.level);
     let Thought { bred, controller, travels, dead, .. } = thought;
     let size = entity.size();
-    let physique = physique(entity);
+    let physique = physique(entity).controlled_by_passenger(crate::game::entities::controlling::controlling_mob(entity, store).is_some());
     let mob = mob_mut(&mut entity.behavior);
     let place = Place { world, level, size };
     let (input, speed) = ([mob.living.xxa, mob.living.yya, mob.living.zza], mob.living.speed);
@@ -516,18 +525,17 @@ fn act_step(entity: &mut Entity, crowd: &Crowd, (players, keepers, strays): (&[P
     let physique = physique.gliding_by_flag(super::gliding::gliding(&entity.data));
     entity.body.reset_fall_while_floating(&physique);
     match controller {
-        Some(rotation) if !dead => {
+        Some(Controller { rotation, drives_forward }) if !dead => {
             if super::equine::camel_refuses_to_move(entity, world.levels[level].game_time()) {
                 super::equine::hold_camel_rotation(entity);
             } else if !super::nautilus::tick_ridden(entity, rotation) && !super::happy_ghast_life::tick_ridden(entity, rotation) {
                 super::pig::tick_ridden(entity, rotation);
             }
-            super::equine::tick_ridden(entity);
+            super::equine::tick_ridden(entity, drives_forward);
             entity.body.delta = [0.0; 3];
         }
         Some(_) => {}
         None if travels => {
-            entity.start_wading();
             let climbed_off = entity.body.glide_ends_climbing(&place, &physique);
             let input = super::equine::camel_travel_input(entity, world.levels[level].game_time(), input);
             if !super::golem::shulker_travel(entity)
@@ -546,7 +554,6 @@ fn act_step(entity: &mut Entity, crowd: &Crowd, (players, keepers, strays): (&[P
             if climbed_off {
                 super::gliding::set_gliding(&mut entity.data, false);
             }
-            super::falling::after_move(entity, &HurtPlace { world, level, store: Some(crowd.store) }, effects);
             super::gliding::hit_wall(entity, &HurtPlace { world, level, store: Some(crowd.store) }, effects);
             effects.extend(motion_effects(entity));
         }
@@ -618,10 +625,10 @@ fn act_step(entity: &mut Entity, crowd: &Crowd, (players, keepers, strays): (&[P
     bred
 }
 
-fn controller_rotation(entity: &Entity, players: &[PlayerGlimpse]) -> Option<[f32; 2]> {
+fn controller_of(entity: &Entity, players: &[PlayerGlimpse]) -> Option<Controller> {
     let glimpse = |id: i32| players.iter().find(|player| player.glimpse.id == id);
     let controller = crate::game::entities::controlling::controlling_player(entity, |id| glimpse(id).map(|player| player.hands))?;
-    glimpse(controller).map(|player| player.glimpse.rotation)
+    glimpse(controller).map(|player| Controller { rotation: player.glimpse.rotation, drives_forward: player.drives_forward })
 }
 
 pub(super) fn carries_mob(entity: &Entity, store: &Entities) -> bool {
@@ -671,7 +678,7 @@ pub(super) fn refresh_attributes(entity: &mut Entity) -> Option<Dimensions> {
     }
     let size = entity.size();
     let passenger = entity.vehicle.is_some();
-    let soaking = super::navigation::Soaking::of(&entity.wetness, entity.first_tick);
+    let soaking = super::navigation::Soaking::of(&entity.wetness);
     let walks_on_powder_snow = entity.collider().walks_on_powder_snow;
     let Entity { body, random, behavior, data, .. } = entity;
     let Behavior::Mob(mob) = behavior else {

@@ -84,7 +84,7 @@ impl Game {
 
     pub(super) fn place_cushion(&mut self, level: usize, placer: ConnectionId, entity: Entity) {
         self.shared.world.levels[level].random.next_float();
-        let (id, position) = (entity.id, entity.body.position);
+        let (id, position, silent) = (entity.id, entity.body.position, entity.silent());
         self.spawn_entity(level, entity);
         let entity_drops = self.shared.world.rules.boolean(calcite_data::game_rule_ids::ENTITY_DROPS);
         let burnt = self.entities[level].get_mut(id).filter(|entity| cushion::in_fire(entity, &self.shared.world, level));
@@ -92,7 +92,9 @@ impl Game {
             let effects: Vec<Effect> = cushion::hurt(entity, &crate::game::play::DamageSource::of(calcite_data::damage_type_ids::IN_FIRE.get()), (entity_drops, true)).unwrap_or_default();
             self.apply_entity_effects(level, id, position, effects);
         }
-        self.play_sound(level, &SoundEvent { name: PLACE_SOUND, source: SOUND_SOURCE_BLOCKS }, position, PLACE_VOLUME, PLACE_PITCH);
+        if !silent {
+            self.play_sound(level, &SoundEvent { name: PLACE_SOUND, source: SOUND_SOURCE_BLOCKS }, position, PLACE_VOLUME, PLACE_PITCH);
+        }
         let source = self.player(placer).map(|player| player.vibration_source());
         self.shared.world.levels[level].game_event(GameEvent::named(ENTITY_PLACE), position, Context::of(source, None));
     }

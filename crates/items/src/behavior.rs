@@ -95,12 +95,13 @@ fn max_stack_size_of(item: u32, patch: &Patch) -> i32 {
 
 pub struct Equippable<'a> {
     pub slot: EquipmentSlot,
-    pub sound: EquipSound<'a>,
+    pub sound: Option<EquipSound<'a>>,
     pub dispensable: bool,
     pub swappable: bool,
     pub damage_on_hurt: bool,
     pub equip_on_interact: bool,
-    pub shearing: Option<EquipSound<'a>>,
+    pub can_be_sheared: bool,
+    pub shearing_sound: Option<EquipSound<'a>>,
     allowed_entities: &'a Value,
 }
 
@@ -123,8 +124,9 @@ pub enum EquipSound<'a> {
     Direct(&'a str, Option<f32>),
 }
 
-fn sound_holder(holder: &Value) -> EquipSound<'_> {
-    match holder {
+fn sound_holder(holder: &Value) -> Option<EquipSound<'_>> {
+    Some(match holder {
+        Value::Absent => return None,
         Value::Reference(id) => EquipSound::Registered(*id),
         Value::Inline(sound) => match (sound.field(0), sound.field(1)) {
             (Value::String(name), Value::Float(range)) => EquipSound::Direct(name, Some(*range)),
@@ -132,7 +134,7 @@ fn sound_holder(holder: &Value) -> EquipSound<'_> {
             _ => unreachable!("an inline sound has an id"),
         },
         _ => unreachable!("an equippable's sound is a holder"),
-    }
+    })
 }
 
 pub fn normalized(item: u32, patch: Patch) -> Patch {
@@ -383,11 +385,11 @@ impl ItemStack {
         let Value::Enum(slot) = equippable.field(0) else {
             unreachable!("an equippable names its slot");
         };
-        let sheared = matches!(equippable.field(CAN_BE_SHEARED_FIELD), Value::Bool(true));
         Some(Equippable {
             slot: EquipmentSlot::from_index(*slot),
             sound: sound_holder(equippable.field(1)),
-            shearing: sheared.then(|| sound_holder(equippable.field(SHEARING_SOUND_FIELD))),
+            can_be_sheared: matches!(equippable.field(CAN_BE_SHEARED_FIELD), Value::Bool(true)),
+            shearing_sound: sound_holder(equippable.field(SHEARING_SOUND_FIELD)),
             dispensable: matches!(equippable.field(DISPENSABLE_FIELD), Value::Bool(true)),
             swappable: matches!(equippable.field(SWAPPABLE_FIELD), Value::Bool(true)),
             damage_on_hurt: matches!(equippable.field(DAMAGE_ON_HURT_FIELD), Value::Bool(true)),
@@ -428,6 +430,13 @@ impl ItemStack {
             return Err(format!(
                 "Item stack with stack size of {} was larger than maximum: {max}",
                 self.count
+            ));
+        }
+        if self.is_broken() {
+            return Err(format!(
+                "Item stack damage {} was equal to or greater than maximum: {}",
+                self.damage_value(),
+                self.max_damage_or_zero()
             ));
         }
         Ok(())

@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_data::Direction;
 use calcite_nbt::Tag;
 use calcite_physics::HitResult;
@@ -158,7 +159,7 @@ pub fn tick<A: Airspace<Target = Member>>(
     }
     if aim.is_some_and(|aim| aim.active) {
         let bullet = bullet_mut(entity);
-        bullet.target_delta = bullet.target_delta.map(|axis| (axis * TARGET_GAIN).clamp(-MAX_TARGET_DELTA, MAX_TARGET_DELTA));
+        bullet.target_delta = bullet.target_delta.map(|axis| (axis * TARGET_GAIN).java_clamp(-MAX_TARGET_DELTA, MAX_TARGET_DELTA));
         let wanted = bullet.target_delta;
         let delta = entity.body.delta;
         entity.body.delta = [0, 1, 2].map(|axis| delta[axis] + (wanted[axis] - delta[axis]) * STEERING);

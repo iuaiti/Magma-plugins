@@ -33,6 +33,7 @@ final class Townie extends Villager implements MobShell.Recorded {
     boolean alive;
     boolean restocks;
     boolean passenger;
+    boolean inWater;
     int profession;
     int xp;
     int tier;
@@ -44,6 +45,16 @@ final class Townie extends Villager implements MobShell.Recorded {
 
     Townie() {
         super(null, null);
+    }
+
+    @Override
+    public boolean isInWater() {
+        return this.inWater;
+    }
+
+    @Override
+    public boolean isInLiquid() {
+        return this.isInWater() || this.isInLava();
     }
 
     static final class Scripted extends MobShell.Navigation {

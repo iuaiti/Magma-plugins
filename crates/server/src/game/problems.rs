@@ -2,6 +2,8 @@ use calcite_codec::DataResult;
 use calcite_nbt::Tag;
 use calcite_world::load_problems::field_problem;
 
+const WARNING: &str = "[Warning] ";
+
 #[derive(Default)]
 struct Node {
     element: String,
@@ -80,10 +82,10 @@ impl Node {
                 }
                 lines
             }
-            ([only], 0) => vec![format!("{}: {only}", self.element)],
+            ([only], 0) => vec![format!("{}: {WARNING}{only}", self.element)],
             (problems, _) => {
                 let mut lines = vec![format!("{}:", self.element)];
-                let nested = self.children.iter().flat_map(Node::lines).chain(problems.iter().cloned());
+                let nested = self.children.iter().flat_map(Node::lines).chain(problems.iter().map(|problem| format!("{WARNING}{problem}")));
                 lines.extend(nested.map(|line| format!("  {line}")));
                 lines
             }

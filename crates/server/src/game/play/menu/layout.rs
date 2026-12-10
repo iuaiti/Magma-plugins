@@ -20,6 +20,7 @@ const FURNACE_SIZE: usize = 3;
 const FURNACE_DATA: usize = 4;
 const LECTERN_SLOTS: usize = 1;
 const LECTERN_DATA: usize = 1;
+const JUKEBOX_DATA: usize = 1;
 const CRAFTER_SIZE: usize = 9;
 const CRAFTER_DATA: usize = 10;
 const MERCHANT_PAYMENTS: usize = 2;
@@ -58,7 +59,7 @@ pub enum Storage {
 pub enum Kind {
     Inventory,
     Crafting(Pos),
-    Chest { rows: usize, storage: Storage },
+    Chest { rows: usize, storage: Storage, jukebox: Option<(Pos, u64)> },
     ShulkerBox(Pos),
     Dispenser(Pos),
     Hopper(Pos),
@@ -178,6 +179,7 @@ impl Kind {
             Kind::Station { station, .. } => station.data_count(),
             Kind::Lectern(_) => LECTERN_DATA,
             Kind::Crafter(_) => CRAFTER_DATA,
+            Kind::Chest { jukebox: Some(_), .. } => JUKEBOX_DATA,
             _ => 0,
         }
     }
@@ -197,6 +199,7 @@ impl Kind {
         let name = match self {
             Kind::Inventory => return -1,
             Kind::Crafting(_) => "minecraft:crafting",
+            Kind::Chest { jukebox: Some(_), .. } => "minecraft:jukebox",
             Kind::Chest { rows, .. } => match rows {
                 1 => "minecraft:generic_9x1",
                 2 => "minecraft:generic_9x2",

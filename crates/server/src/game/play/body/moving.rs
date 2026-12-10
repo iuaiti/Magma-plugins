@@ -1,9 +1,10 @@
 use calcite_java::mth;
+use calcite_math::java_clamp;
 use calcite_physics::CollisionContext;
 
 use super::bouncing::Collisions;
-use super::physique::{FallRule, Physique};
-use super::{Body, Landing, Place, X, Y, Z, clamp_float};
+use super::physique::Physique;
+use super::{Body, Place, X, Y, Z};
 use crate::physics::{Aabb, Movement, Mover, collide, horizontal_squared, length_squared, no_collision_for};
 use crate::world::rails::in_rails_tag;
 
@@ -60,10 +61,6 @@ impl Body {
         }
     }
 
-    pub fn move_to_landing(&mut self, place: &Place, physique: &Physique, delta: [f64; 3]) -> Option<Moved> {
-        self.land_as(place, physique, delta, MoveCause::Own)
-    }
-
     fn land_as(&mut self, place: &Place, physique: &Physique, delta: [f64; 3], cause: MoveCause) -> Option<Moved> {
         if physique.no_physics {
             let to = [0, 1, 2].map(|axis| self.position[axis] + delta[axis]);
@@ -88,8 +85,8 @@ impl Body {
         };
         let movement = collide(&mover, delta);
         let length = length_squared(movement);
+        self.follow_fall_rule(physique);
         if length > MOVE_EPSILON || length_squared(delta) - length < MOVE_EPSILON {
-            self.reset_fall_on_clip(place, movement, &context);
             let from = self.position;
             let to = [0, 1, 2].map(|axis| from[axis] + movement[axis]);
             self.record_movement(Movement { from, to, original: Some(delta) });
@@ -108,21 +105,10 @@ impl Body {
         }
         let effect_pos = self.on_pos_below(place, EFFECT_OFFSET);
         let effect_state = place.block(effect_pos);
-        if physique.authoritative {
-            if !matches!(physique.fall, FallRule::Ignored) {
-                self.wade_while_moving(place);
-            }
-            match physique.fall {
-                FallRule::Landing => self.check_own_fall(physique, movement[Y], effect_pos),
-                FallRule::Ignored => {}
-                FallRule::Reset => self.fall_distance = 0.0,
-                FallRule::Boat { passenger } => self.check_boat_fall(place, passenger, movement[Y], self.on_ground),
-            }
-        }
         Some(Moved { movement, collisions: [x_collision, z_collision], moved_vertically, effect: (effect_pos, effect_state) })
     }
 
-    pub fn finish_move(&mut self, place: &Place, physique: &Physique, moved: Moved) {
+    fn finish_move(&mut self, place: &Place, physique: &Physique, moved: Moved) {
         let Moved { movement, collisions: [x_collision, z_collision], moved_vertically, effect } = moved;
         if physique.simulates && (moved_vertically && self.vertical_collision || self.horizontal_collision) {
             let collisions = Collisions { x: x_collision, z: z_collision, movement, effect_state: effect.1 };
@@ -131,37 +117,6 @@ impl Body {
         self.emit_steps(place, physique, movement, effect);
         let factor = f64::from(self.block_speed_factor(place, physique));
         self.delta = [self.delta[X] * factor, self.delta[Y] * 1.0, self.delta[Z] * factor];
-    }
-
-    fn check_own_fall(&mut self, physique: &Physique, movement_y: f64, pos: [i32; 3]) {
-        let before = self.fall_distance;
-        if !self.wet(physique) && movement_y < 0.0 {
-            self.fall_distance -= f64::from(movement_y as f32);
-        }
-        if self.on_ground {
-            let climbed = self.last_climbable.take();
-            if self.fall_distance > 0.0 {
-                self.landed = Some(Landing { before, distance: self.fall_distance, pos, climbed });
-            }
-            self.reset_fall();
-        }
-    }
-
-    pub fn check_boat_fall(&mut self, place: &Place, passenger: bool, movement_y: f64, on_ground: bool) {
-        self.boat_checked_delta_y = self.delta[Y];
-        if passenger {
-            return;
-        }
-        let [x, y, z] = self.block_position();
-        if on_ground {
-            self.reset_fall();
-        } else if !place.world.levels[place.level].fluid([x, y - 1, z]).kind().is_water() && movement_y < 0.0 {
-            self.fall_distance -= f64::from(movement_y as f32);
-        }
-    }
-
-    pub fn take_landed(&mut self) -> Option<Landing> {
-        self.landed.take()
     }
 
     fn unstick(&mut self, delta: [f64; 3], piston: bool) -> [f64; 3] {
@@ -410,7 +365,7 @@ impl Physique {
 }
 
 fn modified_friction(friction: f32, modifier: f32) -> f32 {
-    clamp_float(1.0 - (1.0 - friction) * modifier, 0.0, 1.0)
+    java_clamp(1.0 - (1.0 - friction) * modifier, 0.0, 1.0)
 }
 
 fn equal(first: f64, second: f64) -> bool {

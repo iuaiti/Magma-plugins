@@ -80,6 +80,8 @@ impl Game {
         self.shared.world.levels[level].apply_poi_changes();
         self.profiler.push("entityManagement");
         self.manage_entities(level);
+        self.profiler.pop_push("entityTracking");
+        self.send_entity_changes(level);
         self.profiler.pop();
         self.profiler.push("debugSynchronizers");
         self.tick_debug_values(level);

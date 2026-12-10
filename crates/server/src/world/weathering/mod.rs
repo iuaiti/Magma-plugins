@@ -1,14 +1,14 @@
 mod copper;
 mod coral;
 mod farmland;
-mod frosted;
+mod cracking;
 mod leaves;
 mod melting;
 mod spread;
 
 use std::sync::LazyLock;
 
-pub use frosted::is_frosted_ice;
+pub use cracking::is_frosted_ice;
 
 use calcite_data::Block;
 

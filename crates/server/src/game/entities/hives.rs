@@ -42,7 +42,7 @@ impl Game {
             return false;
         }
         let corner = entering.hive.map(f64::from);
-        self.play_footstep(level, &Footstep { sound: sound_id(ENTER_SOUND), volume: 1.0, pitch: 1.0, position: corner }, BLOCKS, None);
+        self.play_footstep(level, &Footstep { sound: sound_id(ENTER_SOUND).into(), volume: 1.0, pitch: 1.0, position: corner }, BLOCKS, None);
         let world = &mut self.shared.world.levels[level];
         let state = world.block(entering.hive);
         world.block_game_event(BLOCK_CHANGE, entering.hive, Context::of(Some(source), Some(state)));

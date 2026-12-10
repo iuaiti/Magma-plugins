@@ -215,6 +215,7 @@ pub fn jukeboxes(cx: &mut Cx) {
             item.insert("id".to_owned(), string(id));
             item.insert("Count".to_owned(), Tag::Byte(1));
             set(jukebox, "RecordItem", Tag::Compound(item));
+            remove(jukebox, "Record");
         }
     });
 }

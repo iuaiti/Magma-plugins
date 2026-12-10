@@ -191,7 +191,7 @@ impl<C: BrainView + SpearUserView> Task<C> for SpearRetreat {
         };
         let distance = mob.distance_to_sqr(target.position).sqrt();
         let mount = mount_distance(mob);
-        let bounds = [calcite_math::max_f64(0.0, MIN_COOLDOWN_DISTANCE + mount - distance), calcite_math::max_f64(1.0, MAX_COOLDOWN_DISTANCE + mount - distance)];
+        let bounds = [calcite_math::java_max(0.0, MIN_COOLDOWN_DISTANCE + mount - distance), calcite_math::java_max(1.0, MAX_COOLDOWN_DISTANCE + mount - distance)];
         let Some(away) = land_pos_away(mob, bounds, AWAY_VERTICAL, target.position) else {
             return false;
         };

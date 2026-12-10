@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_ai::Controlled;
 use calcite_data::attribute_ids::{FLYING_SPEED, STEP_HEIGHT};
 use calcite_data::BlockState;
@@ -70,7 +71,7 @@ impl Controlled for MobBody<'_> {
 
     fn set_x_rot(&mut self, x_rot: f32) {
         if x_rot.is_finite() {
-            self.body.rotation[1] = (x_rot % FULL_TURN).clamp(-MAX_PITCH, MAX_PITCH);
+            self.body.rotation[1] = (x_rot % FULL_TURN).java_clamp(-MAX_PITCH, MAX_PITCH);
         }
     }
 
@@ -113,6 +114,10 @@ impl Controlled for MobBody<'_> {
 
     fn set_no_gravity(&mut self, no_gravity: bool) {
         self.no_gravity = Some(no_gravity);
+    }
+
+    fn look_control_active(&self) -> bool {
+        !self.living.look_overridden
     }
 
     fn delta_movement(&self) -> [f64; 3] {

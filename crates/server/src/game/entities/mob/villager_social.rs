@@ -169,7 +169,7 @@ impl SocialView for MobCtx<'_> {
     }
 
     fn touching_water(&self) -> bool {
-        self.wetness.touching_water
+        self.wetness.in_water()
     }
 
     fn hurt_recently(&self) -> bool {

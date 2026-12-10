@@ -15,7 +15,7 @@ use super::sounds::SoundEvent;
 use crate::messages::ConnectionId;
 use crate::physics::{Aabb, Fluids, block_collisions, no_collision};
 use crate::world::World;
-use crate::world::dispensing::Source;
+use crate::world::dispensing::{Outcome, Source};
 use crate::world::interaction::{PlaceContext, SOUND_SOURCE_BLOCKS};
 
 const PLACE_SOUND: &str = "minecraft:entity.armor_stand.place";
@@ -105,20 +105,20 @@ impl Game {
         EntityPlan { on_walls_only: false, candidate: Some(entity), placed: None, hatched_at: None }
     }
 
-    pub(in crate::game) fn dispense_armor_stand(&mut self, level: usize, source: Source, stack: &ItemStack) -> Option<ItemStack> {
-        if item_interaction(stack.item).use_on != ItemUseOnRule::ArmorStand {
-            return None;
-        }
-        let mut entity = create_entity(entity_type_id(ARMOR_STAND)?, self.shared.next_entity_id())?;
+    pub(in crate::game) fn dispense_armor_stand(&mut self, level: usize, source: Source, stack: &mut ItemStack) -> Outcome {
+        let Some(mut entity) = entity_type_id(ARMOR_STAND).and_then(|kind| create_entity(kind, self.shared.next_entity_id())) else {
+            return Outcome::Success;
+        };
         self.shared.world.levels[level].random.next_float();
         let [x, y, z] = source.target();
         entity.body.position = [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
         entity.body.rotation = [(hanging::horizontal_index(source.facing) & 3) as f32 * QUARTER_TURN, 0.0];
         entity.apply_stack_config(stack);
+        let position = entity.body.position;
         self.add_with_uuid(level, entity);
-        let mut kept = stack.clone();
-        kept.count -= 1;
-        Some(kept)
+        self.play_sound(level, &SoundEvent { name: PLACE_SOUND, source: SOUND_SOURCE_BLOCKS }, position, PLACE_VOLUME, PLACE_PITCH);
+        stack.count -= 1;
+        Outcome::Success
     }
 
     pub(super) fn occupied(&self, level: usize, area: &Aabb) -> bool {

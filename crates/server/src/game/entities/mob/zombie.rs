@@ -1,6 +1,6 @@
-use calcite_data::effect_ids::HUNGER;
+use calcite_data::effect_ids::{FREEZING, HUNGER};
 use calcite_data::attribute_ids::MOVEMENT_SPEED;
-use calcite_data::entity_data_ids::{ZOMBIE_DATA_BABY_ID, ZOMBIE_DATA_DROWNED_CONVERSION_ID};
+use calcite_data::entity_data_ids::{ZOMBIE_DATA_BABY_ID, ZOMBIE_DATA_DROWNED_CONVERSION_ID, ZOMBIE_DATA_FROSTBITE_CONVERSION_ID};
 use calcite_items::ItemStack;
 use calcite_nbt::{Compound, Tag};
 use calcite_protocol::play::EntityValue;
@@ -19,6 +19,7 @@ pub const ZOMBIE: &str = "minecraft:zombie";
 pub const HUSK: &str = "minecraft:husk";
 pub const DROWNED: &str = "minecraft:drowned";
 pub const ZOMBIE_VILLAGER: &str = "minecraft:zombie_villager";
+pub const FROSTBITE: &str = "minecraft:frostbite";
 const BABY_SPEED: &str = "minecraft:baby";
 const BABY_SPEED_BONUS: f64 = 0.5;
 const ADD_MULTIPLIED_BASE: u8 = 1;
@@ -34,11 +35,22 @@ static DROWNING: TrackerRule = TrackerRule {
     conversion_tag: "DrownedConversionTime",
     total_conversion: 300,
 };
+static FREEZING_CONVERSION: TrackerRule = TrackerRule {
+    slot: ZOMBIE_DATA_FROSTBITE_CONVERSION_ID,
+    affliction_tag: "FreezingTime",
+    total_affliction: 140,
+    conversion_tag: "FrostbiteConversionTime",
+    total_conversion: 300,
+};
 const GLOW_INK_SAC: &str = "minecraft:glow_ink_sac";
 const EGGS: &str = "minecraft:eggs";
 const SPEARS: &str = "minecraft:spears";
 const ZOMBIE_CONVERSION_EVENT: i32 = 1040;
 const HUSK_CONVERSION_EVENT: i32 = 1041;
+const ZOMBIE_TO_FROSTBITE_EVENT: i32 = 1056;
+const FROSTBITE_TO_ZOMBIE_EVENT: i32 = 1057;
+const DROWNED_TO_ZOMBIE_EVENT: i32 = 1058;
+const FROSTBITE_BITE_TICKS: i32 = 60;
 const IGNITE_CHANCE: f32 = 0.3;
 const IGNITE_SECONDS: i32 = 2;
 const TICKS_PER_SECOND: f32 = 20.0;
@@ -59,6 +71,7 @@ pub enum Breed {
     Drowned,
     Villager,
     Piglin,
+    Frostbite,
 }
 
 pub struct Zombie {
@@ -66,6 +79,8 @@ pub struct Zombie {
     pub baby: bool,
     pub can_break_doors: bool,
     pub drowning_tracker: ConversionTracker,
+    pub freezing_tracker: ConversionTracker,
+    pub ranged: bool,
     pub searching_for_land: bool,
     pub villager: Option<Box<ZombieVillager>>,
     pub piglin: Option<Box<ZombifiedPiglin>>,
@@ -78,7 +93,7 @@ pub struct Hit {
     pub sound: Option<(crate::game::play::body::Footstep, i32)>,
 }
 
-pub struct Drowning {
+pub struct Converting {
     pub into: &'static str,
     pub event: i32,
 }
@@ -90,6 +105,8 @@ impl Zombie {
             baby: false,
             can_break_doors: false,
             drowning_tracker: ConversionTracker::new(&DROWNING),
+            freezing_tracker: ConversionTracker::new(&FREEZING_CONVERSION),
+            ranged: false,
             searching_for_land: false,
             villager: (breed == Breed::Villager).then(Box::default),
             piglin: (breed == Breed::Piglin).then(Box::default),
@@ -103,6 +120,7 @@ impl Zombie {
             Breed::Drowned => "Drowned",
             Breed::Villager => "ZombieVillager",
             Breed::Piglin => zombified_piglin::CLASS_NAME,
+            Breed::Frostbite => "Frostbite",
         }
     }
 
@@ -110,9 +128,13 @@ impl Zombie {
         self.breed == Breed::Drowned
     }
 
+    pub fn frostbite(&self) -> bool {
+        self.breed == Breed::Frostbite
+    }
+
     pub fn baby_dimensions(&self) -> Dimensions {
         let eye_height = match self.breed {
-            Breed::Zombie | Breed::Drowned => ZOMBIE_BABY_EYES,
+            Breed::Zombie | Breed::Drowned | Breed::Frostbite => ZOMBIE_BABY_EYES,
             Breed::Husk => HUSK_BABY_EYES,
             Breed::Villager => VILLAGER_BABY_EYES,
             Breed::Piglin => PIGLIN_BABY_EYES,
@@ -127,7 +149,7 @@ impl Zombie {
     pub fn baby_vehicle_attachment(&self) -> [f64; 3] {
         let height = match self.breed {
             Breed::Villager => VILLAGER_BABY_SEAT_HEIGHT,
-            Breed::Zombie | Breed::Husk | Breed::Drowned | Breed::Piglin => BABY_SEAT_HEIGHT,
+            Breed::Zombie | Breed::Husk | Breed::Drowned | Breed::Piglin | Breed::Frostbite => BABY_SEAT_HEIGHT,
         };
         [0.0, height, 0.0]
     }
@@ -170,6 +192,10 @@ impl Zombie {
             (Breed::Piglin, Voice::Hurt) => zombified_piglin::HURT,
             (Breed::Piglin, Voice::Death) => zombified_piglin::DEATH,
             (Breed::Piglin, Voice::Step) => "minecraft:entity.zombie.step",
+            (Breed::Frostbite, Voice::Ambient) => "minecraft:entity.frostbite.ambient",
+            (Breed::Frostbite, Voice::Hurt) => "minecraft:entity.frostbite.hurt",
+            (Breed::Frostbite, Voice::Death) => "minecraft:entity.frostbite.death",
+            (Breed::Frostbite, Voice::Step) => "minecraft:entity.frostbite.step",
             (_, Voice::Eat) => return None,
         };
         Some(sound_id(name))
@@ -201,26 +227,49 @@ impl Zombie {
         if self.breed == Breed::Husk && empty_hand {
             hit.inflicted = Some((HUNGER, HUNGER_TICKS * difficulty as i32));
         }
+        if self.breed == Breed::Frostbite {
+            hit.inflicted = Some((FREEZING, FROSTBITE_BITE_TICKS));
+        }
         hit
     }
 
-    pub fn drowning(&self) -> Option<Drowning> {
+    pub fn drowning(&self) -> Option<Converting> {
         match self.breed {
-            Breed::Zombie => Some(Drowning { into: DROWNED, event: ZOMBIE_CONVERSION_EVENT }),
-            Breed::Husk => Some(Drowning { into: ZOMBIE, event: HUSK_CONVERSION_EVENT }),
+            Breed::Zombie => Some(Converting { into: DROWNED, event: ZOMBIE_CONVERSION_EVENT }),
+            Breed::Husk => Some(Converting { into: ZOMBIE, event: HUSK_CONVERSION_EVENT }),
+            Breed::Frostbite => Some(Converting { into: ZOMBIE, event: FROSTBITE_TO_ZOMBIE_EVENT }),
             Breed::Drowned | Breed::Villager | Breed::Piglin => None,
         }
     }
 
-    pub fn track_drowning(&mut self, data: &mut SynchedData, eyes_in_water: bool) -> Option<Drowning> {
+    pub fn freezing(&self) -> Option<Converting> {
+        match self.breed {
+            Breed::Zombie => Some(Converting { into: FROSTBITE, event: ZOMBIE_TO_FROSTBITE_EVENT }),
+            Breed::Husk => Some(Converting { into: ZOMBIE, event: HUSK_CONVERSION_EVENT }),
+            Breed::Drowned => Some(Converting { into: ZOMBIE, event: DROWNED_TO_ZOMBIE_EVENT }),
+            Breed::Frostbite | Breed::Villager | Breed::Piglin => None,
+        }
+    }
+
+    pub fn track_drowning(&mut self, data: &mut SynchedData, eyes_in_water: bool) -> Option<Converting> {
         let drowning = self.drowning()?;
         self.drowning_tracker.tick(data, eyes_in_water).then_some(drowning)
     }
 
-    pub fn save(&self, data: &SynchedData, eyes_in_water: bool, put: &mut impl FnMut(&str, Tag)) {
+    pub fn track_freezing(&mut self, data: &mut SynchedData, freezing: bool) -> Option<Converting> {
+        let conversion = self.freezing()?;
+        self.freezing_tracker.tick(data, freezing).then_some(conversion)
+    }
+
+    pub fn save(&self, data: &SynchedData, (eyes_in_water, freezing): (bool, bool), put: &mut impl FnMut(&str, Tag)) {
         put(IS_BABY, Tag::Byte(i8::from(self.baby)));
         put(CAN_BREAK_DOORS, Tag::Byte(i8::from(self.can_break_doors)));
-        self.drowning_tracker.save(data, eyes_in_water, put);
+        if self.drowning().is_some() {
+            self.drowning_tracker.save(data, eyes_in_water, put);
+        }
+        if self.freezing().is_some() {
+            self.freezing_tracker.save(data, freezing, put);
+        }
         if let Some(piglin) = self.piglin.as_deref() {
             piglin.save(put);
         }
@@ -232,7 +281,12 @@ impl Zombie {
 
     pub fn load(&mut self, tag: &Compound, data: &mut SynchedData, living: &mut Living) {
         self.set_baby(data, living, tag.boolean(IS_BABY).unwrap_or(false));
-        self.drowning_tracker.load(tag, data);
+        if self.drowning().is_some() {
+            self.drowning_tracker.load(tag, data);
+        }
+        if self.freezing().is_some() {
+            self.freezing_tracker.load(tag, data);
+        }
         if let Some(piglin) = self.piglin.as_deref_mut() {
             piglin.load(tag);
         }

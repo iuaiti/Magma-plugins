@@ -38,11 +38,8 @@ fn suggest_scheduled(game: &Game, _: &Ctx, mut builder: Builder) -> Suggestions<
 
 fn schedule<const REPLACE: bool>(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {
     let (tag, id) = function_reference(context, FUNCTION);
-    let function = if tag {
-        None
-    } else {
-        Some(game.function_collection(context, FUNCTION)?.1.remove(0))
-    };
+    let mut found = game.function_collection(context, FUNCTION)?.1;
+    let function = if tag { None } else { Some(found.remove(0)) };
     let time = integer(context, TIME);
     if time == 0 {
         return Err(failure("commands.schedule.same_tick", Vec::new()));

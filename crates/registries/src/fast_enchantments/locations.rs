@@ -84,16 +84,25 @@ fn parts(effect: &Json, out: &mut Vec<LocationPart>) {
     }
 }
 
+pub fn effect_of(entry: &Json) -> &Json {
+    get(entry, "effect").unwrap_or(&Json::Null)
+}
+
 pub fn located(entries: &[Json]) -> &'static [LocationEffect] {
+    let effects: Vec<&Json> = entries.iter().map(effect_of).collect();
+    located_among(entries, &effects)
+}
+
+pub fn located_among(entries: &[Json], effects: &[&Json]) -> &'static [LocationEffect] {
     leak(
         entries
             .iter()
             .map(|entry| {
                 let requirement = get(entry, "requirements").map_or(LocationCondition::All(&[]), condition);
-                let effect = get(entry, "effect").unwrap_or(&Json::Null);
+                let effect = effect_of(entry);
                 let mut list = Vec::new();
                 parts(effect, &mut list);
-                let key = entries.iter().position(|other| get(other, "effect").unwrap_or(&Json::Null) == effect).unwrap_or_default();
+                let key = effects.iter().position(|other| *other == effect).unwrap_or_default();
                 LocationEffect { requirement, parts: leak(list), key }
             })
             .collect(),

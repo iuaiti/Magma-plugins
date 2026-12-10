@@ -50,6 +50,10 @@ impl FluidState {
         !self.is_empty() && tags().get(FLUID_REGISTRY, tag).is_some_and(|fluids| fluids.contains(&u32::from(self.fluid)))
     }
 
+    pub fn is_source_of(self, tag: &str) -> bool {
+        self.source && self.is_in(tag)
+    }
+
     pub fn own_height(self) -> f32 {
         f32::from(self.amount) / HEIGHT_STEPS
     }

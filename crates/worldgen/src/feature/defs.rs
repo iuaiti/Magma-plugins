@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-use calcite_data::{Block, BlockState, Direction};
+use calcite_data::{Block, BlockState, Direction, FluidStateTest};
 use calcite_random::LegacyRandom;
 
 use crate::biome::Biome;
@@ -12,7 +12,9 @@ use crate::chunk::HeightmapKind;
 use crate::definition::{Anchor, NoiseDef};
 use crate::noise::{NoiseStack, NormalNoise};
 use crate::feature::traits::FluidKind;
-pub use crate::feature::cave_defs::{ClusterDef, LargeDripstoneDef, PatchDef, RootSystemDef, SculkPatchDef, SpeleothemDef};
+pub use crate::feature::cave_defs::{
+    ClusterDef, ClusterMode, ClusterPlacement, CrevasseDef, LargeSpeleothemDef, PatchDef, RootSystemDef, SculkPatchDef, SpeleothemDef,
+};
 pub use crate::feature::template_defs::{FossilDef, TemplateEntryDef, TemplateFeatureDef};
 pub use crate::feature::nether_defs::{ColumnsDef, FungusDef, NeighborSpreadDef, PatchySquareDef, PillarDef};
 pub use crate::feature::tree::defs::{
@@ -72,7 +74,7 @@ pub enum PredicateDef {
     AnyOf(&'static [PredicateDef]),
     MatchingBlocks { offset: [i32; 3], blocks: BlockSet },
     MatchingBlockTag { offset: [i32; 3], tag: TagId },
-    MatchingFluids { offset: [i32; 3], fluids: IdSet<FluidKind> },
+    MatchingFluids { offset: [i32; 3], fluids: IdSet<FluidKind>, state: FluidStateTest },
     Solid { offset: [i32; 3] },
     Replaceable { offset: [i32; 3] },
     InsideWorldBounds { offset: [i32; 3] },
@@ -82,6 +84,7 @@ pub enum PredicateDef {
     HeightRange { min: Anchor, max: Anchor },
     MatchingBiomes(IdSet<Biome>),
     VolumeMatch { min: [i32; 3], max: [i32; 3], predicate: &'static PredicateDef },
+    BelowHeightmap(HeightmapKind),
 }
 
 pub enum RuleTestDef {
@@ -188,7 +191,7 @@ impl ProviderNoise {
 
 pub struct SpringDef {
     pub fluid: FluidKind,
-    pub falling: bool,
+    pub source: bool,
     pub amount: i32,
     pub requires_block_below: bool,
     pub rock_count: i32,
@@ -257,7 +260,8 @@ pub enum FeatureDef {
     BlockBlob { state: StateId, can_place_on: PredicateDef },
     Speleothem(&'static SpeleothemDef),
     SpeleothemCluster(&'static ClusterDef),
-    LargeDripstone(&'static LargeDripstoneDef),
+    LargeSpeleothem(&'static LargeSpeleothemDef),
+    Crevasse(&'static CrevasseDef),
     VegetationPatch(&'static PatchDef),
     RootSystem(&'static RootSystemDef),
     SculkPatch(SculkPatchDef),

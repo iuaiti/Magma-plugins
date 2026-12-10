@@ -207,6 +207,11 @@ final class HarnessDolphin extends Dolphin implements MobShell.Recorded {
     }
 
     @Override
+    public boolean isInLiquid() {
+        return this.isInWater() || this.isInLava();
+    }
+
+    @Override
     public boolean isEyeInFluid(TagKey<Fluid> fluid) {
         return this.eyeWater;
     }

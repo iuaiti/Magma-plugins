@@ -11,7 +11,7 @@ use super::block_entities::{Data, Hopper, Ticker};
 use super::blocks::{Pos, UPDATE_CLIENTS};
 use super::interaction::{facing, is_true, with_bool};
 pub use carts::CartPull;
-pub use inventory::Inventory;
+pub use inventory::{Inventory, Kind as InventoryKind};
 pub use loose::{LooseItems, suck_area};
 pub(in crate::world) use inventory::Kind;
 

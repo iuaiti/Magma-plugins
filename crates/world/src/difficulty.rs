@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use crate::clocks::Clocks;
 
 const PEACEFUL: u8 = 0;
@@ -30,11 +31,11 @@ pub fn effective_difficulty(difficulty: u8, total_game_time: i64, local_game_tim
     if difficulty == PEACEFUL {
         return 0.0;
     }
-    let global = ((total_game_time as f32 + GLOBAL_OFFSET) / MAX_GLOBAL_TIME).clamp(0.0, 1.0) * GLOBAL_WEIGHT;
+    let global = ((total_game_time as f32 + GLOBAL_OFFSET) / MAX_GLOBAL_TIME).java_clamp(0.0, 1.0) * GLOBAL_WEIGHT;
     let scale = BASE_SCALE + global;
     let weight = if difficulty == HARD { HARD_LOCAL_WEIGHT } else { LOCAL_WEIGHT };
-    let mut local = (local_game_time as f32 / MAX_LOCAL_TIME).clamp(0.0, 1.0) * weight;
-    local += (moon_brightness * MOON_WEIGHT).clamp(0.0, global);
+    let mut local = (local_game_time as f32 / MAX_LOCAL_TIME).java_clamp(0.0, 1.0) * weight;
+    local += (moon_brightness * MOON_WEIGHT).java_clamp(0.0, global);
     if difficulty == EASY {
         local *= EASY_LOCAL_SCALE;
     }

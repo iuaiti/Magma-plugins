@@ -101,13 +101,13 @@ impl Blink<'_> {
         effects.push(Effect::TeleportRiders);
         effects.push(Effect::ToTrackers(play::entity_event(self.id, TELEPORT_EVENT)));
         self.navigation.path.stop();
-        let source = Source { uuid: self.uuid, spectator: false, stepping_carefully: false, dampens_vibrations: false, projectile_owner: None, player: None, stale: false };
+        let source = Source { uuid: self.uuid, spectator: false, stepping_carefully: false, dampens_vibrations: false, projectile_owner: None, player: None, last_damager: None, stale: false };
         effects.push(Effect::GameEvent(GameEvent::named(TELEPORT_GAME_EVENT), old, Context::of(Some(source), None)));
         if !self.silent {
             let origin = block_pos(old);
             effects.push(Effect::LevelEvent(ENDERMAN_PARTICLES, origin, pack_difference(origin, block_pos(landing))));
             for _ in 0..2 {
-                effects.push(Effect::Sound(Footstep { sound: sound_id(TELEPORT_SOUND), volume: 1.0, pitch: 1.0, position: landing }, HOSTILE));
+                effects.push(Effect::Sound(Footstep { sound: sound_id(TELEPORT_SOUND).into(), volume: 1.0, pitch: 1.0, position: landing }, HOSTILE));
             }
         }
         true

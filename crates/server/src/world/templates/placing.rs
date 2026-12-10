@@ -1,10 +1,10 @@
 use std::mem;
 use std::sync::LazyLock;
 
-use calcite_data::{Block, BlockState, FluidState, FluidType};
+use calcite_data::{Block, BlockState, FluidState};
 use calcite_nbt::{Compound, Tag};
 use calcite_random::LegacyRandom;
-use calcite_worldgen::feature::traits::Fluid;
+use calcite_worldgen::feature::traits::{Fluid, FluidKind};
 use calcite_worldgen::seeding::AnyRandom;
 use calcite_worldgen::template::classes::is_randomizable_container;
 use calcite_worldgen::template::geometry::{Mirror, Rotation};
@@ -129,13 +129,10 @@ impl TemplateLevel for Growing<'_> {
 }
 
 fn fluid_state(fluid: Fluid) -> FluidState {
-    if fluid.is_empty() {
-        return FluidState::EMPTY;
-    }
-    let kind = FluidType::from_id(fluid.kind as u32).expect("a fluid kind is a registered fluid");
-    if kind == kind.source() {
-        kind.source_state(fluid.falling)
-    } else {
-        kind.flowing_state(fluid.amount, fluid.falling)
-    }
+    let kind = match fluid.kind {
+        FluidKind::Empty => return FluidState::EMPTY,
+        FluidKind::Water => crate::world::fluids::water(),
+        FluidKind::Lava => crate::world::fluids::lava(),
+    };
+    if fluid.source { kind.source_state() } else { kind.flowing_state(fluid.amount) }
 }

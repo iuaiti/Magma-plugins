@@ -39,9 +39,13 @@ pub fn throw_movement(player: &mut PlayListener) -> [f64; 3] {
     ]
 }
 
+pub(in crate::game) fn spawnable(stack: &ItemStack) -> bool {
+    !stack.is_empty() && !stack.is_broken()
+}
+
 impl Game {
     pub(in crate::game) fn spawn_at_location(&mut self, level: usize, stack: ItemStack, position: [f64; 3]) {
-        if stack.is_empty() {
+        if !spawnable(&stack) {
             return;
         }
         if let Some(entity) = item_entity(&self.shared, position, None, stack, PICKUP_DELAY) {
@@ -50,7 +54,7 @@ impl Game {
     }
 
     pub(in crate::game) fn spawn_struck_drop(&mut self, level: usize, stack: ItemStack, position: [f64; 3]) {
-        if stack.is_empty() {
+        if !spawnable(&stack) {
             return;
         }
         if let Some(mut entity) = item_entity(&self.shared, position, None, stack, PICKUP_DELAY) {

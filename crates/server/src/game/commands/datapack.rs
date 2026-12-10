@@ -264,7 +264,7 @@ fn portable(name: &str) -> bool {
 }
 
 fn pack_section(description: &Tag) -> Json {
-    let [major, minor] = PACKS.format;
+    let [major, minor] = calcite_data::DATA_PACK_FORMAT;
     let min = if minor == 0 {
         Json::Int(i64::from(major))
     } else {

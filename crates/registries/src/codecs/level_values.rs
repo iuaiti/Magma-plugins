@@ -65,7 +65,7 @@ pub fn calculate(value: &Value, level: i32) -> Result<f32, String> {
     };
     let inner = |index: usize| calculate(body.at(index), level);
     Ok(match *kind {
-        CLAMPED => calcite_math::clamp_f32(inner(0)?, body.at(1).float(), body.at(2).float()),
+        CLAMPED => calcite_math::java_clamp(inner(0)?, body.at(1).float(), body.at(2).float()),
         FRACTION => {
             let denominator = inner(1)?;
             if denominator == 0.0 { 0.0 } else { inner(0)? / denominator }

@@ -99,7 +99,7 @@ final class PhysicsShells {
         WorldBorder border;
 
         ShellLevel() {
-            super(null, null, null, null, null, null, false, 0L, null, false);
+            super(null, null, null, null, null, null, null, false);
         }
 
         @Override

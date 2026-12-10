@@ -21,6 +21,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityFluidInteraction;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
@@ -70,7 +71,11 @@ final class MobShell {
 
     static <T> T allocate(Class<T> type) {
         try {
-            return type.cast(UNSAFE.allocateInstance(type));
+            T instance = type.cast(UNSAFE.allocateInstance(type));
+            if (instance instanceof Entity) {
+                set(instance, Entity.class, "fluidInteraction", new EntityFluidInteraction());
+            }
+            return instance;
         } catch (InstantiationException error) {
             throw new IllegalStateException(error);
         }
@@ -218,7 +223,7 @@ final class MobShell {
         net.minecraft.world.level.border.WorldBorder border;
 
         Shell() {
-            super(null, null, null, null, null, null, false, 0L, null, false);
+            super(null, null, null, null, null, null, null, false);
         }
 
         @Override
@@ -386,8 +391,18 @@ final class MobShell {
         }
 
         @Override
+        public void playSound(Entity except, double x, double y, double z, Holder<SoundEvent> sound, SoundSource source, float volume, float pitch) {
+            this.playSound(except, x, y, z, sound.value(), source, volume, pitch);
+        }
+
+        @Override
         public void playSound(Entity except, Entity source, SoundEvent sound, SoundSource category, float volume, float pitch) {
             this.record("sound " + sound.location().getPath() + " " + Float.floatToRawIntBits(volume) + " " + Float.floatToRawIntBits(pitch));
+        }
+
+        @Override
+        public void playSound(Entity except, Entity source, Holder<SoundEvent> sound, SoundSource category, float volume, float pitch) {
+            this.playSound(except, source, sound.value(), category, volume, pitch);
         }
 
         @Override

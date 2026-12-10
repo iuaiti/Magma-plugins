@@ -189,7 +189,7 @@ impl Fauna {
         }
     }
 
-    pub fn panic_causes(&self, baby: bool) -> u32 {
+    pub fn panic_causes(&self, baby: bool) -> calcite_data::DamageTag {
         match self {
             Fauna::Wolf(_) => calcite_data::damage_tags::PANIC_ENVIRONMENTAL_CAUSES,
             Fauna::PolarBear(_) if !baby => calcite_data::damage_tags::PANIC_ENVIRONMENTAL_CAUSES,

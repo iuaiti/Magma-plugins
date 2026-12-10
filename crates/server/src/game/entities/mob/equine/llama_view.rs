@@ -68,7 +68,7 @@ impl MobCtx<'_> {
         self.effects.push(Effect::Spit(Box::new(Spit { target, from, origin })));
         if !self.data.boolean(SILENT) {
             let pitch = 1.0 + (self.random.next_float() - self.random.next_float()) * SPIT_PITCH_SPREAD;
-            let step = Footstep { sound: sound_id(SPIT_SOUND), volume: SPIT_VOLUME, pitch, position: self.me.body.position };
+            let step = Footstep { sound: sound_id(SPIT_SOUND).into(), volume: SPIT_VOLUME, pitch, position: self.me.body.position };
             self.effects.push(Effect::Sound(step, NEUTRAL));
         }
         self.pack().did_spit = true;

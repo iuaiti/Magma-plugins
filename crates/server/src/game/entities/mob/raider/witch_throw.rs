@@ -74,7 +74,7 @@ pub fn throw_potion(entity: &mut Entity, target: &PotionThrow, effects: &mut Vec
     let lob = Lob { entity: kind, stack: Some(stack), position, direction: [xd, yd + distance * LIFT_PER_DISTANCE, zd], power, uncertainty: UNCERTAINTY };
     if !entity.data.boolean(SILENT) {
         let pitch = PITCH_BASE + entity.random.next_float() * PITCH_SPREAD;
-        let step = Footstep { sound: sound_id(THROW_SOUND), volume: 1.0, pitch, position: entity.body.position };
+        let step = Footstep { sound: sound_id(THROW_SOUND).into(), volume: 1.0, pitch, position: entity.body.position };
         effects.push(Effect::Sound(step, mob_mut(&mut entity.behavior).sound_source()));
     }
     Some(lob)

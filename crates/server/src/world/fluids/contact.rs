@@ -14,28 +14,61 @@ const DROP_HEIGHT: f32 = 0.888_888_9;
 const SHALLOW: f64 = 0.4;
 const FALLING_PULL: f64 = -6.0;
 const NORMALIZE_LIMIT: f64 = 1.0e-5_f32 as f64;
-const STILL: f64 = 0.003;
+const STILL_SQUARED: f64 = 9.0e-6;
 const MIN_IMPULSE: f64 = 0.004_500_000_000_000_000_5;
 
+pub type FluidTag = fn(FluidType) -> bool;
+
 #[derive(Default, Clone, Copy)]
-pub struct Current {
+struct Current {
     height: f64,
     sum: [f64; 3],
     count: i32,
 }
 
+impl Current {
+    fn impulse(&self, scale: f64, player: bool) -> [f64; 3] {
+        if self.count == 0 || length_squared(self.sum) < NORMALIZE_LIMIT {
+            return [0.0; 3];
+        }
+        let direction = if player { self.sum.map(|axis| axis * (1.0 / f64::from(self.count))) } else { normalize(self.sum) };
+        direction.map(|axis| axis * scale)
+    }
+}
+
 #[derive(Clone)]
 struct Tracker {
     kind: FluidType,
+    was_in_fluid: bool,
     height: f64,
     eyes_inside: bool,
+    touched_while_moving: bool,
+    current: Option<Current>,
+}
+
+impl Tracker {
+    fn new(kind: FluidType) -> Tracker {
+        Tracker { kind, was_in_fluid: false, height: 0.0, eyes_inside: false, touched_while_moving: false, current: None }
+    }
+
+    fn reset(&mut self) -> bool {
+        if self.height == 0.0 && !self.eyes_inside {
+            return true;
+        }
+        self.was_in_fluid = true;
+        self.height = 0.0;
+        self.eyes_inside = false;
+        self.touched_while_moving = false;
+        if let Some(current) = &mut self.current {
+            *current = Current::default();
+        }
+        false
+    }
 }
 
 #[derive(Clone, Default)]
 pub struct FluidContact {
     trackers: Vec<Tracker>,
-    water: Current,
-    lava: Current,
 }
 
 fn normalize([x, y, z]: [f64; 3]) -> [f64; 3] {
@@ -48,49 +81,95 @@ fn length_squared([x, y, z]: [f64; 3]) -> f64 {
 }
 
 impl FluidContact {
-    pub fn height(&self, water: bool) -> f64 {
-        self.trackers
-            .iter()
-            .filter(|tracker| tracker.kind.is_water() == water && (water || tracker.kind.is_lava()))
-            .fold(0.0, |height, tracker| if tracker.height > height { tracker.height } else { height })
+    pub fn height(&self, tag: FluidTag) -> f64 {
+        self.trackers.iter().filter(|tracker| tag(tracker.kind)).fold(0.0, |height, tracker| if tracker.height > height { tracker.height } else { height })
     }
 
-    pub fn touches_any(&self) -> bool {
-        !self.trackers.is_empty()
+    pub fn is_in(&self, tag: FluidTag) -> bool {
+        self.trackers.iter().any(|tracker| tag(tracker.kind) && tracker.height > 0.0)
     }
 
-    pub fn is_in(&self, water: bool) -> bool {
-        self.height(water) > 0.0
+    pub fn is_in_kind(&self, kind: FluidType) -> bool {
+        self.trackers.iter().any(|tracker| tracker.kind == kind && tracker.height > 0.0)
     }
 
-    pub fn eyes_in(&self, water: bool) -> bool {
-        self.trackers
-            .iter()
-            .any(|tracker| tracker.eyes_inside && tracker.kind.is_water() == water && (water || tracker.kind.is_lava()))
+    pub fn is_in_any(&self) -> bool {
+        self.trackers.iter().any(|tracker| tracker.height > 0.0)
     }
 
-    pub fn impulse(&self, water: bool, delta: [f64; 3], scale: f64, player: bool) -> Option<[f64; 3]> {
-        let current = if water { &self.water } else { &self.lava };
-        if current.count == 0 || length_squared(current.sum) < NORMALIZE_LIMIT {
+    pub fn eyes_in(&self, tag: FluidTag) -> bool {
+        self.trackers.iter().any(|tracker| tracker.eyes_inside && tag(tracker.kind))
+    }
+
+    pub fn eyes_in_kind(&self, kind: FluidType) -> bool {
+        self.trackers.iter().any(|tracker| tracker.eyes_inside && tracker.kind == kind)
+    }
+
+    pub fn entered(&self) -> impl Iterator<Item = FluidType> + '_ {
+        self.trackers.iter().filter(|tracker| !tracker.was_in_fluid && tracker.height > 0.0).map(|tracker| tracker.kind)
+    }
+
+    pub fn fluids_to_jump_in(&self, threshold: f64) -> Vec<FluidType> {
+        self.trackers.iter().filter(|tracker| tracker.height > threshold).map(|tracker| tracker.kind).collect()
+    }
+
+    pub fn drag(&self) -> Option<f32> {
+        let mut drag = f64::INFINITY;
+        for tracker in self.trackers.iter().filter(|tracker| tracker.height > 0.0) {
+            let fluid_drag = tracker.kind.drag();
+            if f64::from(fluid_drag) < drag {
+                drag = f64::from(fluid_drag);
+            }
+        }
+        (drag != f64::INFINITY).then_some(drag as f32)
+    }
+
+    pub fn fall_distance_multiplier(&self) -> f32 {
+        let mut multiplier = 1.0_f32;
+        for tracker in &self.trackers {
+            let fluid_multiplier = tracker.kind.fall_distance_multiplier();
+            if tracker.touched_while_moving && fluid_multiplier == 0.0 {
+                return 0.0;
+            }
+            if tracker.height > 0.0 {
+                multiplier = multiplier.min(fluid_multiplier);
+            }
+        }
+        multiplier
+    }
+
+    pub fn visited_during_movement(&mut self, kind: FluidType) {
+        self.tracker(kind).touched_while_moving = true;
+    }
+
+    pub fn current_impulse(&self, delta: [f64; 3], player: bool, flow_scale: impl Fn(FluidType) -> f64) -> Option<[f64; 3]> {
+        if self.trackers.is_empty() {
             return None;
         }
-        let direction = if player {
-            current.sum.map(|axis| axis * (1.0 / f64::from(current.count)))
-        } else {
-            normalize(current.sum)
-        };
-        let mut impulse = direction.map(|axis| axis * scale);
-        if delta[0].abs() < STILL && delta[2].abs() < STILL && length_squared(impulse).sqrt() < MIN_IMPULSE {
+        let mut impulse = [0.0; 3];
+        for tracker in &self.trackers {
+            if let Some(current) = &tracker.current {
+                let part = current.impulse(flow_scale(tracker.kind), player);
+                impulse = [0, 1, 2].map(|axis| impulse[axis] + part[axis]);
+            }
+        }
+        let length = length_squared(impulse).sqrt();
+        let (x, z) = (delta[0] + impulse[0], delta[2] + impulse[2]);
+        if x * x + z * z < STILL_SQUARED && length > NORMALIZE_LIMIT && length < MIN_IMPULSE {
             impulse = normalize(impulse).map(|axis| axis * MIN_IMPULSE);
         }
         Some(impulse)
+    }
+
+    fn begin(&mut self) {
+        self.trackers.retain_mut(|tracker| !tracker.reset());
     }
 
     fn tracker(&mut self, kind: FluidType) -> &mut Tracker {
         let index = match self.trackers.iter().position(|tracker| tracker.kind == kind) {
             Some(index) => index,
             None => {
-                self.trackers.push(Tracker { kind, height: 0.0, eyes_inside: false });
+                self.trackers.push(Tracker::new(kind));
                 self.trackers.len() - 1
             }
         };
@@ -99,7 +178,7 @@ impl FluidContact {
 }
 
 fn affects_flow(kind: FluidType, neighbour: FluidState) -> bool {
-    neighbour.is_empty() || neighbour.kind().is_same(kind)
+    neighbour.is_empty() || neighbour.kind() == kind
 }
 
 impl Level {
@@ -123,14 +202,18 @@ impl Level {
         has_fluid
     }
 
-    pub fn fluid_contact(&self, (area, entity_y): (&Aabb, f64), eye: [f64; 3], with_current: bool) -> FluidContact {
-        let mut contact = FluidContact::default();
+    pub fn update_fluid_contact(&self, contact: &mut FluidContact, area: Option<(&Aabb, f64)>, eye: [f64; 3], with_current: bool) -> bool {
+        contact.begin();
+        let Some((area, entity_y)) = area else {
+            return false;
+        };
         let low = area.min.map(|axis| axis.floor() as i32);
         let high = area.max.map(|axis| axis.ceil() as i32 - 1);
         let eye_block = [eye[0].floor() as i32, eye[2].floor() as i32];
         if !self.has_fluid_and_loaded([low[0] - 1, low[1], low[2] - 1], [high[0] + 1, high[1], high[2] + 1]) {
-            return contact;
+            return false;
         }
+        let mut any = false;
         for x in low[0]..=high[0] {
             for y in low[1]..=high[1] {
                 for z in low[2]..=high[2] {
@@ -144,18 +227,18 @@ impl Level {
                     if top < area.min[1] {
                         continue;
                     }
-                    let kind = fluid.kind();
-                    let tracker = contact.tracker(kind);
+                    any = true;
+                    let tracker = contact.tracker(fluid.kind());
                     if x == eye_block[0] && z == eye_block[1] && eye[1] >= bottom && eye[1] <= bottom + f64::from(self.camera_height(fluid, pos)) {
                         tracker.eyes_inside = true;
                     }
                     tracker.height = tracker.height.max(top - entity_y);
-                    let height = tracker.height;
-                    if !with_current || !(kind.is_water() || kind.is_lava()) {
+                    if !with_current {
                         continue;
                     }
+                    let height = tracker.height;
                     let mut flow = self.flow(fluid, pos);
-                    let current = if kind.is_water() { &mut contact.water } else { &mut contact.lava };
+                    let current = tracker.current.get_or_insert_with(Current::default);
                     current.height = height.max(current.height);
                     if current.height < SHALLOW {
                         flow = flow.map(|axis| axis * current.height);
@@ -165,7 +248,7 @@ impl Level {
                 }
             }
         }
-        contact
+        any
     }
 
     fn camera_height(&self, fluid: FluidState, pos: Pos) -> f32 {
@@ -223,7 +306,7 @@ impl Level {
 
     fn is_solid_face(&self, kind: FluidType, pos: Pos, direction: Direction) -> bool {
         let state = self.block(pos);
-        if state.fluid_state().kind().is_same(kind) {
+        if state.fluid_state().kind() == kind {
             return false;
         }
         if direction == Direction::Up {

@@ -10,8 +10,7 @@ use super::{MobKind, MobState, Pig, nether, raider, allay, aquatic, bat, golem, 
 use crate::game::entities::data::SynchedData;
 use crate::game::entities::entity::{Behavior, Entity};
 use crate::game::play::Located;
-
-const NEW_ENTITY_TURN: f32 = std::f64::consts::TAU as f32;
+use crate::game::play::body::NEW_ENTITY_TURN;
 
 pub fn create_mob(kind: usize, id: i32) -> Option<Entity> {
     let mob_kind = match entity_types()[kind].name {
@@ -37,6 +36,7 @@ pub fn create_mob(kind: usize, id: i32) -> Option<Entity> {
         zombie::DROWNED => MobKind::Zombie(zombie::Zombie::new(zombie::Breed::Drowned)),
         zombie::ZOMBIE_VILLAGER => MobKind::Zombie(zombie::Zombie::new(zombie::Breed::Villager)),
         super::zombified_piglin::ZOMBIFIED_PIGLIN => MobKind::Zombie(zombie::Zombie::new(zombie::Breed::Piglin)),
+        zombie::FROSTBITE => MobKind::Zombie(zombie::Zombie::new(zombie::Breed::Frostbite)),
         bat::BAT => MobKind::Bat(bat::Bat::default()),
         armor_stand::ARMOR_STAND => MobKind::ArmorStand(armor_stand::ArmorStand::default()),
         mannequin::MANNEQUIN => MobKind::Mannequin(mannequin::Mannequin::new()),

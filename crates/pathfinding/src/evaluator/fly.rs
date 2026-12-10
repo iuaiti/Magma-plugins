@@ -1,5 +1,5 @@
 use super::Search;
-use crate::java::{max_f32, max_f64};
+use calcite_math::java_max;
 use crate::path_type::PathType;
 use crate::pos::floor;
 use crate::tuning::tuning;
@@ -84,7 +84,7 @@ impl<W: PathWorld> Search<'_, W> {
                     }
                 }
             } else {
-                let padding = [0, 1, 2].map(|axis| max_f64(0.0, f64::from(fly.start_box_size) - area.size_along(axis)));
+                let padding = [0, 1, 2].map(|axis| java_max(0.0, f64::from(fly.start_box_size) - area.size_along(axis)));
                 let inflated = area.inflate(padding);
                 let low = inflated.min.map(floor);
                 let high = inflated.max.map(floor);
@@ -129,7 +129,7 @@ impl<W: PathWorld> Search<'_, W> {
         let id = self.get_node(x, y, z);
         let node = self.node_mut(id);
         node.path_type = path_type;
-        node.cost_malus = max_f32(node.cost_malus, cost);
+        node.cost_malus = java_max(node.cost_malus, cost);
         if path_type == PathType::Walkable {
             node.cost_malus += tuning().fly.walkable_malus;
         }

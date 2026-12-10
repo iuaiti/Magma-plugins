@@ -22,7 +22,9 @@ pub struct TrunkDef {
 }
 
 pub enum TrunkKind {
-    Straight,
+    Straight {
+        width: IntDef,
+    },
     Forking,
     Giant,
     MegaJungle,

@@ -16,6 +16,7 @@ impl PlayListener {
             dampens_vibrations: false,
             projectile_owner: None,
             player: Some(self.profile.id),
+            last_damager: None,
             stale: false,
         }
     }

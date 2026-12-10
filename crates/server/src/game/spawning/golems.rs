@@ -11,7 +11,7 @@ const SPAWN_RANGE_Y: i32 = 6;
 const POWDER_SNOW: &str = "minecraft:powder_snow";
 const STAINED_GLASS: &str = "_stained_glass";
 const STAINED_GLASS_PANE: &str = "_stained_glass_pane";
-const SHUNNED: [&str; 12] = [
+const SHUNNED: [&str; 13] = [
     "minecraft:cobweb",
     "minecraft:cactus",
     "minecraft:glass_pane",
@@ -24,6 +24,7 @@ const SHUNNED: [&str; 12] = [
     "minecraft:frosted_ice",
     "minecraft:tinted_glass",
     "minecraft:glass",
+    "minecraft:brittle_ice",
 ];
 
 fn shunned(state: BlockState) -> bool {

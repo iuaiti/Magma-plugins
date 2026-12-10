@@ -85,7 +85,7 @@ pub fn list_operation(members: &Members, max: usize) -> DataResult<'_, ListOpera
         }
         other => {
             let other = other.to_owned();
-            DataResult::error(move || format!("Unknown element name:{other}"))
+            DataResult::error(move || format!("Unknown element name: {other}"))
         }
     });
     operation.flat_map(move |operation| match operation {
@@ -279,7 +279,7 @@ fn named<'a>(names: &'static [&'static str], input: &'a JsonElement) -> DataResu
         Some(found) => DataResult::Success(*found),
         None => {
             let name = name.to_owned();
-            DataResult::error(move || format!("Unknown element name:{name}"))
+            DataResult::error(move || format!("Unknown element name: {name}"))
         }
     })
 }

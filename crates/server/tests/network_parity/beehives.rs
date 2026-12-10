@@ -16,7 +16,7 @@ const BEE: &str = "minecraft:bee";
 const SETUP: &[&str] = &[
     "gamerule random_tick_speed 0",
     "gamerule mob_drops false",
-    "gamerule natural_regeneration false",
+    "gamerule natural_health_regeneration false",
     "difficulty easy",
     "gamemode creative",
     "tp @s 20.5 -60 0.5 -90 0",

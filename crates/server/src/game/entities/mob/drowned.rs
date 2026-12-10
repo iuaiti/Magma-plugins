@@ -123,7 +123,7 @@ pub fn throw_trident(ctx: &mut MobCtx<'_>, target: i32) {
     ctx.effects.push(Effect::ThrowTrident(target, ctx.me.body.position));
     let pitch = 1.0 / (ctx.random.next_float() * SHOOT_PITCH_SPREAD + SHOOT_PITCH_BASE);
     if !ctx.data.boolean(SILENT) {
-        let step = Footstep { sound: sound_id(SHOOT_SOUND), volume: 1.0, pitch, position: ctx.me.body.position };
+        let step = Footstep { sound: sound_id(SHOOT_SOUND).into(), volume: 1.0, pitch, position: ctx.me.body.position };
         ctx.effects.push(Effect::Sound(step, HOSTILE));
     }
 }

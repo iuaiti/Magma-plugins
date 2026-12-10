@@ -59,7 +59,7 @@ impl PlayListener {
         let seed = context.shared().world.levels[self.level].sound_seeds.borrow_mut().next_long();
         let (packet, range) = match sound {
             SoundRef::Registered(id) => (play::sound_entity(id as i32, source, entity, 1.0, 1.0, seed), None),
-            SoundRef::Direct(name, range) => (play::direct_sound_entity(name, range, (source, entity), 1.0, seed).expect("an identifier fits a sound packet"), range),
+            SoundRef::Direct(name, range) => (play::direct_sound_entity(name, range, (source, entity), (1.0, 1.0), seed).expect("an identifier fits a sound packet"), range),
         };
         let placed = PlacedSound { range, level: self.level, position, volume: 1.0, packet };
         send(context.commands(), placed.packet.clone());

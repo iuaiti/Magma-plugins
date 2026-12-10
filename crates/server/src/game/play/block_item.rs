@@ -156,9 +156,10 @@ impl PlayListener {
             self.placed_block(pos, stack, commands, shared, board);
         }
         let level = &mut shared.world.levels[self.level];
-        let sound = placed_state.place_sound();
-        let event = interaction.place_sound.unwrap_or(sound.event);
-        effects.push(level.sound_effect(event, pos, (sound.volume + 1.0) / 2.0, sound.pitch * PLACE_PITCH));
+        let sounds = placed_state.sounds();
+        if let Some(event) = interaction.place_sound.map(calcite_data::SoundEvent::Registered).or(sounds.place_sound) {
+            effects.push(level.sound_effect(event, pos, (sounds.volume + 1.0) / 2.0, sounds.pitch * PLACE_PITCH));
+        }
         level.block_game_event(BLOCK_PLACE, pos, Context::of(Some(self.vibration_source()), Some(placed_state)));
         level.drain_events(&mut effects);
         self.apply_effects(commands, effects);

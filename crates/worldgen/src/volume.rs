@@ -53,7 +53,24 @@ impl Volume {
     }
 
     pub fn index(&self, x: i32, y: i32, z: i32) -> usize {
-        (y + (x + z * self.size_x) * self.size_y) as usize
+        (y + (z + x * self.size_z) * self.size_y) as usize
+    }
+
+    pub fn stride_x(&self) -> usize {
+        (self.size_z * self.size_y) as usize
+    }
+
+    pub fn stride_z(&self) -> usize {
+        self.size_y as usize
+    }
+
+    pub fn fits_on_grid(&self, step: [i32; 3]) -> bool {
+        (self.size_x == 1 || self.step_x % step[0] == 0)
+            && (self.size_y == 1 || self.step_y % step[1] == 0)
+            && (self.size_z == 1 || self.step_z % step[2] == 0)
+            && self.min_x.rem_euclid(step[0]) == 0
+            && self.min_y.rem_euclid(step[1]) == 0
+            && self.min_z.rem_euclid(step[2]) == 0
     }
 
     pub fn block_x(&self, x: i32) -> i32 {
@@ -69,15 +86,15 @@ impl Volume {
     }
 
     pub fn max_x(&self) -> i32 {
-        self.block_x(self.size_x).wrapping_sub(1)
+        self.block_x(self.size_x - 1)
     }
 
     pub fn max_y(&self) -> i32 {
-        self.block_y(self.size_y).wrapping_sub(1)
+        self.block_y(self.size_y - 1)
     }
 
     pub fn max_z(&self) -> i32 {
-        self.block_z(self.size_z).wrapping_sub(1)
+        self.block_z(self.size_z - 1)
     }
 
     pub fn index_of_block(&self, x: i32, y: i32, z: i32) -> Option<usize> {

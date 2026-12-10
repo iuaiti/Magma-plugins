@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 use calcite_nbt::Tag;
 
 use crate::fix::{Cx, FixFn, has_id};
-use crate::fixes::shared::{remove_feature_flags, rename_attributes};
+use crate::fixes::shared::{fix_component, remove_feature_flags, rename_attributes};
 use crate::id::namespaced;
 use crate::layout::Ty;
 use crate::read::reread;
@@ -277,12 +277,7 @@ fn snbt(text: &str) -> Tag {
 fn merge(into: &mut Tag, from: &Tag) {
     let (Tag::Compound(into), Tag::Compound(from)) = (into, from) else { return };
     for (key, value) in from.iter() {
-        match into.get_mut(key) {
-            Some(existing @ Tag::Compound(_)) if matches!(value, Tag::Compound(_)) => merge(existing, value),
-            _ => {
-                into.insert(key.to_owned(), value.clone());
-            }
-        }
+        into.insert(key.to_owned(), value.clone());
     }
 }
 
@@ -303,16 +298,6 @@ fn remove_spawner_defaults(config: &mut Tag) {
             remove(config, key);
         }
     }
-}
-
-fn fix_component(cx: &mut Cx, old: &'static str, new: &'static str, fix: fn(Tag) -> Option<Tag>) {
-    cx.each(Ty::DataComponents, |components| {
-        if let Some(component) = remove(components, old)
-            && let Some(fixed) = fix(component)
-        {
-            set(components, new, fixed);
-        }
-    });
 }
 
 fn lock_predicate(lock: Tag) -> Option<Tag> {

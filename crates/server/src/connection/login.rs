@@ -1,11 +1,14 @@
+use calcite_data::PROTOCOL_VERSION;
 use calcite_protocol::Component;
-use calcite_protocol::crypto::{Cipher, server_hash};
-use calcite_protocol::login::{self, Serverbound};
+use calcite_protocol::crypto::Cipher;
+use calcite_protocol::login::{self, ENCRYPTION, SERVER_NAME, Serverbound};
+use calcite_protocol::session_keys::{PeerKey, SERVER_SIDE, SIGNATURE_BYTES, SessionInfo, SessionKeys, StreamIvs, stream_ivs};
 
 use super::authenticator::{self, Login};
-use super::{Connection, Flow, Phase};
+use super::{Connection, Flow, Phase, PendingEncryption};
 use crate::log;
 use crate::messages::{Event, Profile, valid_player_name};
+use crate::session_keys::Exchange;
 
 const PROTOCOL_ERROR: &str = "Protocol error";
 
@@ -14,6 +17,7 @@ pub enum LoginState {
     Hello,
     Key,
     Authenticating,
+    ApplyingEncryption,
     Verifying,
     Switching,
 }
@@ -26,10 +30,16 @@ impl Connection<'_> {
         };
         match packet {
             Serverbound::Hello { name, .. } => self.hello(name, state),
-            Serverbound::Key { key, challenge } if state == LoginState::Key => {
-                self.key(&key, &challenge)
+            Serverbound::Key { key, signature } if state == LoginState::Key => {
+                self.key(&key, &signature)
             }
             Serverbound::Key { .. } => self.fail(&illegal_state("Unexpected key packet")),
+            Serverbound::OptionsApplied if state == LoginState::ApplyingEncryption => {
+                self.options_applied()
+            }
+            Serverbound::OptionsApplied => {
+                self.fail(&illegal_state("Unexpected acknowledgement packet"))
+            }
             Serverbound::CustomQueryAnswer | Serverbound::CookieResponse => {
                 let reason = unexpected_query();
                 log::info_from(
@@ -38,11 +48,13 @@ impl Connection<'_> {
                 );
                 self.disconnect(&reason)
             }
-            Serverbound::LoginAcknowledged if state == LoginState::Switching => {
-                self.start_configuration()
-            }
             Serverbound::LoginAcknowledged => {
-                self.fail(&illegal_state("Unexpected login acknowledgement packet"))
+                self.enable_compression();
+                if state == LoginState::Switching {
+                    self.start_configuration()
+                } else {
+                    self.fail(&illegal_state("Unexpected login acknowledgement packet"))
+                }
             }
         }
     }
@@ -71,9 +83,10 @@ impl Connection<'_> {
             return Flow::Close;
         }
         if self.state.online_mode {
-            getrandom::fill(&mut self.challenge).expect("the system random source works");
+            let exchange = self.state.keys.exchange();
             self.phase = Phase::Login(LoginState::Key);
-            let request = login::encryption_request(self.state.key.public_der(), &self.challenge);
+            let request = login::key_request(exchange.salt, SERVER_NAME, exchange.pair.public(), true);
+            self.exchange = Some(exchange);
             self.send(&request);
             return Flow::Continue;
         }
@@ -84,29 +97,20 @@ impl Connection<'_> {
         })
     }
 
-    fn key(&mut self, encrypted_secret: &[u8], encrypted_challenge: &[u8]) -> Flow {
-        let key = &self.state.key;
-        let challenge_valid = key
-            .decrypt(encrypted_challenge)
-            .is_some_and(|challenge| challenge == self.challenge);
-        if !challenge_valid {
-            return self.fail(&illegal_state(PROTOCOL_ERROR));
-        }
-        let Some(secret) = key.decrypt(encrypted_secret) else {
+    fn key(&mut self, key: &PeerKey, signature: &[u8; SIGNATURE_BYTES]) -> Flow {
+        let Some(name) = self.requested_name.clone() else {
+            return Flow::Close;
+        };
+        let Some((keys, ivs)) = self.exchange.take().and_then(|exchange| verified_keys(&exchange, &name, key, signature, self.id)) else {
             return self.fail(&illegal_state(PROTOCOL_ERROR));
         };
-        let Some(cipher) = Cipher::new(&secret) else {
-            return self.fail(&illegal_state(PROTOCOL_ERROR));
-        };
-        let server_id = server_hash(&secret, key.public_der());
         self.phase = Phase::Login(LoginState::Authenticating);
-        self.cipher = Some(cipher);
-        let (Some(name), Some(commands)) = (self.requested_name.clone(), self.commands.clone())
-        else {
+        let server_id = keys.authentication_digest();
+        self.pending = Some(PendingEncryption { keys, ivs, profile: None });
+        let Some(commands) = self.commands.clone() else {
             return Flow::Close;
         };
         let login = Login {
-            id: self.id,
             name,
             user_name: self.user_name(),
             server_id,
@@ -121,6 +125,30 @@ impl Connection<'_> {
         }
     }
 
+    pub(super) fn apply_encryption(&mut self, profile: Profile) -> Flow {
+        let Some(pending) = &mut self.pending else {
+            return Flow::Continue;
+        };
+        pending.profile = Some(profile);
+        self.phase = Phase::Login(LoginState::ApplyingEncryption);
+        self.send(&login::apply_options(ENCRYPTION));
+        Flow::Continue
+    }
+
+    fn options_applied(&mut self) -> Flow {
+        let Some(PendingEncryption { keys, ivs, profile: Some(profile) }) = self.pending.take() else {
+            return self.fail(&illegal_state(PROTOCOL_ERROR));
+        };
+        self.cipher = Some(Cipher::new(
+            &keys.inbound_key(SERVER_SIDE),
+            &ivs.client_to_server,
+            &keys.outbound_key(SERVER_SIDE),
+            &ivs.server_to_client,
+        ));
+        self.phase = Phase::Login(LoginState::Verifying);
+        self.notify(Event::Verified { id: self.id, profile })
+    }
+
     fn start_configuration(&mut self) -> Flow {
         self.phase = Phase::Configuration;
         let state = self.state;
@@ -132,6 +160,27 @@ impl Connection<'_> {
             at: crate::clock::Moment::now(),
         })
     }
+}
+
+fn verified_keys(
+    exchange: &Exchange,
+    name: &str,
+    key: &PeerKey,
+    signature: &[u8; SIGNATURE_BYTES],
+    connection: u64,
+) -> Option<(SessionKeys, StreamIvs)> {
+    let info = SessionInfo {
+        protocol: PROTOCOL_VERSION,
+        salt: exchange.salt,
+        authenticate: true,
+    };
+    let keys = exchange.pair.session_keys(info, SERVER_SIDE, SERVER_NAME, name, key)?;
+    let digest = keys.integrity_digest();
+    if digest != *signature {
+        log::warn_from(&log::network_thread(connection), "Signature mismatch, potential tampering detected!");
+        return None;
+    }
+    Some((keys, stream_ivs(&digest)))
 }
 
 pub(super) fn illegal_state(message: &str) -> String {

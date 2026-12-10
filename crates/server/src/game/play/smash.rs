@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_data::BlockState;
 use calcite_data::attribute_ids::KNOCKBACK_RESISTANCE;
 use calcite_protocol::play::{self, BlockParticles};
@@ -64,7 +65,7 @@ impl PlayListener {
         if !std::mem::take(&mut self.extra_fall_particles) {
             return None;
         }
-        let count = (PARTICLES_PER_BLOCK * fall_distance).clamp(0.0, MAX_PARTICLES) as i32;
+        let count = (PARTICLES_PER_BLOCK * fall_distance).java_clamp(0.0, MAX_PARTICLES) as i32;
         let particle = calcite_data::particle_id(BLOCK_PARTICLE);
         let position = [f64::from(pos[0]) + 0.5, f64::from(pos[1]) + 1.0, f64::from(pos[2]) + 0.5];
         let packet = play::block_particles(&BlockParticles {

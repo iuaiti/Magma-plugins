@@ -24,6 +24,10 @@ pub fn has_chest(data: &SynchedData) -> bool {
     data.boolean(ABSTRACT_CHESTED_HORSE_DATA_ID_CHEST)
 }
 
+pub fn chest_sound(entity: &Entity) -> Option<u32> {
+    breed_of(entity).chest_sound()
+}
+
 pub fn takes_dispensed_chest(entity: &Entity) -> bool {
     equine(entity).is_some_and(|equine| equine.breed.carries_chests()) && entity.is_alive() && !has_chest(&entity.data) && super::tamed(&entity.data)
 }
@@ -79,7 +83,7 @@ pub fn equip_chest(entity: &mut Entity, effects: &mut Vec<Effect>) {
     let pitch = (entity.random.next_float() - entity.random.next_float()) * CHEST_PITCH_SPREAD + 1.0;
     if let Some(sound) = breed.chest_sound().filter(|_| !entity.data.boolean(SILENT)) {
         let source = mob_mut(&mut entity.behavior).sound_source();
-        effects.push(Effect::Sound(Footstep { sound, volume: CHEST_VOLUME, pitch, position: entity.body.position }, source));
+        effects.push(Effect::Sound(Footstep { sound: sound.into(), volume: CHEST_VOLUME, pitch, position: entity.body.position }, source));
     }
     let columns = breed.chest_columns(strength(entity));
     create_inventory(steed_mut(entity), columns);

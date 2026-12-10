@@ -1,4 +1,7 @@
+use calcite_math::JavaFloat;
+use calcite_data::game_rule_ids::PLAYERS_NETHER_PORTAL_DEFAULT_DELAY;
 use calcite_java::double_to_string;
+use calcite_physics::CollisionContext;
 use calcite_java::mth::wrap_degrees;
 use calcite_protocol::Component;
 use calcite_protocol::play::MovePlayer;
@@ -7,7 +10,7 @@ use super::super::body::{Landing, Physique, Place};
 use super::super::relative::Relatives;
 use super::{Moved, Movement, Situation, Step, Stride};
 use crate::game::translatable;
-use crate::physics::{Aabb, collides_with_anything_new, length_squared, no_collision_for, no_entity_collision};
+use crate::physics::{Aabb, Walker, collides_with_anything_new, length_squared, no_collision_for, no_entity_collision};
 
 const Y: usize = 1;
 const MAX_HORIZONTAL: f64 = 3.0e7;
@@ -90,9 +93,9 @@ impl Movement {
         horizontal_collision: bool,
     ) -> Step {
         let target = [
-            x.clamp(-MAX_HORIZONTAL, MAX_HORIZONTAL),
-            y.clamp(-MAX_VERTICAL, MAX_VERTICAL),
-            z.clamp(-MAX_HORIZONTAL, MAX_HORIZONTAL),
+            x.java_clamp(-MAX_HORIZONTAL, MAX_HORIZONTAL),
+            y.java_clamp(-MAX_VERTICAL, MAX_VERTICAL),
+            z.java_clamp(-MAX_HORIZONTAL, MAX_HORIZONTAL),
         ];
         let target_rotation = [wrap_degrees(y_rot), wrap_degrees(x_rot)];
         if situation.passenger {
@@ -129,10 +132,10 @@ impl Movement {
         let step = difference(target, self.last_good);
         let moved_upwards = step[Y] > 0.0;
         let stands_on_something = self.body.vertical_collision_below;
+        self.body.move_by(place, physique, step);
         if on_ground && !stands_on_something {
             self.force_send_support_blocks(situation);
         }
-        self.body.move_by(place, physique, step);
         let mut miss = difference(target, self.body.position);
         miss[Y] = 0.0;
         let spectator = situation.game_mode == SPECTATOR;
@@ -194,14 +197,30 @@ impl Movement {
     }
 
     fn check_fall(&mut self, situation: &Situation, movement: [f64; 3], on_ground: bool) -> Option<Landing> {
+        let context = self.body.collision_context(&situation.physique);
+        if movement[Y] < 0.0 {
+            self.reset_fall_on_crossing(situation, &context, movement);
+        }
         if self.body.touching_unloaded_chunk(&situation.place) {
             return None;
         }
-        if !self.wetness.touching_water {
-            self.update_fluid_interaction(situation);
+        let multiplier = self.wetness.contact.fall_distance_multiplier();
+        self.body.check_fall(&situation.place, &context, movement, on_ground, multiplier)
+    }
+
+    fn reset_fall_on_crossing(&mut self, situation: &Situation, context: &CollisionContext, movement: [f64; 3]) {
+        let place = &situation.place;
+        let to = self.body.position;
+        let from = difference(to, movement);
+        let walker = Walker { world: place.world, level: place.level, size: place.size, context };
+        let instant_nether_portals = place.world.rules.int(PLAYERS_NETHER_PORTAL_DEFAULT_DELAY) == 0;
+        let crossing = walker.crossing((from, to), instant_nether_portals);
+        if crossing.resets_fall {
+            self.body.reset_fall();
         }
-        let context = self.body.collision_context(&situation.physique);
-        self.body.check_fall(&situation.place, &context, movement, on_ground, self.wetness.touching_water)
+        for kind in crossing.fluids {
+            self.wetness.contact.visited_during_movement(kind);
+        }
     }
 
     fn collides_with_anything_new(&self, place: &Place, physique: &Physique, old_area: &Aabb, target: [f64; 3]) -> bool {

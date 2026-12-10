@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use crate::outbox::Outbox;
 use crate::clock::Moment;
 
@@ -218,7 +219,6 @@ impl PlayListener {
     fn tick_until_placed(&mut self, commands: &Outbox, shared: &mut Shared, scores: &mut Scores, reach: &mut Reach) {
         self.tick_fluids(shared, commands);
         self.burn(&mut Arena { commands, shared, scores });
-        self.damp_lava_fall();
         self.timers.tick_base(&mut self.entity_data);
         self.check_below_world(&mut Arena { commands, shared, scores });
         self.tick_placed(&mut Grounds { commands, shared, scores, obstacles: reach.obstacles }, reach.entities);
@@ -347,7 +347,7 @@ impl PlayListener {
 
     fn clamp_to_world_edge(&mut self) {
         let [x, y, z] = self.movement.body.position;
-        let edge = |axis: f64| axis.clamp(-MAX_POSITION_OFFSET, MAX_POSITION_OFFSET);
+        let edge = |axis: f64| axis.java_clamp(-MAX_POSITION_OFFSET, MAX_POSITION_OFFSET);
         if edge(x) != x || edge(z) != z {
             self.movement.body.set_position([edge(x), y, edge(z)]);
         }

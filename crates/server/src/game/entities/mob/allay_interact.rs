@@ -31,7 +31,7 @@ const DROP_HAND: f32 = 0.3;
 const DROP_PICKUP_DELAY: i32 = 10;
 
 fn heard(entity: &Entity, sound: &str, player: &Interactor) -> Effect {
-    let sound = Footstep { sound: sound_id(sound), volume: INTERACTION_VOLUME, pitch: 1.0, position: entity.body.position };
+    let sound = Footstep { sound: sound_id(sound).into(), volume: INTERACTION_VOLUME, pitch: 1.0, position: entity.body.position };
     Effect::Heard(Heard { sound, source: NEUTRAL, entity: true, except: Some(player.uuid) })
 }
 

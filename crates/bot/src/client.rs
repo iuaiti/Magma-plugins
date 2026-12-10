@@ -3,6 +3,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
 use calcite_protocol::crypto::Cipher;
+use calcite_protocol::login;
 use calcite_protocol::{Compressor, Decompressor, frame, split_frame};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,8 +19,10 @@ pub struct Client {
     stream: TcpStream,
     buffer: Vec<u8>,
     threshold: Option<usize>,
+    requested_threshold: Option<usize>,
     compressor: Compressor,
     decompressor: Decompressor,
+    requested_cipher: Option<Cipher>,
     cipher: Option<Cipher>,
 }
 
@@ -31,20 +34,33 @@ impl Client {
             stream,
             buffer: Vec::new(),
             threshold: None,
+            requested_threshold: None,
             compressor: Compressor::default(),
             decompressor: Decompressor::default(),
+            requested_cipher: None,
             cipher: None,
         })
     }
 
-    pub fn enable_compression(&mut self, threshold: usize) {
-        self.threshold = Some(threshold);
+    pub fn setup_compression(&mut self, threshold: usize) {
+        self.requested_threshold = Some(threshold);
     }
 
-    pub fn enable_encryption(&mut self, secret: &[u8]) -> io::Result<()> {
-        let cipher = Cipher::new(secret)
-            .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "secrets are 16 bytes"))?;
-        self.cipher = Some(cipher);
+    pub fn finish_login(&mut self, finished: &[u8]) -> io::Result<()> {
+        self.send(&login::login_acknowledged())?;
+        if finished.last().is_some_and(|options| options & login::COMPRESSION != 0) {
+            self.threshold = self.requested_threshold;
+        }
+        Ok(())
+    }
+
+    pub fn prepare_encryption(&mut self, cipher: Cipher) {
+        self.requested_cipher = Some(cipher);
+    }
+
+    pub fn apply_encryption(&mut self) -> io::Result<()> {
+        self.send(&login::options_applied())?;
+        self.cipher = self.requested_cipher.take();
         Ok(())
     }
 

@@ -1,9 +1,10 @@
-use calcite_nbt::Tag;
+use calcite_nbt::{Compound, Tag};
 
 use crate::fix::{Cx, has_id};
+use crate::id::namespaced;
 use crate::layout::Ty;
 use crate::read::typed;
-use crate::tag::{fix_string_field, get, get_mut, list_of, remove, set, string, text};
+use crate::tag::{fix_string_field, get, get_mut, list_of, remove, set, stream, string, text};
 
 pub fn rename_blocks(cx: &mut Cx, rename: impl Fn(&str) -> Option<String>) {
     cx.each(Ty::BlockName, |name| {
@@ -153,4 +154,51 @@ pub fn typed_value<'t>(schema: &crate::layout::Schema, shape: &crate::layout::Sh
     let value = get(tag, name)?;
     let field = field_shape(schema, shape, name)?;
     crate::read::reads(schema, field, value).then_some(value)
+}
+
+pub fn fix_component_ids(components: &mut Tag, change: &dyn Fn(&str) -> Vec<String>, rename_values: bool) {
+    if let Some(display) = get_mut(components, "minecraft:tooltip_display")
+        && let Some(hidden) = get_mut(display, "hidden_components")
+        && let Some(ids) = stream(hidden)
+    {
+        let mut out = Vec::new();
+        for id in ids {
+            match text(Some(&id)) {
+                Some(name) => out.extend(change(&namespaced(name)).into_iter().map(Tag::String)),
+                None => out.push(id),
+            }
+        }
+        *hidden = Tag::List(out);
+    }
+    let Tag::Compound(fields) = components else { return };
+    let mut rebuilt = Compound::new();
+    for (key, value) in std::mem::take(fields) {
+        if let Some(id) = key.strip_prefix('!') {
+            for new in change(&namespaced(id)) {
+                rebuilt.insert(format!("!{new}"), value.clone());
+            }
+        } else if rename_values {
+            for new in change(&namespaced(&key)) {
+                rebuilt.insert(new, value.clone());
+            }
+        } else {
+            rebuilt.insert(key, value);
+        }
+    }
+    *fields = rebuilt;
+}
+
+pub fn renaming(old: &'static str, new: &'static str) -> impl Fn(&str) -> Vec<String> {
+    move |id| vec![if id == old { new.to_owned() } else { id.to_owned() }]
+}
+
+pub fn fix_component(cx: &mut Cx, old: &'static str, new: &'static str, fix: impl Fn(Tag) -> Option<Tag>) {
+    cx.each(Ty::DataComponents, |components| {
+        fix_component_ids(components, &renaming(old, new), false);
+        if let Some(component) = remove(components, old)
+            && let Some(fixed) = fix(component)
+        {
+            set(components, new, fixed);
+        }
+    });
 }

@@ -46,9 +46,10 @@ const GIFT_DURATION: (i32, i32) = (100, 100);
 const FOLLOW_TRADER_DURATION: (i32, i32) = (i32::MAX, i32::MAX);
 const JOB_SITE_WALK_DURATION: (i32, i32) = (1200, 1200);
 const POI_EVENT: u8 = 14;
-const HOSTILE_DISTANCES: [(&str, f32); 11] = [
+const HOSTILE_DISTANCES: [(&str, f32); 12] = [
     ("minecraft:drowned", 8.0),
     ("minecraft:evoker", 12.0),
+    ("minecraft:frostbite", 8.0),
     ("minecraft:husk", 8.0),
     ("minecraft:illusioner", 12.0),
     ("minecraft:pillager", 15.0),

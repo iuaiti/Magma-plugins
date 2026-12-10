@@ -11,6 +11,7 @@ use crate::game::entities::mob::SpawnReason;
 use crate::world::Level;
 
 const BIOME_REGISTRY: &str = "minecraft:worldgen/biome";
+const COLD_VARIANTS_UNDERGROUND: &str = "minecraft:spawns_cold_variants_underground";
 const NETHER_WART_BLOCK: &str = "minecraft:nether_wart_block";
 const POWDER_SNOW: &str = "minecraft:powder_snow";
 const WATER: &str = "minecraft:water";
@@ -172,12 +173,16 @@ fn bat(level: &mut impl SpawnSpace, spawner: bool, kind: usize, pos: [i32; 3]) -
     in_block_tag(BATS_SPAWNABLE_ON, level.block(below(pos))) && mob_rule(level, spawner, kind, pos)
 }
 
-fn stray(level: &mut impl SpawnSpace, (spawner, lit): (bool, bool), kind: usize, pos: [i32; 3]) -> bool {
+fn cold_variant(level: &mut impl SpawnSpace, (spawner, lit): (bool, bool), kind: usize, pos: [i32; 3]) -> bool {
+    let can_spawn = monster(level, (spawner, lit), kind, pos);
+    if in_biome_tag(level, COLD_VARIANTS_UNDERGROUND, pos) {
+        return can_spawn;
+    }
     let mut check = above(pos);
     while is_block(level.block(check), POWDER_SNOW) {
         check = above(check);
     }
-    monster(level, (spawner, lit), kind, pos) && (spawner || can_see_sky(level, below(check)))
+    can_spawn && (spawner || can_see_sky(level, below(check)))
 }
 
 fn strider(level: &impl SpawnView, pos: [i32; 3]) -> bool {
@@ -268,7 +273,7 @@ fn apply<S: SpawnSpace>(rule: &Rule, context: &mut RuleContext<S>, kind: usize, 
         RuleKind::Turtle => {
             pos[1] < level.sea_level() + TURTLE_SEA_MARGIN && in_block_tag(SAND, level.block(below(pos))) && bright_enough(level, pos)
         }
-        RuleKind::Stray => stray(level, (spawner, lit), kind, pos),
+        RuleKind::ColdVariant => cold_variant(level, (spawner, lit), kind, pos),
         RuleKind::Strider => strider(level, pos),
         RuleKind::Slime => slime(context, kind, pos),
     })

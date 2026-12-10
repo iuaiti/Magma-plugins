@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_ai::{
     BreedGoal, FloatGoal, FollowParentGoal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, RandomStrollGoal, TemptGoal,
 };
@@ -82,7 +83,7 @@ pub fn is_food(item: u32) -> bool {
 }
 
 pub fn flap_speed(speed: f32, airborne: bool) -> f32 {
-    (speed + if airborne { FLAP_RISE } else { FLAP_REST } * FLAP_STEP).clamp(0.0, 1.0)
+    (speed + if airborne { FLAP_RISE } else { FLAP_REST } * FLAP_STEP).java_clamp(0.0, 1.0)
 }
 
 pub fn slow_fall(on_ground: bool, delta: &mut [f64; 3]) {
@@ -115,7 +116,7 @@ impl Chicken {
 
 pub fn egg_sound(data: &SynchedData, random: &mut LegacyRandom, position: [f64; 3]) -> Option<Effect> {
     let pitch = (random.next_float() - random.next_float()) * EGG_PITCH_SPREAD + EGG_PITCH;
-    let sound = Footstep { sound: sound_id(EGG_SOUND), volume: EGG_VOLUME, pitch, position };
+    let sound = Footstep { sound: sound_id(EGG_SOUND).into(), volume: EGG_VOLUME, pitch, position };
     (!data.boolean(SILENT)).then_some(Effect::Sound(sound, NEUTRAL))
 }
 

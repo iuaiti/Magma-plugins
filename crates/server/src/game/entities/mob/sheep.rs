@@ -12,7 +12,7 @@ use calcite_random::{LegacyRandom, RandomSource};
 use super::MobState;
 use super::ageable::{Ageable, Animal, in_item_tag};
 use super::conversion::{Shearing, Shorn};
-use super::interact::{Held, Interacted, Interactor, Swing, held_is, sheared_by};
+use super::interact::{Held, Interacted, Interactor, Swing, dye_use, held_is, sheared_by};
 use super::voice::{Voice, sound_id};
 use crate::crafting;
 use crate::game::entities::data::SynchedData;
@@ -31,9 +31,9 @@ pub const BABY_DIMENSIONS: Dimensions = Dimensions {
 const SHEEP_FOOD: &str = "minecraft:sheep_food";
 const SHEARS: &str = "minecraft:shears";
 const DYE: &str = "minecraft:dye";
+const WOOL_DYES: &str = "minecraft:sheep_wool_dyes";
 const SHEARING_TABLE: &str = "minecraft:shearing/sheep";
 const SHEAR_SOUND: &str = "minecraft:entity.sheep.shear";
-const DYE_SOUND: &str = "minecraft:item.dye.use";
 const AMBIENT: &str = "minecraft:entity.sheep.ambient";
 const HURT: &str = "minecraft:entity.sheep.hurt";
 const DEATH: &str = "minecraft:entity.sheep.death";
@@ -192,7 +192,7 @@ pub fn ate(animal: &mut Animal, data: &mut SynchedData) {
 }
 
 fn use_sound(name: &str, position: [f64; 3]) -> Footstep {
-    Footstep { sound: sound_id(name), volume: USE_VOLUME, pitch: USE_PITCH, position }
+    Footstep { sound: sound_id(name).into(), volume: USE_VOLUME, pitch: USE_PITCH, position }
 }
 
 pub fn shear(entity: &Entity, baby: bool, player: &Interactor) -> Option<Interacted> {
@@ -216,20 +216,15 @@ pub fn shear_effects(entity: &Entity, source: i32, tool: &ItemStack) -> Vec<Effe
 }
 
 pub fn dye(entity: &mut Entity, player: &Interactor) -> Option<Interacted> {
-    let dye_item = calcite_data::item_interaction(player.held.item).sign_applicator == calcite_data::SignApplicator::Dye;
-    if player.held.is_empty() || !dye_item || sheared(&entity.data) {
+    if !in_item_tag(player.held.item, WOOL_DYES) || sheared(&entity.data) {
         return None;
     }
-    let Some(Value::Enum(dye)) = player.held.component(DYE) else {
-        return None;
+    let Some(dye) = dye_of(player.held).filter(|dye| *dye != color(&entity.data)) else {
+        return Some(Interacted { swing: Some(Swing::Silent), held: Held::Kept, effects: Vec::new() });
     };
-    let dye = usize::from(*dye);
-    if dye == color(&entity.data) {
-        return None;
-    }
-    let heard = Heard { sound: use_sound(DYE_SOUND, entity.body.position), source: PLAYERS, entity: true, except: Some(player.uuid) };
+    let sound = dye_use(entity, Some(player.uuid));
     set_color(&mut entity.data, dye);
-    Some(Interacted { swing: Some(Swing::Predicted), held: Held::Consumed, effects: vec![Effect::Heard(heard)] })
+    Some(Interacted { swing: Some(Swing::Predicted), held: Held::Consumed, effects: vec![sound] })
 }
 
 fn dye_of(stack: &ItemStack) -> Option<usize> {

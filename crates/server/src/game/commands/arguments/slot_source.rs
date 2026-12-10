@@ -4,6 +4,7 @@ use std::sync::Arc;
 use calcite_brigadier::{StringReader, Suggestions};
 use calcite_data::slot_ranges;
 use calcite_loot::decode::LootDecoder;
+use calcite_loot::validate::{Problem, Root, element};
 use calcite_loot::{Loot, SlotHolder, SlotSource};
 
 use super::super::message::{CommandError, Message, failure_at, string as string_tag};
@@ -11,6 +12,7 @@ use super::super::suggestions::{Builder, matching};
 use super::resource_or_id::{ResourceOrId, parse_decoded};
 
 const REGISTRY: &str = "minecraft:slot_source";
+pub const SLOT_SOURCE_CONTEXT: &str = "minecraft:command_slot_source";
 
 #[derive(Clone)]
 pub enum SlotArgument {
@@ -47,6 +49,14 @@ impl SlotArgument {
             SlotArgument::Named(id, _) => Some(id),
             SlotArgument::Inline(_) => None,
         }
+    }
+
+    pub fn problems(&self) -> Vec<Problem> {
+        let named = match self {
+            SlotArgument::Named(id, _) => Some((REGISTRY, id.as_str())),
+            SlotArgument::Range(_) | SlotArgument::Inline(_) => None,
+        };
+        self.with_source(|source| element(SLOT_SOURCE_CONTEXT, named, Root::SlotSource(source)))
     }
 
     pub fn with_source<T>(&self, read: impl FnOnce(&SlotSource) -> T) -> T {

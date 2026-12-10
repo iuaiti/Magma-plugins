@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use std::sync::LazyLock;
 
 use calcite_data::{Block, BlockState, Direction};
@@ -165,6 +166,6 @@ fn target_strength(face: Direction, [x, y, z]: [f64; 3]) -> i32 {
         Z_AXIS => dx.max(dy),
         _ => dy.max(dz),
     };
-    let scaled = (f64::from(TARGET_MAX) * ((TARGET_HALF - distance) / TARGET_HALF).clamp(0.0, 1.0)).ceil() as i32;
+    let scaled = (f64::from(TARGET_MAX) * ((TARGET_HALF - distance) / TARGET_HALF).java_clamp(0.0, 1.0)).ceil() as i32;
     scaled.max(1)
 }

@@ -2,6 +2,7 @@ use calcite_java::json::{JsonElement, parse_lenient};
 use calcite_nbt::{Compound, Tag};
 
 use crate::fix::{Cx, FixFn, has_id};
+use crate::fixes::shared::fix_component;
 use crate::id::namespaced;
 use crate::layout::Ty;
 use crate::read::{reread, typed};
@@ -35,7 +36,7 @@ const TRIAL_SPAWNER_CONFIG_KEYS: [&str; 9] = [
 
 pub fn register(out: &mut Vec<(u32, FixFn)>) {
     out.push((38200, |cx| cx.block_entity("minecraft:skull", skull_profile)));
-    out.push((38200, |cx| cx.each(Ty::DataComponents, lodestone_tracker)));
+    out.push((38200, |cx| fix_component(cx, "minecraft:lodestone_target", "minecraft:lodestone_tracker", lodestone_tracker)));
     out.push((38250, item_custom_names));
     out.push((38250, banner_custom_name));
     out.push((38250, |cx| {
@@ -125,14 +126,13 @@ fn profile_properties(properties: Option<&Tag>) -> Option<Tag> {
     Some(Tag::List(out))
 }
 
-fn lodestone_tracker(components: &mut Tag) {
-    let Some(mut tracker) = remove(components, "minecraft:lodestone_target") else { return };
+fn lodestone_tracker(mut tracker: Tag) -> Option<Tag> {
     let pos = remove(&mut tracker, "pos");
     let dimension = remove(&mut tracker, "dimension");
     if let (Some(pos), Some(dimension)) = (pos, dimension) {
         set(&mut tracker, "target", compound([("pos", pos), ("dimension", dimension)]));
     }
-    set(components, "minecraft:lodestone_tracker", tracker);
+    Some(tracker)
 }
 
 fn translation_key(component: &str) -> Option<String> {

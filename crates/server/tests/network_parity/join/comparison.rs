@@ -2,6 +2,8 @@ use std::env;
 use std::net::SocketAddr;
 use std::thread;
 
+use calcite_data::packets::play::clientbound;
+
 use crate::login::WHITELISTED;
 use crate::returning::RETURNING;
 use crate::tape::on_vanilla;
@@ -79,7 +81,8 @@ pub fn compare_transcripts(name: &str, vanilla: &Transcript, ours: &Transcript) 
                 let _ = std::fs::write(format!("{dir}/{}.{index}.ours", name.replace(' ', "_")), ours.packets.join("\n"));
             }
             failures.push(format!(
-                "{name}: packet {index} differs\n  vanilla {}{following}\n  ours    {}",
+                "{name}: packet {index} differs{}\n  vanilla {}{following}\n  ours    {}",
+                whereabouts(&vanilla.packets, index, left.or(right)),
                 shown(left),
                 shown(right)
             ));
@@ -133,6 +136,30 @@ pub fn compare_transcripts(name: &str, vanilla: &Transcript, ours: &Transcript) 
         }
     }
     failures
+}
+
+fn whereabouts(packets: &[String], index: usize, packet: Option<&String>) -> String {
+    let Some(step) = packets.iter().take(index).rev().find_map(|line| line.strip_prefix("step ")) else {
+        return String::new();
+    };
+    let kind = packet.and_then(|packet| play_packet_name(packet)).unwrap_or("packet");
+    format!(" ({kind} in step \"{step}\")")
+}
+
+fn play_packet_name(packet: &str) -> Option<&str> {
+    let first = packet.split(' ').next()?;
+    if first.len() != packet.len() && !first.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Some(first);
+    }
+    let mut id = 0usize;
+    for (position, pair) in first.as_bytes().chunks(2).take(3).enumerate() {
+        let byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+        id |= usize::from(byte & 0x7F) << (7 * position);
+        if byte & 0x80 == 0 {
+            return clientbound::NAMES.get(id).copied();
+        }
+    }
+    None
 }
 
 fn differing_layers(vanilla: &str, ours: &str) -> String {

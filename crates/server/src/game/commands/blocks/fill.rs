@@ -63,9 +63,6 @@ fn fill<const MODE: u8, const STRICT: bool, const FILTERED: u8>(game: &mut Game,
     if area > i64::from(limit) {
         return Err(region_too_large(TOO_BIG, limit, area));
     }
-    if game.shared.world.levels[level_index].is_debug() {
-        return Err(failure(FAILED, Vec::new()));
-    }
     let hollow_core = BlockInput::air();
     let filter = (FILTERED == MATCHING).then(|| block_predicate(context, FILTER));
     let level = &mut game.shared.world.levels[level_index];

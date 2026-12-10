@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 const NEWTON_ITERATIONS: usize = 4;
 const TOLERANCE: f32 = 1.0e-5;
 const MAX_STEP: f32 = 0.25;
@@ -52,7 +53,7 @@ fn solve(curve: Curve, x: f32) -> f32 {
         if gradient < TOLERANCE {
             break;
         }
-        t -= (error / gradient).clamp(-MAX_STEP, MAX_STEP);
+        t -= (error / gradient).java_clamp(-MAX_STEP, MAX_STEP);
     }
     bisect(curve, x, t)
 }

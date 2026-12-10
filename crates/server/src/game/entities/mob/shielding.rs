@@ -9,7 +9,7 @@ use crate::game::entities::HeldStep;
 use crate::game::entities::entity::Entity;
 use crate::game::entities::tick::Effect;
 use crate::game::play::item_use::use_duration;
-use crate::game::play::{DamageSource, HeldSound, Rebound, ShieldSound, angle_to, held_sound, rebound, shove_from};
+use crate::game::play::{DamageSource, HeldSound, Rebound, ShieldSound, angle_to, held_sound, rebound, shove_from, zero_damage_blocked};
 
 const BLOCK_VOLUME: f32 = 1.0;
 
@@ -25,16 +25,16 @@ fn blocking_with(entity: &Entity) -> Option<ItemStack> {
 }
 
 pub(super) fn apply_item_blocking(entity: &mut Entity, source: &DamageSource, damage: f32, place: &Place, effects: &mut Vec<Effect>) -> Option<Blocked> {
-    if damage <= 0.0 {
-        return None;
-    }
     let stack = blocking_with(entity)?;
     let blocking = stack.attack_blocking()?;
     if blocking.bypassed_by(source.kind as u32) || source.direct.as_ref().is_some_and(|direct| direct.pierces) {
         return None;
     }
     let angle = angle_to(source.source_position(), entity.body.position, entity.body.head);
-    let amount = blocking.blocked_damage(source.kind as u32, damage, angle);
+    if damage <= 0.0 {
+        return zero_damage_blocked(source, &blocking, angle).map(|sound| Blocked { amount: 0.0, sound });
+    }
+    let amount = blocking.blocked_damage(source.kind as u32, damage, angle)?;
     match rebound(source, damage, amount) {
         Some(Rebound::Ravager(ravager)) => effects.push(Effect::BlockedRavager(ravager)),
         Some(Rebound::Thrown(power, from)) => thrown_by(entity, power, from, place),

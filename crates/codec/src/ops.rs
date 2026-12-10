@@ -115,7 +115,7 @@ pub fn enum_name<'a>(tag: &'a Tag, names: &[&str]) -> DataResult<'a, usize> {
     let position = names.iter().position(|known| matches!(tag, Tag::String(name) if name == known));
     match position {
         Some(index) => DataResult::Success(index),
-        None => string(tag).flat_map(|name| DataResult::error(move || format!("Unknown element name:{name}"))),
+        None => string(tag).flat_map(|name| DataResult::error(move || format!("Unknown element name: {name}"))),
     }
 }
 

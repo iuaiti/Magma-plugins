@@ -8,10 +8,12 @@ use crate::height_packing::HeightPacking;
 use crate::upgrade_data::UpgradeData;
 
 const FULL: &str = "minecraft:full";
+pub const STATUS: &str = "status";
 pub const LIGHT_BYTES: usize = 2048;
 pub const WORLDGEN_HEIGHTMAP_KEYS: [&str; 2] = ["OCEAN_FLOOR_WG", "WORLD_SURFACE_WG"];
 const PLAINS: &str = "minecraft:plains";
 const BIOMES: &str = "minecraft:worldgen/biome";
+pub const NOISE_BIOMES: &str = "noise_biomes";
 
 #[derive(Clone)]
 pub struct Section {
@@ -129,10 +131,7 @@ pub struct Chunk {
 
 impl Chunk {
     pub fn empty(x: i32, z: i32, dimension: &DimensionType) -> Chunk {
-        let plains = biome_registry()
-            .iter()
-            .position(|name| *name == PLAINS)
-            .expect("plains is a biome") as u32;
+        let plains = plains();
         let sections = (0..dimension.section_count())
             .map(|_| Section::new(Container::single(0), Container::single(plains)))
             .collect();
@@ -164,13 +163,10 @@ impl Chunk {
         stored as i32 + self.min_y - 1
     }
 
-    pub fn noise_biome(&self, [x, y, z]: [i32; 3]) -> u32 {
-        let min = self.min_y >> 2;
-        let max = min + ((self.sections.len() as i32 * 16) >> 2) - 1;
-        let y = y.clamp(min, max);
-        let section = &self.sections[(((y << 2) >> 4) - (self.min_y >> 4)) as usize];
-        let index = ((((y & 3) << 2) | (z & 3)) << 2) | (x & 3);
-        section.biomes.get(index as usize)
+    pub fn biome(&self, [x, y, z]: [i32; 3]) -> u32 {
+        let y = y.clamp(self.min_y, self.min_y + self.sections.len() as i32 * 16 - 1);
+        let section = &self.sections[((y - self.min_y) >> 4) as usize];
+        section.biomes.get((((y & 15) << 8) | ((z & 15) << 4) | (x & 15)) as usize)
     }
 
     pub fn block(&self, x: usize, y: i32, z: usize) -> BlockState {
@@ -210,7 +206,7 @@ pub fn parse_partial(
     z: i32,
     dimension: &DimensionType,
     recoverable: &mut Recoverable,
-) -> Result<Chunk, String> {
+) -> Result<(Chunk, Option<Vec<Container>>), String> {
     parse_full(nbt, x, z, dimension, recoverable)
 }
 
@@ -221,12 +217,12 @@ pub fn parse(
     dimension: &DimensionType,
     recoverable: &mut Recoverable,
 ) -> Loaded {
-    let status = nbt.string("Status").map(qualified);
+    let status = nbt.string(STATUS).map(qualified);
     if status.as_deref() != Some(FULL) {
         return Loaded::NotFull;
     }
     match parse_full(nbt, x, z, dimension, recoverable) {
-        Ok(chunk) => Loaded::Full(Box::new(chunk)),
+        Ok((chunk, _)) => Loaded::Full(Box::new(chunk)),
         Err(message) => Loaded::Failed(message),
     }
 }
@@ -237,18 +233,14 @@ fn parse_full(
     z: i32,
     dimension: &DimensionType,
     recoverable: &mut Recoverable,
-) -> Result<Chunk, String> {
+) -> Result<(Chunk, Option<Vec<Container>>), String> {
     let section_count = dimension.section_count();
     let min_section = dimension.min_section();
     let light_count = section_count + 2;
-    let biomes = biome_registry();
-    let plains = biomes
-        .iter()
-        .position(|name| *name == PLAINS)
-        .expect("plains is a biome") as u32;
-    let biome_bits = ceil_log2(biomes.len());
+    let plains = plains();
     let block_bits = ceil_log2(BlockState::count());
     let mut sections: Vec<Option<Section>> = (0..section_count).map(|_| None).collect();
+    let mut noise_biomes: Vec<Option<Container>> = vec![None; section_count];
     let mut sky_light = vec![None; light_count];
     let mut block_light = vec![None; light_count];
     for section in nbt.list("sections").unwrap_or_default() {
@@ -281,19 +273,9 @@ fn parse_full(
                 Container::unpack(Kind::Blocks, block_bits, palette, data)?
             }
         };
-        let biome_container = match section.compound("biomes") {
-            None => Container::single(plains),
-            Some(states) => {
-                let (palette, data) =
-                    palette_entries(states).ok_or("Missing palette for biomes")?;
-                let palette = palette
-                    .iter()
-                    .map(|entry| biome_entry(entry, biomes, plains, position, recoverable))
-                    .collect();
-                Container::unpack(Kind::Biomes, biome_bits, palette, data)?
-            }
-        };
-        sections[index] = Some(Section::new(blocks, biome_container));
+        let biomes = biome_container(section, "biomes", Kind::Biomes, position, recoverable)?.unwrap_or(Container::single(plains));
+        sections[index] = Some(Section::new(blocks, biomes));
+        noise_biomes[index] = biome_container(section, NOISE_BIOMES, Kind::NoiseBiomes, position, recoverable)?;
     }
     let sections = sections
         .into_iter()
@@ -331,23 +313,39 @@ fn parse_full(
         upgrade_data: nbt.compound("UpgradeData").map(|tag| UpgradeData::read(tag, dimension.section_count())),
         worldgen_heightmaps: WORLDGEN_HEIGHTMAP_KEYS.map(|key| {
             stored_heightmaps
-                .filter(|_| nbt.string("Status").map(qualified).as_deref() == Some(FULL))
+                .filter(|_| nbt.string(STATUS).map(qualified).as_deref() == Some(FULL))
                 .and_then(|heightmaps| heightmaps.long_array(key))
                 .filter(|longs| longs.len() == expected_longs)
                 .map(|longs| longs.iter().map(|&long| long as u64).collect())
         }),
     };
-    Ok(Chunk {
-        x,
-        z,
-        min_y: dimension.min_y,
-        sections,
-        sky_light,
-        block_light,
-        heightmaps,
-        block_entities,
-        kept,
-    })
+    let noise_biomes = noise_biomes
+        .iter()
+        .any(Option::is_some)
+        .then(|| noise_biomes.into_iter().map(|container| container.unwrap_or(Container::single(plains))).collect());
+    let chunk = Chunk { x, z, min_y: dimension.min_y, sections, sky_light, block_light, heightmaps, block_entities, kept };
+    Ok((chunk, noise_biomes))
+}
+
+fn biome_container(
+    section: &Compound,
+    key: &str,
+    kind: Kind,
+    position: (i32, i32, i32),
+    recoverable: &mut Recoverable,
+) -> Result<Option<Container>, String> {
+    let Some(states) = section.compound(key) else {
+        return Ok(None);
+    };
+    let biomes = biome_registry();
+    let plains = plains();
+    let (palette, data) = palette_entries(states).ok_or("Missing palette for biomes")?;
+    let palette = palette.iter().map(|entry| biome_entry(entry, biomes, plains, position, recoverable)).collect();
+    Container::unpack(kind, ceil_log2(biomes.len()), palette, data).map(Some)
+}
+
+fn plains() -> u32 {
+    biome_registry().iter().position(|name| *name == PLAINS).expect("plains is a biome") as u32
 }
 
 fn light_layer(section: &Compound, key: &str) -> Result<Option<Arc<[u8; LIGHT_BYTES]>>, String> {

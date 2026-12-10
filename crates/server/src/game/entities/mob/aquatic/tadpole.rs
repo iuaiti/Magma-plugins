@@ -114,7 +114,7 @@ fn grow_up(entity: &mut Entity) -> Effect {
     let mut after = Vec::new();
     if !entity.data.boolean(SILENT) {
         let source = mob_mut(&mut entity.behavior).voicing().source;
-        let sound = Footstep { sound: super::super::voice::sound_id(GROW_UP_SOUND), volume: GROW_UP_VOLUME, pitch: GROW_UP_PITCH, position: entity.body.position };
+        let sound = Footstep { sound: super::super::voice::sound_id(GROW_UP_SOUND).into(), volume: GROW_UP_VOLUME, pitch: GROW_UP_PITCH, position: entity.body.position };
         after.push(Effect::Sound(sound, source));
     }
     Effect::Convert(Box::new(Conversion { kind: frog::FROG, keep: false, after, grown_from: Some(entity.size()), finalized: true }))
@@ -169,7 +169,7 @@ fn lock_age(entity: &mut Entity) -> Interacted {
     if locked {
         mob_mut(&mut entity.behavior).persistence_required = true;
     }
-    Interacted { swing: Some(Swing::Predicted), held: Held::Consumed, effects: vec![age_lock_sound(locked, entity.body.position)] }
+    Interacted { swing: Some(Swing::Predicted), held: Held::Consumed, effects: age_lock_sound(locked, entity.body.position, entity.silent()).into_iter().collect() }
 }
 
 pub fn interact(entity: &mut Entity, player: &Interactor) -> Option<Interacted> {

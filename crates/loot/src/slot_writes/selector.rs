@@ -19,22 +19,21 @@ impl Counters {
 
 #[derive(Clone)]
 pub struct Selector<'t> {
-    non_empty: bool,
     filters: Vec<&'t ToolTest>,
     tracking: Option<(i32, usize)>,
 }
 
 impl<'t> Selector<'t> {
     pub fn any() -> Selector<'t> {
-        Selector { non_empty: false, filters: Vec::new(), tracking: None }
+        Selector { filters: Vec::new(), tracking: None }
     }
 
-    pub fn tracking(non_empty: bool, counter: usize) -> Selector<'t> {
-        Selector { non_empty, filters: Vec::new(), tracking: Some((i32::MAX, counter)) }
+    pub fn tracking(counter: usize) -> Selector<'t> {
+        Selector { filters: Vec::new(), tracking: Some((i32::MAX, counter)) }
     }
 
     fn passes(&self, stack: &ItemStack) -> bool {
-        (!self.non_empty || !stack.is_empty()) && self.filters.iter().all(|filter| tool_matches(filter, stack))
+        self.filters.iter().all(|filter| tool_matches(filter, stack))
     }
 
     pub fn try_select(&self, stack: &ItemStack, counters: &mut Counters) -> bool {
@@ -56,7 +55,7 @@ impl<'t> Selector<'t> {
     {
         let mut filters: Vec<&'u ToolTest> = self.filters.clone();
         filters.push(filter);
-        Selector { non_empty: self.non_empty, filters, tracking: self.tracking }
+        Selector { filters, tracking: self.tracking }
     }
 
     pub fn limit(&self, limit: i32, counters: &mut Counters) -> Selector<'t> {

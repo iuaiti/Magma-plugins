@@ -26,7 +26,7 @@ impl<W: PathWorld> Search<'_, W> {
             out[count] = up.expect("a valid vertical neighbor exists");
             count += 1;
         }
-        if self.is_vertical_valid(down, current) && current_type != PathType::Trapdoor {
+        if self.is_vertical_valid(down, current) && current_type != PathType::DropDown {
             out[count] = down.expect("a valid vertical neighbor exists");
             count += 1;
         }

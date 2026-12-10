@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use calcite_data::{Block, BlockState};
 use calcite_java::mth::ceil;
 use calcite_random::RandomSource;
@@ -75,7 +76,7 @@ fn distance_ellipse(x: i32, z: i32, origin: [i32; 2], a: i32, c: i32, angle: f64
 }
 
 fn distance_circle(x: i32, z: i32, radius: i32, random: &mut impl RandomSource) -> f64 {
-    let off = 10.0 * random.next_float().clamp(0.2, 0.8) / radius as f32;
+    let off = 10.0 * random.next_float().java_clamp(0.2, 0.8) / radius as f32;
     f64::from(off) + f64::from(x) * f64::from(x) + f64::from(z) * f64::from(z) - f64::from(radius) * f64::from(radius)
 }
 

@@ -9,10 +9,8 @@ use calcite_loot::{BlockSource, EntityParams, Escaped, ExplorationRequest, Found
 use calcite_random::{LegacyRandom, RandomSource};
 use calcite_lighting::LightLayer;
 use calcite_world::RandomSequences;
-use calcite_worldgen::biome_manager::remembered_zoomed_quart;
 
 use super::Level;
-use super::environment::AttributeBiomes;
 use super::sky::LightReader;
 use super::block_entities::{BlockEntity, EntityLoot};
 use super::blocks::Pos;
@@ -87,7 +85,7 @@ impl BlockSource for Level {
         if !self.has_chunk_at(pos) {
             return None;
         }
-        self.attribute_noise_biome(remembered_zoomed_quart(pos, self.biome_seed))
+        self.level_biome(pos)
     }
 
     fn exploration_map(&self, _request: &ExplorationRequest) -> Option<FoundMap> {

@@ -15,6 +15,7 @@ use crate::game::effect_rules::{
     UPDATE_INTERVAL, add_modifiers, harm_amount, heal_amount, heals, instant_harm_amount, instant_heal_amount, remove_modifiers,
     should_apply, started_absorption, tick_time, update_packet,
 };
+use crate::game::freezing::EFFECT_FREEZE_TICKS;
 use crate::game::send;
 use crate::game::sounds::{PLAYERS, PlacedSound, SoundEvent, sound_packet};
 
@@ -152,7 +153,7 @@ impl PlayListener {
     }
 
     fn play_effect_sound(&mut self, effect: usize, arena: &Arena, heard: bool) {
-        let Some(name) = mob_effects()[effect].sound else {
+        let Some(name) = mob_effects()[effect].sound.filter(|_| !self.entity_data.silent()) else {
             return;
         };
         let event = SoundEvent { name, source: PLAYERS };
@@ -258,6 +259,7 @@ impl PlayListener {
             EffectKind::Absorption => return self.entity_data.absorption() > 0.0,
             EffectKind::BadOmen => return !self.bad_omen_turns(amplifier, arena),
             EffectKind::RaidOmen => return !self.raid_omen_ends(amplifier),
+            EffectKind::Freezing => self.freeze_for_ticks(EFFECT_FREEZE_TICKS),
             _ => {}
         }
         true

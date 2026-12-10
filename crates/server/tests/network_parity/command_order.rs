@@ -14,6 +14,8 @@ const HAS_MIN: u8 = 1;
 const HAS_MAX: u8 = 2;
 const MAX_NAME: usize = 32767;
 const ARGUMENT_TYPES: &str = "minecraft:command_argument_type";
+const SUGGESTION_TYPES: &str = "minecraft:command_suggestion_type";
+const LITERAL_SUGGESTIONS: &str = "minecraft:literal";
 const SHUFFLED: &str = "gamerule";
 const RULE_LINE: &str = "/gamerule ";
 const RULE_CHOICES: &str = "/gamerule (";
@@ -81,7 +83,7 @@ fn read_node(reader: &mut Reader) -> Node {
     };
     let mut parser = if kind == ARGUMENT { read_parser(reader) } else { String::new() };
     if flags & SUGGESTIONS != 0 {
-        parser.push_str(&format!(" suggests {}", reader.identifier().expect("suggestions")));
+        parser.push_str(&format!(" suggests {}", read_suggestion(reader)));
     }
     Node {
         flags,
@@ -98,23 +100,53 @@ fn read_parser(reader: &mut Reader) -> String {
         .and_then(|types| types.name_of(id))
         .expect("parsers come from the registry");
     let properties = match name {
-        "brigadier:float" | "brigadier:integer" => bounds(reader, |reader| {
+        "minecraft:float" | "minecraft:integer" | "minecraft:time" => bounds(reader, |reader| {
             format!("{:x}", reader.i32().expect("bound"))
         }),
-        "brigadier:double" | "brigadier:long" => bounds(reader, |reader| {
+        "minecraft:double" | "minecraft:long" => bounds(reader, |reader| {
             format!("{:x}", reader.i64().expect("bound"))
         }),
-        "brigadier:string" => reader.varint().expect("string kind").to_string(),
-        "minecraft:entity" | "minecraft:score_holder" => reader.u8().expect("flags").to_string(),
-        "minecraft:time" => reader.i32().expect("minimum").to_string(),
-        "minecraft:resource"
-        | "minecraft:resource_key"
-        | "minecraft:resource_or_tag"
-        | "minecraft:resource_or_tag_key"
-        | "minecraft:resource_selector" => reader.identifier().expect("registry"),
+        "minecraft:entity" | "minecraft:score_holder" | "minecraft:vec2" | "minecraft:vec3" => {
+            reader.u8().expect("flags").to_string()
+        }
+        "minecraft:resource" | "minecraft:resource_or_tag" | "minecraft:resource_selector" => {
+            reader.identifier().expect("registry")
+        }
+        "minecraft:pattern" => pattern(reader),
+        "minecraft:context_float_provider"
+        | "minecraft:context_int_provider"
+        | "minecraft:loot_modifier"
+        | "minecraft:loot_predicate"
+        | "minecraft:loot_table"
+        | "minecraft:slot_source" => reader.varint().expect("context key set").to_string(),
         _ => String::new(),
     };
     format!("{name}({properties})")
+}
+
+fn pattern(reader: &mut Reader) -> String {
+    let pattern = reader.utf(MAX_NAME).expect("pattern");
+    if !reader.bool().expect("error message presence") {
+        return pattern;
+    }
+    let rest = reader.rest();
+    let (message, length) = calcite_nbt::read_any_prefix(rest, &mut calcite_nbt::Accounter::unlimited())
+        .expect("an error message is a component tag");
+    *reader = Reader::new(&rest[length..]);
+    format!("{pattern} {message:?}")
+}
+
+fn read_suggestion(reader: &mut Reader) -> String {
+    let id = reader.varint().expect("suggestion type") as usize;
+    let name = registry(SUGGESTION_TYPES)
+        .and_then(|types| types.name_of(id))
+        .expect("suggestion types come from the registry");
+    if name != LITERAL_SUGGESTIONS {
+        return name.to_owned();
+    }
+    let count = reader.varint().expect("literal count");
+    let literals: Vec<String> = (0..count).map(|_| reader.utf(MAX_NAME).expect("literal")).collect();
+    format!("{name}({})", literals.join(","))
 }
 
 fn bounds(reader: &mut Reader, read: fn(&mut Reader) -> String) -> String {

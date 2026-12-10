@@ -6,7 +6,7 @@ use calcite_nbt::Tag;
 use calcite_protocol::play::EntityValue;
 use calcite_random::RandomSource;
 
-use super::{Cause, Hanging, attached_hurt, cause_of, coexists, collides, drop_position, from_3d, horizontal_index, of_size, set_direction_data, sound, turn_to, wall_center};
+use super::{Cause, Hanging, attached_hurt, cause_of, coexists, collides_with_blocks, drop_position, from_3d, horizontal_index, of_size, set_direction_data, sound, turn_to, wall_center};
 use crate::game::entities::Entities;
 use crate::game::entities::data::INVISIBLE_FLAG;
 use crate::game::entities::entity::{Behavior, Entity};
@@ -24,6 +24,7 @@ use crate::world::redstone::is_diode;
 
 pub const ITEM_FRAME: &str = "minecraft:item_frame";
 pub const GLOW_ITEM_FRAME: &str = "minecraft:glow_item_frame";
+const CEILING_DROP_OFFSET: f32 = -0.25;
 const WALL_SHIFT: f64 = 0.46875;
 const DEPTH: f64 = 0.0625;
 const WIDTH: f64 = 0.75;
@@ -117,7 +118,7 @@ pub fn bounding_box(frame: &FrameState) -> Aabb {
     create_box(frame.hanging.pos, frame.hanging.direction, frame.has_map())
 }
 
-fn pop_box(frame: &FrameState) -> Aabb {
+pub(super) fn pop_box(frame: &FrameState) -> Aabb {
     create_box(frame.hanging.pos, frame.hanging.direction, false)
 }
 
@@ -148,7 +149,7 @@ pub fn survives(entity: &Entity, world: &World, level: usize, store: &Entities) 
         return true;
     }
     let pop = pop_box(frame);
-    if collides(world, level, entity.body.position, pop) {
+    if collides_with_blocks(world, level, pop) {
         return false;
     }
     let direction = frame.hanging.direction;
@@ -190,7 +191,11 @@ fn drop_contents(entity: &mut Entity, cause: Cause, with_frame: bool, entity_dro
         effects.extend(remove_framed_map(entity, &stack));
         return effects;
     }
-    let at = drop_position(entity, frame(entity).hanging.direction);
+    let direction = frame(entity).hanging.direction;
+    let mut at = drop_position(entity, direction);
+    if direction == Direction::Down {
+        at[1] += f64::from(CEILING_DROP_OFFSET);
+    }
     if with_frame {
         effects.push(Effect::DropAt(frame_item(entity), at));
     }

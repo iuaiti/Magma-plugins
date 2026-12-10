@@ -2,6 +2,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use calcite_data::entity_data_ids::ABSTRACT_HORSE_DATA_ID_FLAGS;
+use calcite_data::packets::play::clientbound as play_out;
 use calcite_protocol::play;
 
 use super::commands::{self, command_in_phase, step_ticks_in_phase, synced_command};
@@ -11,7 +12,6 @@ use super::scenario::compare_scattered_scenarios;
 use super::spawned::type_id;
 
 pub const GROUP: &str = "mob-collisions";
-const TELEPORT: &str = "49";
 const SETTLE: Duration = Duration::from_millis(1500);
 const ENDERMITE: &str = "minecraft:endermite";
 const ZOMBIE: &str = "minecraft:zombie";
@@ -103,5 +103,5 @@ fn fight_forgotten(entry: &str) -> bool {
 }
 
 fn teleported(entry: &str) -> bool {
-    entry.starts_with(TELEPORT)
+    entry.starts_with(&format!("{:02x}", play_out::PLAYER_POSITION))
 }

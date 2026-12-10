@@ -1,6 +1,6 @@
 use crate::compile::ir::{Ir, IrId, SplineIr, SplinePointIr};
 use crate::compile::{ALL_AXES, Compiler, Prepared};
-use crate::definition::{Axis, defs, density_functions, Def, DefId, SplineDef};
+use crate::definition::{Axis, defs, density_functions, Def, DefId, GradientCoordinate, SplineDef};
 use crate::interval::Interval;
 
 impl Compiler<'_> {
@@ -49,14 +49,18 @@ impl Compiler<'_> {
                 to,
                 from_value,
                 to_value,
-            } => Ir::Gradient {
-                axis: *axis,
-                tiling: *tiling,
-                from: *from,
-                to: *to,
-                from_value: from_value.to_bits(),
-                to_value: to_value.to_bits(),
-            },
+            } => {
+                let from = self.resolve(*from);
+                let to = self.resolve(*to);
+                Ir::Gradient {
+                    axis: *axis,
+                    tiling: *tiling,
+                    from,
+                    to: if from == to { from.wrapping_add(1) } else { to },
+                    from_value: from_value.to_bits(),
+                    to_value: to_value.to_bits(),
+                }
+            }
             Def::BlendAlpha => Ir::BlendAlpha,
             Def::BlendOffset => Ir::BlendOffset,
             Def::Beardifier => Ir::Beardifier,
@@ -113,15 +117,11 @@ impl Compiler<'_> {
                 }
             }
             Def::BlendDensity(input) => Ir::BlendDensity(self.inline(*input)),
-            Def::Interpolated {
-                input,
-                cell_xz,
-                cell_y,
-            } => Ir::Interpolated {
-                input: self.inline(*input),
-                cell_xz: *cell_xz,
-                cell_y: *cell_y,
-            },
+            Def::Upscale { input, axes } => Ir::Upscale { input: self.inline(*input), axes: *axes },
+            Def::DomainWarp { input, offsets } => {
+                let input = self.inline(*input);
+                Ir::DomainWarp { input, offsets: offsets.map(|offset| self.inline(offset)) }
+            }
             Def::Slice {
                 axis,
                 coordinate,
@@ -157,6 +157,13 @@ impl Compiler<'_> {
         let id = self.intern(ir);
         self.inlined.insert(def, id);
         id
+    }
+
+    fn resolve(&self, coordinate: GradientCoordinate) -> i32 {
+        match coordinate {
+            GradientCoordinate::Absolute(coordinate) => coordinate,
+            GradientCoordinate::Anchor(anchor) => self.anchors.resolve(anchor),
+        }
     }
 
     fn inline_spline(&mut self, spline: &SplineDef) -> SplineIr {
@@ -210,7 +217,7 @@ impl Compiler<'_> {
         }
         let ir = self.arena.get(id).clone();
         let sliced = match ir {
-            Ir::Constant(_) | Ir::Gradient { .. } => id,
+            Ir::Constant(_) => id,
             ir => {
                 let axes = self.arena.axes(id);
                 let rewritten = ir.map_children(|child| self.slice(child, axes));

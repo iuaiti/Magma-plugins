@@ -144,9 +144,6 @@ fn clone_blocks(game: &mut Game, request: &Request) -> Result<i32, CommandError>
     {
         return Err(unloaded());
     }
-    if levels[request.to_level].is_debug() {
-        return Err(failure(FAILED, Vec::new()));
-    }
     let shift: Pos = [0, 1, 2].map(|axis| to.min[axis].wrapping_sub(from.min[axis]));
     let mut solid = Vec::new();
     let mut with_entities = Vec::new();

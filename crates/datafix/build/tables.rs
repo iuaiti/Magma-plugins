@@ -267,9 +267,14 @@ pub static GAME_RULE_RENAMES: &[GameRuleRename] = &[
 
     fn trial_spawner_configs(&mut self) {
         let tokens = self.tokens("fixes/TrialSpawnerConfigInRegistryFix");
-        let entries: Vec<[String; 3]> = (0..tokens.len().saturating_sub(7))
-            .filter(|&i| tokens[i].ident().is_some_and(|name| name.ends_with("withDefaultNamespace")) && tokens[i + 1].is('(') && tokens[i + 3].is(')') && tokens[i + 4].is(',') && tokens[i + 6].is(','))
-            .filter_map(|i| Some([tokens[i + 2].string()?.to_owned(), tokens[i + 5].string()?.to_owned(), tokens[i + 7].string()?.to_owned()]))
+        let entries: Vec<[String; 3]> = (0..tokens.len().saturating_sub(6))
+            .filter(|&i| tokens[i].ident() == Some("register") && tokens[i + 1].is('(') && tokens[i + 2].ident() == Some("configsToKey") && tokens[i + 3].is(','))
+            .filter_map(|i| {
+                let name = tokens[i + 4].string()?.strip_prefix("minecraft:")?.to_owned();
+                let (normal, next) = java_value(&tokens, i + 6);
+                let (ominous, _) = java_value(&tokens, next + 1);
+                Some([name, normal, ominous])
+            })
             .collect();
         assert!(!entries.is_empty(), "TrialSpawnerConfigInRegistryFix: no configs");
         self.out.push_str("pub static TRIAL_SPAWNER_CONFIGS: &[(&str, &str, &str)] = &[
@@ -419,8 +424,53 @@ fn uuid(text: &str) -> u128 {
     u128::from_str_radix(&digits, 16).unwrap_or_else(|_| panic!("uuid {text}"))
 }
 
+fn java_value(tokens: &[Token], at: usize) -> (String, usize) {
+    match &tokens[at] {
+        Token::Ident(call) if (call == "Map.of" || call == "List.of") && tokens[at + 1].is('(') => {
+            let mut items = Vec::new();
+            let mut i = at + 2;
+            while !tokens[i].is(')') {
+                let (item, next) = java_value(tokens, i);
+                items.push(item);
+                i = if tokens[next].is(',') { next + 1 } else { next };
+            }
+            let text = if call == "List.of" {
+                format!("[{}]", items.join(", "))
+            } else {
+                let pairs: Vec<String> = items.chunks(2).map(|pair| format!("{}: {}", pair[0], pair[1])).collect();
+                format!("{{{}}}", pairs.join(", "))
+            };
+            (text, i + 1)
+        }
+        Token::Punct('(') if tokens[at + 2].is(')') => {
+            let suffix = match tokens[at + 1].ident() {
+                Some("byte") => "b",
+                Some("short") => "s",
+                Some("long") => "L",
+                other => panic!("{other:?} is not a config cast"),
+            };
+            let (number, next) = java_value(tokens, at + 3);
+            (format!("{number}{suffix}"), next)
+        }
+        Token::Str(text) => (format!("{text:?}"), at + 1),
+        Token::Int(value) => (value.to_string(), at + 1),
+        Token::Ident(literal) if literal.starts_with(|c: char| c.is_ascii_digit()) => {
+            let number = literal.trim_end_matches(['F', 'f', 'D', 'd']);
+            let suffix = if literal.ends_with(['F', 'f']) { "f" } else { "d" };
+            (format!("{number}{suffix}"), at + 1)
+        }
+        Token::Ident(constant) => {
+            let start = (0..tokens.len() - 1)
+                .find(|&i| tokens[i].ident() == Some(constant.as_str()) && tokens[i + 1].is('='))
+                .unwrap_or_else(|| panic!("the constant {constant} has no definition"));
+            (java_value(tokens, start + 2).0, at + 1)
+        }
+        other => panic!("{other:?} is not a config value"),
+    }
+}
+
 fn is_put(token: &Token) -> bool {
-    token.ident().is_some_and(|name| name == "put" || name.ends_with(".put"))
+    token.ident().is_some_and(|name| matches!(name.rsplit('.').next(), Some("put" | "entry")))
 }
 
 fn literal(token: &Token, kind: Kind) -> Option<String> {

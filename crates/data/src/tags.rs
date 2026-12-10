@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, RwLock};
 
 use crate::BlockState;
@@ -130,6 +130,52 @@ pub fn tagged(registry: &str, tag: &str, id: u32) -> bool {
 
 pub fn tags() -> Arc<TagSet> {
     Arc::clone(&CURRENT.read().expect("the tag set lock is never poisoned"))
+}
+
+pub struct LiveTag {
+    registry: &'static str,
+    name: Box<str>,
+    generation: AtomicU64,
+    members: Box<[AtomicBool]>,
+}
+
+impl LiveTag {
+    pub fn new(registry: &'static str, name: &str) -> LiveTag {
+        let size = if registry == BLOCK_REGISTRY {
+            crate::Block::count()
+        } else {
+            crate::registry(registry).map_or(0, |entries| entries.entries.len())
+        };
+        let tag = LiveTag {
+            registry,
+            name: name.into(),
+            generation: AtomicU64::new(0),
+            members: (0..size).map(|_| AtomicBool::new(false)).collect(),
+        };
+        tag.refresh(tag_generation());
+        tag
+    }
+
+    fn refresh(&self, generation: u64) {
+        let mut held = vec![false; self.members.len()];
+        for &id in tags().get(self.registry, &self.name).unwrap_or(&[]) {
+            if let Some(member) = held.get_mut(id as usize) {
+                *member = true;
+            }
+        }
+        for (member, held) in self.members.iter().zip(held) {
+            member.store(held, Ordering::Relaxed);
+        }
+        self.generation.store(generation, Ordering::Relaxed);
+    }
+
+    pub fn contains(&self, id: usize) -> bool {
+        let generation = tag_generation();
+        if self.generation.load(Ordering::Relaxed) != generation {
+            self.refresh(generation);
+        }
+        self.members.get(id).is_some_and(|member| member.load(Ordering::Relaxed))
+    }
 }
 
 impl BlockState {

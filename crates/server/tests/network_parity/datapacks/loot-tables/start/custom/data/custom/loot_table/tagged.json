@@ -26,7 +26,7 @@
           "type": "minecraft:item",
           "name": "minecraft:emerald",
           "conditions": [ { "type": "minecraft:random_chance", "chance": { "type": "minecraft:avg", "inputs": "#custom:chances" } } ],
-          "modifier": { "type": "minecraft:set_count", "count": { "type": "minecraft:from_float", "input": { "type": "minecraft:enchantment_level", "amount": { "type": "minecraft:linear", "base": 3, "per_level_above_first": 2 } } } }
+          "modifier": { "type": "minecraft:set_count", "count": { "type": "minecraft:from_float", "input": { "type": "minecraft:uniform", "min": 1, "max": 4 } } }
         }
       ]
     },

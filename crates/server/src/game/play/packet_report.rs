@@ -16,6 +16,17 @@ pub fn suppress_error(packet: &str, exception: &str) {
 {exception}"));
 }
 
+impl super::PlayListener {
+    pub(in crate::game) fn fail_packet(&mut self, packet: &str, exception: &str) {
+        suppress_error(packet, exception);
+        self.packet_failed = true;
+    }
+
+    pub fn take_packet_failure(&mut self) -> bool {
+        std::mem::take(&mut self.packet_failed)
+    }
+}
+
 pub fn hand_name(hand: i32) -> &'static str {
     HANDS[usize::from(hand == OFF_HAND)]
 }

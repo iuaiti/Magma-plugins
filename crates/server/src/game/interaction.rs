@@ -120,7 +120,7 @@ impl Game {
             match block_used {
                 None => player.handle_use_item_on(request, now, &mut nearby, &peer.commands, &mut self.shared, &mut scores, &mut followups),
                 Some((used, held)) => {
-                    player.continue_use_item_on(request, held.as_ref(), used, &mut nearby, &peer.commands, &mut self.shared, (&mut scores, &mut followups));
+                    player.continue_use_item_on(request, held.as_ref(), used, &mut nearby, &peer.commands, &mut self.shared, &mut scores);
                 }
             }
             player.set_store_facts(super::play::StoreFacts::default());

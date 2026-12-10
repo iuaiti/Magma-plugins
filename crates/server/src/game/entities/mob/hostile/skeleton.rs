@@ -178,17 +178,10 @@ impl Skeleton {
         (self.breed == Breed::Wither).then_some((WITHER, WITHER_HIT_TICKS))
     }
 
-    pub fn ignores_effect(&self, effect: usize) -> bool {
-        match self.breed {
-            Breed::Wither => effect == WITHER,
-            Breed::Parched => effect == WEAKNESS,
-            Breed::Skeleton | Breed::Stray | Breed::Bogged => false,
-        }
-    }
 
-    pub fn save(&self, data: &SynchedData, in_powder_snow: bool, put: &mut impl FnMut(&str, Tag)) {
+    pub fn save(&self, data: &SynchedData, afflicted: bool, put: &mut impl FnMut(&str, Tag)) {
         if let Some(freezing) = &self.freezing {
-            freezing.save(data, in_powder_snow, put);
+            freezing.save(data, afflicted, put);
         }
         if self.breed == Breed::Bogged {
             put(SHEARED, Tag::Byte(i8::from(data.boolean(BOGGED_DATA_SHEARED))));

@@ -146,7 +146,7 @@ fn play_anger_sound(ctx: &mut MobCtx<'_>) {
     if ctx.data.boolean(SILENT) {
         return;
     }
-    let sound = Footstep { sound: sound_id(ANGRY), volume: ANGER_VOLUME_SCALE, pitch, position: ctx.me.body.position };
+    let sound = Footstep { sound: sound_id(ANGRY).into(), volume: ANGER_VOLUME_SCALE, pitch, position: ctx.me.body.position };
     ctx.effects.push(Effect::Sound(sound, HOSTILE));
 }
 

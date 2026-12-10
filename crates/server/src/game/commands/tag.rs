@@ -1,7 +1,6 @@
 use std::collections::HashSet;
 
 use calcite_brigadier::Suggestions;
-use calcite_java::GrowingHashSet;
 use calcite_nbt::Tag;
 
 use super::super::Game;
@@ -26,12 +25,13 @@ pub const SUGGESTERS: &[(&str, Suggester)] = &[("tag targets remove name", sugge
 
 fn suggest_tags(game: &Game, context: &Ctx, mut builder: Builder) -> Suggestions<Message> {
     if let Ok(targets) = game.get_entities(entity(context, TARGETS), &context.source) {
-        let mut tags = GrowingHashSet::default();
+        let mut tags: Vec<&str> = Vec::new();
         for tag in targets.iter().filter_map(|&target| game.view(target)).flat_map(View::tags) {
-            tags.insert(tag.to_owned());
+            if !tags.contains(&tag) {
+                tags.push(tag);
+            }
         }
-        let tags = tags.into_ordered();
-        suggest_matching(tags.iter().map(String::as_str), &mut builder);
+        suggest_matching(tags, &mut builder);
     }
     builder.build()
 }

@@ -11,6 +11,7 @@ use crate::tags::fluid_tag;
 
 const CROP_LIGHT: i32 = 8;
 const UNSTABLE_SCAFFOLDING: i32 = 7;
+const MUSHROOM_LIGHT_LIMIT: i32 = 13;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SurviveClass {
@@ -61,7 +62,7 @@ pub enum SurviveClass {
     FarmlandBlock,
     FaceAttachedHorizontalDirectionalBlock,
     LanternBlock,
-    AmethystClusterBlock,
+    AbstractCrystalClusterBlock,
     TripWireHookBlock,
     CakeBlock,
     CandleCakeBlock,
@@ -157,6 +158,14 @@ fn multiface<L: LevelReader + ?Sized>(state: BlockState, level: &L, position: [i
     any
 }
 
+pub fn mushroom_can_spread_to<L: LevelReader + ?Sized>(level: &L, position: [i32; 3]) -> bool {
+    if !level.is_empty_block(position) {
+        return false;
+    }
+    has(level.block(below(position)), "minecraft:overrides_mushroom_light_requirement")
+        || level.raw_brightness(position) < MUSHROOM_LIGHT_LIMIT && sturdy(level, below(position), Direction::Up, SupportType::Center)
+}
+
 pub fn can_survive<L: LevelReader + ?Sized>(state: BlockState, level: &L, position: [i32; 3]) -> bool {
     let rule = survive_rule(state.block());
     match rule.survive {
@@ -173,7 +182,8 @@ pub fn can_survive<L: LevelReader + ?Sized>(state: BlockState, level: &L, positi
         SurviveClass::ChorusFlowerBlock => chorus_flower(level, position),
         SurviveClass::FrogspawnBlock => {
             let ground = below(position);
-            let supports = fluid_tag("minecraft:supports_frogspawn").contains(&(level.fluid(ground).kind as u32));
+            let fluid = level.fluid(ground);
+            let supports = fluid.is_source() && fluid_tag("minecraft:supports_frogspawn").contains(&(fluid.kind as u32));
             (supports || has(level.block(ground), "minecraft:supports_frogspawn")) && level.fluid(position).is_empty()
         }
         SurviveClass::SmallDripleafBlock => {
@@ -191,11 +201,7 @@ pub fn can_survive<L: LevelReader + ?Sized>(state: BlockState, level: &L, positi
             let fluid = level.fluid(position);
             may_place_on(state, level, below(position)) && fluid.is_water() && fluid.amount == 8
         }
-        SurviveClass::MushroomBlock => {
-            let under = level.block(below(position));
-            has(under, "minecraft:overrides_mushroom_light_requirement")
-                || level.raw_brightness(position) < 13 && may_place_on(state, level, below(position))
-        }
+        SurviveClass::MushroomBlock => sturdy(level, below(position), Direction::Up, SupportType::Center),
         SurviveClass::LeafLitterBlock => sturdy(level, below(position), Direction::Up, SupportType::Full),
         SurviveClass::CarpetBlock => !level.is_empty_block(below(position)),
         SurviveClass::SeaPickleBlock => may_place_on(state, level, below(position)),
@@ -259,7 +265,7 @@ pub fn can_survive<L: LevelReader + ?Sized>(state: BlockState, level: &L, positi
             let toward = lantern_connected(state).opposite();
             can_support_center(level, toward.relative(position), toward.opposite())
         }
-        SurviveClass::AmethystClusterBlock => sturdy_toward(level, position, facing(state).opposite()),
+        SurviveClass::AbstractCrystalClusterBlock => sturdy_toward(level, position, facing(state).opposite()),
         SurviveClass::TripWireHookBlock => facing(state).is_horizontal() && sturdy_toward(level, position, facing(state).opposite()),
         SurviveClass::CakeBlock | SurviveClass::CandleCakeBlock => is_solid(level.block(below(position))),
         SurviveClass::CeilingHangingSignBlock => sturdy(level, above(position), Direction::Down, SupportType::Center),
@@ -381,7 +387,6 @@ fn may_place_on<L: LevelReader + ?Sized>(state: BlockState, level: &L, position:
         "NetherSproutsBlock" => has(ground, "minecraft:supports_nether_sprouts"),
         "MangrovePropaguleBlock" => has(ground, "minecraft:supports_mangrove_propagule"),
         "NetherFungusBlock" | "NetherRootsBlock" => tag(rule.support).contains(ground.block()),
-        "MushroomBlock" => ground.is_solid_render(),
         "CactusFlowerBlock" => {
             has(ground, "minecraft:support_override_cactus_flower") || level.face_sturdy(ground, position, Direction::Up, SupportType::Center)
         }
@@ -391,11 +396,11 @@ fn may_place_on<L: LevelReader + ?Sized>(state: BlockState, level: &L, position:
         "SeaPickleBlock" => level.collision_top(ground, position) || level.face_sturdy(ground, position, Direction::Up, SupportType::Full),
         "LilyPadBlock" => {
             let fluid = level.fluid(position);
-            let supports = fluid_tag("minecraft:supports_lily_pad").contains(&(fluid.kind as u32));
+            let supports = fluid.is_source() && fluid_tag("minecraft:supports_lily_pad").contains(&(fluid.kind as u32));
             (supports || has(ground, "minecraft:supports_lily_pad")) && level.fluid(above(position)).is_empty()
         }
         "SmallDripleafBlock" => {
-            let water_above = level.fluid(above(position)).kind == FluidKind::Water;
+            let water_above = level.fluid(above(position)).is_source_of(FluidKind::Water);
             has(ground, "minecraft:supports_small_dripleaf") || water_above && has(ground, "minecraft:supports_vegetation")
         }
         class => panic!("mayPlaceOn of {class} isn't ported"),

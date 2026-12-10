@@ -1,7 +1,7 @@
 use std::sync::OnceLock;
 
 use crate::blending::Blender;
-use crate::chunk::{ProtoChunk, SECTION_QUARTS};
+use crate::chunk::{ProtoChunk, SECTION_BIOMES, SECTION_QUARTS};
 use crate::climate::{LastResult, ParameterList, target};
 use crate::context::SamplerContext;
 use crate::definition::{BiomeDef, biome_defs};
@@ -92,11 +92,7 @@ impl BiomeSource<'_> {
         }
     }
 
-    pub fn create_biomes(&self, state: &RandomState, chunk: &mut ProtoChunk, last: &mut LastResult) {
-        self.create_blended_biomes(state, None, chunk, last);
-    }
-
-    pub fn create_blended_biomes(&self, state: &RandomState, blender: Option<&Blender>, chunk: &mut ProtoChunk, last: &mut LastResult) {
+    pub fn create_noise_biomes(&self, state: &RandomState, blender: Option<&Blender>, chunk: &mut ProtoChunk, last: &mut LastResult) {
         let mut ctx = SamplerContext::cached();
         let min_quart = [chunk.min_block_x() >> 2, chunk.min_y() >> 2, chunk.min_block_z() >> 2];
         match self {
@@ -175,29 +171,26 @@ impl EndBiomes {
 }
 
 fn fill(chunk: &mut ProtoChunk, min_quart: [i32; 3], blender: Option<&Blender>, mut resolve: impl FnMut([i32; 3]) -> Biome) {
-    let first_section = chunk.min_y() >> 4;
+    let old = if chunk.is_upgrading() { chunk.noise_biomes().cloned() } else { None };
+    let first = (chunk.generation_min_y() >> 4) - (chunk.min_y() >> 4);
+    let count = chunk.section_count() as i32;
     let mut filled = Vec::new();
-    for section_y in chunk.generation_min_y() >> 4..=chunk.generation_max_y() >> 4 {
-        let quart_min_y = section_y << 2;
-        let mut biomes = Vec::with_capacity(64);
+    for index in first.max(0)..(chunk.generation_height() >> 4).min(count) {
+        let min_quart_y = (chunk.min_y() >> 2) + index * SECTION_QUARTS;
+        let mut biomes = [0; SECTION_BIOMES];
         for x in 0..SECTION_QUARTS {
             for y in 0..SECTION_QUARTS {
                 for z in 0..SECTION_QUARTS {
-                    let quart = [min_quart[0] + x, quart_min_y + y, min_quart[2] + z];
-                    biomes.push(([x, y, z], decorated(chunk, blender, &mut resolve, quart)));
+                    let quart = [min_quart[0] + x, min_quart_y + y, min_quart[2] + z];
+                    let biome = blender.and_then(|blender| blender.biome(quart)).unwrap_or_else(|| resolve(quart));
+                    biomes[((y << 4) | (z << 2) | x) as usize] = retrogen_biome(old.as_ref(), quart, biome);
                 }
             }
         }
-        filled.push(((section_y - first_section) as usize, biomes));
+        filled.push((index as usize, biomes));
     }
-    for (section, biomes) in filled {
-        for ([x, y, z], biome) in biomes {
-            chunk.set_biome(section, x, y, z, biome);
-        }
+    let noise = chunk.noise_biomes_mut();
+    for (index, biomes) in filled {
+        noise.sections[index] = biomes;
     }
-}
-
-fn decorated(chunk: &ProtoChunk, blender: Option<&Blender>, resolve: &mut impl FnMut([i32; 3]) -> Biome, quart: [i32; 3]) -> Biome {
-    let biome = blender.and_then(|blender| blender.biome(quart)).unwrap_or_else(|| resolve(quart));
-    if chunk.is_upgrading() { retrogen_biome(chunk, quart, biome) } else { biome }
 }

@@ -46,7 +46,7 @@ impl Game {
     fn capture_template_entities(&mut self, level: usize, id: &str, min: Pos, max: Pos) {
         let entities = self.template_entities(level, min, max);
         let templates = self.shared.world.templates.clone();
-        templates.lock().get_or_create(id).entities = entities;
+        templates.lock().set_entities(id, entities);
     }
 
     fn template_entities(&self, level: usize, min: Pos, max: Pos) -> Vec<TemplateEntity> {

@@ -79,7 +79,7 @@ pub fn register_goals(mob: &mut MobState) {
     mob.navigation.path.set_required_path_length_for(REQUIRED_PATH_LENGTH, follow_range);
     mob.controls.movement.style = MoveStyle::Flying { max_turn: FLYING_MAX_TURN, hovers_in_place: true };
     mob.controls.look.style = LookStyle::Bee { angry: false, pollinating: false };
-    for path_type in [PathType::Fire, PathType::Water, PathType::Cocoa, PathType::Fence] {
+    for path_type in [PathType::Fire, PathType::Water, PathType::AvoidInAir, PathType::Fence] {
         mob.navigation.malus.set(path_type, -1.0);
     }
     mob.navigation.malus.set(PathType::WaterBorder, 16.0);

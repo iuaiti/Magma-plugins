@@ -54,7 +54,7 @@ const SURVIVE_CLASSES: [&str; 64] = [
     "FarmlandBlock",
     "FaceAttachedHorizontalDirectionalBlock",
     "LanternBlock",
-    "AmethystClusterBlock",
+    "AbstractCrystalClusterBlock",
     "TripWireHookBlock",
     "CakeBlock",
     "CandleCakeBlock",
@@ -72,7 +72,7 @@ const SURVIVE_CLASSES: [&str; 64] = [
     "RedstoneWireBlock",
     "ScaffoldingBlock",
 ];
-const SHAPE_CLASSES: [(&str, &str); 109] = [
+const SHAPE_CLASSES: [(&str, &str); 110] = [
     ("SlabBlock", "Waterlogged"),
     ("TrapDoorBlock", "Waterlogged"),
     ("EnderChestBlock", "Waterlogged"),
@@ -115,6 +115,7 @@ const SHAPE_CLASSES: [(&str, &str); 109] = [
     ("HangingRootsBlock", "HangingRoots"),
     ("HangingMossBlock", "HangingMoss"),
     ("BeehiveBlock", "Beehive"),
+    ("JukeboxBlock", "Jukebox"),
     ("BambooStalkBlock", "BambooStalk"),
     ("MossyCarpetBlock", "MossyCarpet"),
     ("HugeMushroomBlock", "HugeMushroom"),
@@ -150,7 +151,7 @@ const SHAPE_CLASSES: [(&str, &str); 109] = [
     ("CeilingHangingSignBlock", "CeilingHangingSign"),
     ("WallHangingSignBlock", "WallHangingSign"),
     ("LanternBlock", "Lantern"),
-    ("AmethystClusterBlock", "Amethyst"),
+    ("AbstractCrystalClusterBlock", "Amethyst"),
     ("AttachedStemBlock", "AttachedStem"),
     ("BambooSaplingBlock", "BambooSapling"),
     ("GrowingPlantHeadBlock", "PlantHead"),
@@ -215,7 +216,7 @@ pub fn generate(manifest_dir: &Path, vanilla: &Vanilla, out_dir: &Path) {
                 let flags: u32 = flags.parse().expect("flags are a number");
                 let fluid: u32 = fluid.parse().expect("the fluid is a number");
                 let amount: u32 = amount.parse().expect("the amount is a number");
-                assert!(fluid < 5 && amount <= 8 && flags & 0xFF0 == 0, "an extracted state is out of range");
+                assert!(fluid < 3 && amount <= 8 && flags & 0xFF0 == 0, "an extracted state is out of range");
                 states.push(flags | fluid << 4 | amount << 8);
             }
             _ => panic!("{EXTRACTOR} wrote the unexpected line {line}"),

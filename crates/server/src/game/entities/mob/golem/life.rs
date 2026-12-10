@@ -63,7 +63,7 @@ pub fn crack_sound(entity: &Entity, before: Option<usize>) -> Option<Effect> {
     if crackiness_of(entity)? == before || entity.data.boolean(SILENT) {
         return None;
     }
-    let step = Footstep { sound: sound_id(DAMAGE_SOUND), volume: 1.0, pitch: 1.0, position: entity.body.position };
+    let step = Footstep { sound: sound_id(DAMAGE_SOUND).into(), volume: 1.0, pitch: 1.0, position: entity.body.position };
     Some(Effect::Sound(step, mob.sound_source()))
 }
 

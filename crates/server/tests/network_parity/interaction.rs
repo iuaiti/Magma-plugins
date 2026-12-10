@@ -12,7 +12,7 @@ pub const OFF_HAND: i32 = 1;
 pub const SPAWN_AWAY: &str = "setworldspawn -100 -60 -100";
 pub const SETUP: &[&str] = &["gamerule random_tick_speed 0", SPAWN_AWAY];
 const TOP_CENTER: [f32; 3] = [0.5, 1.0, 0.5];
-const RANDOM_PITCH_SOUNDS: [&str; 83] = [
+const RANDOM_PITCH_SOUNDS: [&str; 89] = [
     "minecraft:entity.turtle.egg_break",
     "minecraft:entity.fish.swim",
     "minecraft:entity.generic.swim",
@@ -45,6 +45,11 @@ const RANDOM_PITCH_SOUNDS: [&str; 83] = [
     "minecraft:entity.fishing_bobber.throw",
     "minecraft:entity.fishing_bobber.retrieve",
     "minecraft:entity.snowball.throw",
+    "minecraft:entity.ice_ball.throw",
+    "minecraft:entity.ice_ball.break",
+    "minecraft:entity.donkey.chest",
+    "minecraft:entity.llama.chest",
+    "minecraft:entity.mule.chest",
     "minecraft:entity.ender_pearl.throw",
     "minecraft:entity.experience_bottle.throw",
     "minecraft:entity.ender_eye.launch",
@@ -56,6 +61,7 @@ const RANDOM_PITCH_SOUNDS: [&str; 83] = [
     "minecraft:entity.player.swim",
     "minecraft:item.flintandsteel.use",
     "minecraft:item.firecharge.use",
+    "minecraft:entity.blaze.shoot",
     "minecraft:entity.generic.drink",
     "minecraft:item.honey_bottle.drink",
     "minecraft:entity.player.burp",

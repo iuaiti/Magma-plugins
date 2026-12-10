@@ -43,7 +43,7 @@ impl PlayListener {
         let resync = click.state_id != self.menus.active().state_id;
         self.menus.active_mut().suppressed = true;
         if let Err(problem) = self.do_click(slot, click.button, click.input, acting) {
-            crate::log::error(&format!("Failed to handle packet {}, suppressing error\n{problem}", super::click_report::describe(click)));
+            self.fail_packet(&super::click_report::describe(click), &problem);
             return;
         }
         self.menus.active_mut().suppressed = false;
@@ -53,8 +53,7 @@ impl PlayListener {
         if resync {
             self.broadcast_full_menu(acting.commands, acting.shared, board, &mut announcements);
         } else if let Err(thrown) = self.broadcast_inventory_or_throw(acting.commands, acting.shared, board, &mut announcements) {
-            crate::log::error(&format!("Failed to handle packet {}, suppressing error
-{thrown}", super::click_report::describe(click)));
+            self.fail_packet(&super::click_report::describe(click), &thrown);
         }
         acting.others.extend(announcements);
     }

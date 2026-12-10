@@ -35,7 +35,9 @@ const ZOGLIN: &str = "minecraft:zoglin";
 const RAIDERS: [&str; 6] = ["minecraft:pillager", "minecraft:vindicator", "minecraft:evoker", "minecraft:illusioner", "minecraft:ravager", "minecraft:witch"];
 const SPELLCASTERS: [&str; 2] = ["minecraft:evoker", "minecraft:illusioner"];
 const PIGLINS: [&str; 2] = ["minecraft:piglin", "minecraft:piglin_brute"];
-const ZOMBIES: [&str; 5] = ["minecraft:zombie", "minecraft:husk", "minecraft:drowned", "minecraft:zombie_villager", "minecraft:zombified_piglin"];
+const ZOMBIES: [&str; 6] = ["minecraft:zombie", "minecraft:husk", "minecraft:drowned", "minecraft:zombie_villager", "minecraft:zombified_piglin", "minecraft:frostbite"];
+const DROWNING_ZOMBIES: [&str; 3] = ["minecraft:zombie", "minecraft:husk", "minecraft:frostbite"];
+const FREEZING_ZOMBIES: [&str; 3] = ["minecraft:zombie", "minecraft:husk", "minecraft:drowned"];
 const NOT_CONVERTING: i32 = -1;
 const SALMON_SIZES: [&str; 3] = ["small", "medium", "large"];
 const ARMADILLO_STATES: [&str; 4] = ["idle", "rolling", "scared", "unrolling"];
@@ -131,7 +133,7 @@ fn drop_chances(tag: &Tag) -> DataResult<'_, ()> {
                 failed.insert(key.to_owned(), value.clone());
             }
             if !slot {
-                messages.push(format!("Unknown element name:{key}"));
+                messages.push(format!("Unknown element name: {key}"));
             }
             if let Err(message) = chance {
                 messages.push(message);
@@ -180,8 +182,14 @@ fn own_fields(name: &str, input: &mut Input) {
     if ZOMBIES.contains(&name) {
         input.boolean_or("IsBaby", false);
         input.boolean_or("CanBreakDoors", false);
+    }
+    if DROWNING_ZOMBIES.contains(&name) {
         input.int_or("InWaterTime", 0);
         input.int_or("DrownedConversionTime", NOT_CONVERTING);
+    }
+    if FREEZING_ZOMBIES.contains(&name) {
+        input.int_or("FreezingTime", 0);
+        input.int_or("FrostbiteConversionTime", NOT_CONVERTING);
     }
     match name {
         SALMON => {

@@ -186,14 +186,14 @@ fn count_structures(chunk: &Compound, [starts, referencing]: &mut [usize; 2]) {
 }
 
 fn generated_view(mut chunk: Compound, view: View) -> Compound {
-    let status = chunk.string("Status").unwrap_or_default();
+    let status = chunk.string("status").unwrap_or_default();
     if EXACT_STATUSES.contains(&status) {
         return chunk;
     }
     let blocks = view == View::Decorated && DECORATED_STATUSES.contains(&status);
     let mut kept = Compound::new();
     let decorated: &[&str] = if blocks { &["block_entities"] } else { &[] };
-    for &key in ["Status", "xPos", "yPos", "zPos", "structures"].iter().chain(decorated) {
+    for &key in ["status", "xPos", "yPos", "zPos", "structures"].iter().chain(decorated) {
         if let Some(value) = chunk.get(key) {
             kept.insert(key.to_owned(), value.clone());
         }

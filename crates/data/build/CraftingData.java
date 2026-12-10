@@ -7,6 +7,9 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.item.BannerItem;
 import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.item.component.FireworkExplosion;
+import net.minecraft.util.CommonColors;
+import java.util.List;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStackTemplate;
 
@@ -29,9 +32,11 @@ public class CraftingData {
         }
         JsonArray dyes = new JsonArray();
         JsonArray fireworks = new JsonArray();
+        List<Integer> tints = CommonColors.TEXTURE_TINT_COLORS.asList();
+        List<Integer> fireworkTints = FireworkExplosion.DEFAULT_COLOR_TINTS.asList();
         for (int id = 0; id < DyeColor.values().length; id++) {
-            dyes.add(DyeColor.byId(id).getTextureDiffuseColor());
-            fireworks.add(DyeColor.byId(id).getFireworkColor());
+            dyes.add(tints.get(id));
+            fireworks.add(fireworkTints.get(id));
         }
         JsonArray banners = new JsonArray();
         for (Item item : BuiltInRegistries.ITEM) {

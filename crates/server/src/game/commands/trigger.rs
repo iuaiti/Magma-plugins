@@ -9,7 +9,7 @@ use super::arguments::integer;
 use super::message::{CommandError, Message, failure};
 use super::scoreboard::read_only_failure;
 use super::suggestions::{Builder, Suggester, suggest_matching};
-use super::{Ctx, Executor, Target};
+use super::{Ctx, Executor, View};
 
 const OBJECTIVE: &str = "objective";
 const VALUE: &str = "value";
@@ -23,16 +23,12 @@ pub const EXECUTORS: &[(&str, Executor)] = &[
 pub const SUGGESTERS: &[(&str, Suggester)] = &[("trigger objective", suggest_objectives)];
 
 fn suggest_objectives(game: &Game, context: &Ctx, mut builder: Builder) -> Suggestions<Message> {
-    let names: Vec<&str> = match context.source.entity.and_then(Target::player).and_then(|id| game.player(id)) {
-        Some(player) => game
+    let names: Vec<&str> = match context.source.entity.and_then(|entity| game.view(entity)).map(View::scoreboard_name) {
+        Some(holder) => game
             .scoreboard
             .objectives()
             .filter(|objective| objective.criteria.is_trigger())
-            .filter(|objective| {
-                game.scoreboard
-                    .score(&player.profile.name, &objective.name)
-                    .is_some_and(|score| !score.locked)
-            })
+            .filter(|objective| game.scoreboard.score(&holder, &objective.name).is_some_and(|score| !score.locked))
             .map(|objective| objective.name.as_str())
             .collect(),
         None => Vec::new(),

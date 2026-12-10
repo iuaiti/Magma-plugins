@@ -1,3 +1,4 @@
+use calcite_math::JavaFloat;
 use std::sync::LazyLock;
 
 use calcite_data::{Block, BlockState, env_ids};
@@ -8,6 +9,7 @@ use super::Level;
 use super::blocks::{Pos, UPDATE_CLIENTS, UPDATE_LIMIT, named, sound_event};
 use super::game_events::{BLOCK_CHANGE, BLOCK_DESTROY, BLOCK_PLACE, Context};
 use super::interaction::{Effect, value, with};
+use crate::world::destroy_event::DESTROY_BLOCK;
 
 const TADPOLE: &str = "minecraft:tadpole";
 const SNIFFER: &str = "minecraft:sniffer";
@@ -34,7 +36,6 @@ const SAND: &str = "minecraft:sand";
 const EGG_VOLUME: f32 = 0.7;
 const EGG_PITCH: f32 = 0.9;
 const EGG_PITCH_SPREAD: f32 = 0.2;
-const DESTROY_EVENT: i32 = 2001;
 const SAND_EGG_EVENT: i32 = 2012;
 const SAND_EGG_DATA: i32 = 15;
 const TURTLE_OFFSET: f64 = 0.3;
@@ -106,7 +107,7 @@ impl Level {
     }
 
     fn tadpole_offset(&mut self) -> f64 {
-        self.random.next_double().clamp(TADPOLE_OFFSET_MIN, TADPOLE_OFFSET_MAX)
+        self.random.next_double().java_clamp(TADPOLE_OFFSET_MIN, TADPOLE_OFFSET_MAX)
     }
 
     pub(in crate::world) fn spawn_tadpoles(&mut self, [x, y, z]: Pos) {
@@ -146,7 +147,7 @@ impl Level {
         self.remove_block(pos);
         self.block_game_event(BLOCK_DESTROY, pos, Context::of(None, Some(state)));
         for egg in 0..number(state, EGGS) {
-            self.level_event(DESTROY_EVENT, pos, i32::from(state.id()));
+            self.level_event(DESTROY_BLOCK, pos, i32::from(state.id()));
             let position = [f64::from(x) + TURTLE_OFFSET + f64::from(egg) * TURTLE_SPACING, f64::from(y), f64::from(z) + TURTLE_OFFSET];
             self.hatch(Hatchling { kind: TURTLE, position, y_rot: 0.0, baby: true, home: Some(pos), persistent: false, turns_head: false, sound: None });
         }

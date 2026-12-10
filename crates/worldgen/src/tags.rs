@@ -1,44 +1,21 @@
 use std::borrow::Cow;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
-use calcite_data::Block;
+use calcite_data::{Block, LiveTag};
 
 const BLOCK_REGISTRY: &str = "minecraft:block";
 const FLUID_REGISTRY: &str = "minecraft:fluid";
 
-pub struct BlockTag {
-    name: Box<str>,
-    generation: AtomicU64,
-    blocks: Box<[AtomicBool]>,
-}
+pub struct BlockTag(LiveTag);
 
 impl BlockTag {
     pub fn load(name: &str) -> BlockTag {
-        let tag = BlockTag {
-            name: name.into(),
-            generation: AtomicU64::new(0),
-            blocks: (0..Block::count()).map(|_| AtomicBool::new(false)).collect(),
-        };
-        tag.refresh(calcite_data::tag_generation());
-        tag
-    }
-
-    fn refresh(&self, generation: u64) {
-        let tags = calcite_data::tags();
-        let entries = tags.get(BLOCK_REGISTRY, &self.name).unwrap_or(&[]);
-        for (id, held) in self.blocks.iter().enumerate() {
-            held.store(entries.contains(&(id as u32)), Ordering::Relaxed);
-        }
-        self.generation.store(generation, Ordering::Relaxed);
+        BlockTag(LiveTag::new(BLOCK_REGISTRY, name))
     }
 
     pub fn contains(&self, block: Block) -> bool {
-        let generation = calcite_data::tag_generation();
-        if self.generation.load(Ordering::Relaxed) != generation {
-            self.refresh(generation);
-        }
-        self.blocks.get(usize::from(block.id())).is_some_and(|held| held.load(Ordering::Relaxed))
+        self.0.contains(usize::from(block.id()))
     }
 }
 

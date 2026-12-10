@@ -1,9 +1,12 @@
+use calcite_brigadier::Suggestions;
+use calcite_data::recipes;
 use calcite_nbt::Tag;
 
 use super::super::text::Text;
 use super::super::{Game, Listener};
 use super::arguments::{entity, learnable_recipe, learnable_recipes};
-use super::message::{CommandError, failure_owned};
+use super::message::{CommandError, Message, failure_owned};
+use super::suggestions::{Builder, Suggester, suggest_resources};
 use super::{Ctx, Executor};
 
 const TARGETS: &str = "targets";
@@ -14,6 +17,11 @@ pub const EXECUTORS: &[(&str, Executor)] = &[
     ("recipe give targets *", give_all),
     ("recipe take targets recipe", take_one),
     ("recipe take targets *", take_all),
+];
+
+pub const SUGGESTERS: &[(&str, Suggester)] = &[
+    ("recipe give targets recipe", suggest_learnable),
+    ("recipe take targets recipe", suggest_learnable),
 ];
 
 #[derive(Clone, Copy)]
@@ -29,6 +37,12 @@ impl Change {
             Change::Take => "take",
         }
     }
+}
+
+fn suggest_learnable(_: &Game, _: &Ctx, mut builder: Builder) -> Suggestions<Message> {
+    let data = recipes();
+    suggest_resources(data.learnable().map(|id| &*data.recipe(id).name), &mut builder, "");
+    builder.build()
 }
 
 fn give_one(game: &mut Game, context: &Ctx) -> Result<i32, CommandError> {

@@ -38,6 +38,8 @@ pub struct MeleeAttackGoal {
     raise_arm_ticks: Option<i32>,
     weapon: bool,
     strike: Strike,
+    attack_interval: i32,
+    ranged_zombie: bool,
 }
 
 impl MeleeAttackGoal {
@@ -52,6 +54,8 @@ impl MeleeAttackGoal {
             raise_arm_ticks: None,
             weapon: false,
             strike: Strike::Swing,
+            attack_interval: ATTACK_INTERVAL,
+            ranged_zombie: false,
         }
     }
 
@@ -74,8 +78,16 @@ impl MeleeAttackGoal {
         }
     }
 
-    fn attack_interval() -> i32 {
-        adjusted_tick_delay(true, ATTACK_INTERVAL)
+    pub fn ranged_zombie(speed: f64, following_even_if_not_seen: bool, attack_interval: i32) -> MeleeAttackGoal {
+        MeleeAttackGoal {
+            attack_interval,
+            ranged_zombie: true,
+            ..MeleeAttackGoal::zombie(speed, following_even_if_not_seen)
+        }
+    }
+
+    fn attack_interval(&self) -> i32 {
+        adjusted_tick_delay(true, self.attack_interval)
     }
 
     fn check_and_perform_attack<C: CombatView>(&mut self, mob: &mut C, target: i32) {
@@ -84,7 +96,7 @@ impl MeleeAttackGoal {
         };
         let ready = self.ticks_until_next_attack <= 0;
         if ready && mob.within_melee_range(target) && mob.has_line_of_sight(&glimpse) {
-            self.ticks_until_next_attack = MeleeAttackGoal::attack_interval();
+            self.ticks_until_next_attack = self.attack_interval();
             match self.strike {
                 Strike::Swing => mob.attack(target),
                 Strike::Bite => mob.bite(target),
@@ -101,13 +113,13 @@ impl MeleeAttackGoal {
     fn rear<C: CombatView>(&mut self, mob: &mut C, target: &Glimpse, ready: bool) {
         let reach = target.size[0] + WARNING_REACH;
         if mob.distance_to_sqr(target.position) >= f64::from(reach * reach) {
-            self.ticks_until_next_attack = MeleeAttackGoal::attack_interval();
+            self.ticks_until_next_attack = self.attack_interval();
             mob.stand(false);
             return;
         }
         if ready {
             mob.stand(false);
-            self.ticks_until_next_attack = MeleeAttackGoal::attack_interval();
+            self.ticks_until_next_attack = self.attack_interval();
         }
         if self.ticks_until_next_attack <= WARNING_TICKS {
             mob.stand(true);
@@ -159,6 +171,7 @@ impl<C: CombatView> Goal<C> for MeleeAttackGoal {
         match self.strike {
             Strike::Rear => "PolarBearMeleeAttackGoal",
             _ if self.weapon => "",
+            _ if self.ranged_zombie => "RangedZombieMeleeAttackGoal",
             _ if self.raise_arm_ticks.is_some() => "ZombieAttackGoal",
             _ => "MeleeAttackGoal",
         }
@@ -237,11 +250,12 @@ impl<C: CombatView> Goal<C> for MeleeAttackGoal {
 
     fn tick(&mut self, mob: &mut C) {
         self.melee_tick(mob);
+        let half_interval = self.attack_interval() / 2;
         let Some(raised) = &mut self.raise_arm_ticks else {
             return;
         };
         *raised += 1;
-        let aggressive = *raised >= ARM_RAISE_TICKS && self.ticks_until_next_attack < MeleeAttackGoal::attack_interval() / 2;
+        let aggressive = *raised >= ARM_RAISE_TICKS && self.ticks_until_next_attack < half_interval;
         mob.set_aggressive(aggressive);
     }
 }

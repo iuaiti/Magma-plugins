@@ -46,13 +46,11 @@ impl<'a> Cx<'a> {
     }
 
     pub fn rename(&mut self, ty: Ty, rename: impl Fn(&str) -> Option<&'static str>) {
-        self.each(ty, |name| {
-            if let Tag::String(id) = name
-                && let Some(new) = rename(id)
-            {
-                *id = new.to_owned();
-            }
-        });
+        self.each(ty, |name| rename_string(name, &rename));
+    }
+
+    pub fn rename_out(&mut self, ty: Ty, rename: impl Fn(&str) -> Option<&'static str>) {
+        self.each_out(ty, |name| rename_string(name, &rename));
     }
 
     pub fn items(&mut self, id: &str, mut f: impl FnMut(&mut Tag)) {
@@ -92,4 +90,12 @@ pub fn fixes() -> &'static [(u32, FixFn)] {
         out.sort_by_key(|(key, _)| *key);
         out
     })
+}
+
+fn rename_string(name: &mut Tag, rename: &impl Fn(&str) -> Option<&'static str>) {
+    if let Tag::String(id) = name
+        && let Some(new) = rename(id)
+    {
+        *id = new.to_owned();
+    }
 }

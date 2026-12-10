@@ -5,7 +5,7 @@ use calcite_nbt::Tag;
 use super::super::play::{Granting, advancement_name};
 use super::super::text::Text;
 use super::super::{Game, Listener};
-use super::arguments::{entity, identifier, string};
+use super::arguments::{LoadedRegistry, entity, identifier, string};
 use super::message::{CommandError, Message, failure, failure_owned, string as string_tag};
 use super::scoreboard::Tracker;
 use super::suggestions::{Builder, Suggester, suggest_matching};
@@ -43,7 +43,7 @@ pub const SUGGESTERS: &[(&str, Suggester)] = &[
 
 fn advancement_named(set: &AdvancementSet, context: &Ctx) -> Result<u16, CommandError> {
     let key = identifier(context, ADVANCEMENT);
-    set.id_of(key).ok_or_else(|| failure("advancement.advancementNotFound", vec![string_tag(key)]))
+    set.id_of(key).ok_or_else(|| failure("argument.resource.not_found", vec![string_tag(key), string_tag(LoadedRegistry::Advancement.name())]))
 }
 
 fn suggest_criteria(_game: &Game, context: &Ctx, mut builder: Builder) -> Suggestions<Message> {

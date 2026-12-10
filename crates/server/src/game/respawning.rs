@@ -10,9 +10,8 @@ use crate::world::World;
 use crate::world::blocks::UPDATE_ALL;
 use crate::world::interaction::SOUND_SOURCE_BLOCKS;
 use crate::world::respawn::{Arrival, RespawnConfig, find_spawn_block, is_anchor};
-use crate::world::spawn::find_spawn_now;
+use crate::world::spawn::{SpawnRule, find_spawn_now};
 
-const ADVENTURE: u8 = 2;
 const SPECTATOR: u8 = 3;
 const ANCHOR_DEPLETE: SoundEvent = SoundEvent {
     name: "minecraft:block.respawn_anchor.deplete",
@@ -36,8 +35,8 @@ impl Game {
         let size = player.standing_size(&self.shared);
         let old_level = player.level_index();
         let config = player.respawn_config();
-        let adventure = self.shared.settings.default_game_mode == ADVENTURE;
-        let mut destination = find_destination(&mut self.shared.world, config.as_ref(), size, adventure, !keep_all);
+        let rule = SpawnRule::of(self.shared.settings.default_game_mode);
+        let mut destination = find_destination(&mut self.shared.world, config.as_ref(), size, rule, !keep_all);
         destination.rebirth.keep_all = keep_all;
         if let Some((position, state)) = destination.depleted {
             let level = destination.rebirth.level;
@@ -99,10 +98,10 @@ impl Game {
     }
 }
 
-pub(super) fn find_destination(world: &mut World, config: Option<&RespawnConfig>, size: Dimensions, adventure: bool, consume: bool) -> Destination {
+pub(super) fn find_destination(world: &mut World, config: Option<&RespawnConfig>, size: Dimensions, rule: SpawnRule, consume: bool) -> Destination {
     let chosen = config.and_then(|config| Some((config, world.level_index(&config.dimension)?)));
     let Some((config, level)) = chosen else {
-        return world_spawn(world, size, adventure, false);
+        return world_spawn(world, size, rule, false);
     };
     match find_spawn_block(world, level, config, consume, size) {
         Some(found) => Destination {
@@ -115,14 +114,14 @@ pub(super) fn find_destination(world: &mut World, config: Option<&RespawnConfig>
             },
             depleted: found.depleted.map(|state| (config.position, state)),
         },
-        None => world_spawn(world, size, adventure, true),
+        None => world_spawn(world, size, rule, true),
     }
 }
 
-fn world_spawn(world: &mut World, size: Dimensions, adventure: bool, missing_block: bool) -> Destination {
+fn world_spawn(world: &mut World, size: Dimensions, rule: SpawnRule, missing_block: bool) -> Destination {
     let spawn = world.respawn_data.clone();
     let level = world.respawn_level();
-    let position = find_spawn_now(world, level, (spawn.x, spawn.y, spawn.z), adventure, &size);
+    let position = find_spawn_now(world, level, (spawn.x, spawn.y, spawn.z), rule, &size);
     let block = position.map(|value| value.floor());
     Destination {
         rebirth: Rebirth {

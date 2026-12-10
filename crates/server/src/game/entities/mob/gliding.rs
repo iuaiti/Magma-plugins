@@ -73,7 +73,7 @@ pub fn hit_wall(entity: &mut Entity, place: &Place, effects: &mut Vec<Effect>) {
     if !entity.data.boolean(SILENT) {
         let voice = fall_voice_of(entity, damage as i32 > BIG_FALL_DAMAGE);
         let source = state(entity).expect("only mobs glide as mobs").sound_source();
-        effects.push(Effect::Sound(Footstep { sound: sound_id(voice), volume: WALL_VOLUME, pitch: WALL_PITCH, position: entity.body.position }, source));
+        effects.push(Effect::Sound(Footstep { sound: sound_id(voice).into(), volume: WALL_VOLUME, pitch: WALL_PITCH, position: entity.body.position }, source));
     }
     hurt(entity, &DamageSource::of(FLY_INTO_WALL.get()), damage, place, effects);
 }
