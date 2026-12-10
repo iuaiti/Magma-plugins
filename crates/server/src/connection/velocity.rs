@@ -489,12 +489,7 @@ mod tests {
             assert_eq!(id, clientbound::LOGIN_DISCONNECT);
         }
 
-        calcite_data::install_game_files(calcite_data::GameFiles {
-            vanilla: Vec::new(),
-            features: Vec::new(),
-            structures: Vec::new(),
-            translations: Vec::new(),
-        });
+        calcite_parity::install_reference();
 
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
