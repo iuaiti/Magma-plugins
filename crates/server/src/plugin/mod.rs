@@ -242,8 +242,9 @@ impl PluginExports {
         let handle_command_suggestion: HandleSuggestionFunc =
             instance.get_typed_func(&mut *store, "handle-command-suggestion")?;
         let handle_task: HandleTaskFunc = instance.get_typed_func(&mut *store, "handle-task")?;
-        let handle_ipc_message: Option<HandleIpcFunc> =
-            instance.get_typed_func(&mut *store, "handle-ipc-message").ok();
+        let handle_ipc_message: Option<HandleIpcFunc> = instance
+            .get_typed_func(&mut *store, "handle-ipc-message")
+            .ok();
 
         Ok(Self {
             init_plugin,
@@ -681,7 +682,10 @@ impl PluginHost {
                         break;
                     }
                 }
-                Some((std::mem::take(&mut loaded.store.data_mut().actions), trapped))
+                Some((
+                    std::mem::take(&mut loaded.store.data_mut().actions),
+                    trapped,
+                ))
             })() else {
                 continue;
             };
@@ -732,7 +736,10 @@ impl PluginHost {
                         break;
                     }
                 }
-                Some((std::mem::take(&mut loaded.store.data_mut().actions), trapped))
+                Some((
+                    std::mem::take(&mut loaded.store.data_mut().actions),
+                    trapped,
+                ))
             })() else {
                 continue;
             };
@@ -784,7 +791,10 @@ impl PluginHost {
                 ));
                 trapped = true;
             }
-            Some((std::mem::take(&mut loaded.store.data_mut().actions), trapped))
+            Some((
+                std::mem::take(&mut loaded.store.data_mut().actions),
+                trapped,
+            ))
         })() else {
             return Vec::new();
         };
@@ -1019,7 +1029,11 @@ impl PluginHost {
     ) -> Option<(String, String, PluginMetadata)> {
         let entry = self.plugins.get(plugin_id)?;
         let guard = entry.lock().ok()?;
-        Some((guard.name.clone(), guard.version.clone(), guard.metadata.clone()))
+        Some((
+            guard.name.clone(),
+            guard.version.clone(),
+            guard.metadata.clone(),
+        ))
     }
 
     #[cfg(test)]

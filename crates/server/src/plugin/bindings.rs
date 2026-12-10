@@ -45,7 +45,9 @@ const WASI_P2_PREFIXES: &[&str] = &[
 ];
 
 pub(crate) fn is_provided_wasi_p2(name: &str) -> bool {
-    WASI_P2_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+    WASI_P2_PREFIXES
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
 }
 
 fn is_fully_implemented_pumpkin(name: &str, skip_ipc: bool) -> bool {
@@ -98,8 +100,7 @@ pub fn define_unknown_imports_as_traps_preserving_wasi(
     let mut seen_resources: Vec<ResourceType> = Vec::new();
 
     for (import_name, import_ty) in imports {
-        if is_provided_wasi_p2(&import_name)
-            || is_fully_implemented_pumpkin(&import_name, skip_ipc)
+        if is_provided_wasi_p2(&import_name) || is_fully_implemented_pumpkin(&import_name, skip_ipc)
         {
             continue;
         }

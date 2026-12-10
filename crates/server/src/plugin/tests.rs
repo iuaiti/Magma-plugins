@@ -292,7 +292,8 @@ fn phase2_commands_registration_execution_suggestions_and_packet() {
     );
     assert!(
         decoded.contains(&"name:ask_server".to_owned()),
-        "missing ask_server on /hello <name> in wire tree: {decoded:?}"
+        "missing ask_server on /hello <name> in wire tree (suggestion types: {:?}): {decoded:?}",
+        registry("minecraft:command_suggestion_type").map(|r| r.entries)
     );
 }
 
@@ -412,6 +413,7 @@ fn decode_wire_command_tree(bytes: &[u8]) -> Vec<String> {
     let mut reader = Reader::new(bytes);
     let count = reader.varint().expect("node count") as usize;
     let arg_registry = registry("minecraft:command_argument_type").expect("argument registry");
+    let sugg_registry = registry("minecraft:command_suggestion_type").expect("suggestion registry");
     let mut summary = Vec::with_capacity(count);
     for _ in 0..count {
         let flags = reader.u8().expect("flags");
@@ -432,7 +434,7 @@ fn decode_wire_command_tree(bytes: &[u8]) -> Vec<String> {
             let parser_id = reader.varint().expect("parser id") as usize;
             let parser_name = arg_registry.name_of(parser_id).expect("valid parser id");
             match parser_name {
-                "brigadier:float" | "brigadier:integer" => {
+                "minecraft:float" | "minecraft:integer" | "minecraft:time" => {
                     let b = reader.u8().expect("bounds");
                     if b & 1 != 0 {
                         reader.i32().expect("min");
@@ -441,7 +443,7 @@ fn decode_wire_command_tree(bytes: &[u8]) -> Vec<String> {
                         reader.i32().expect("max");
                     }
                 }
-                "brigadier:double" | "brigadier:long" => {
+                "minecraft:double" | "minecraft:long" => {
                     let b = reader.u8().expect("bounds");
                     if b & 1 != 0 {
                         reader.i64().expect("min");
@@ -450,30 +452,52 @@ fn decode_wire_command_tree(bytes: &[u8]) -> Vec<String> {
                         reader.i64().expect("max");
                     }
                 }
-                "brigadier:string" => {
-                    reader.varint().expect("string kind");
-                }
-                "minecraft:entity" | "minecraft:score_holder" => {
+                "minecraft:entity"
+                | "minecraft:score_holder"
+                | "minecraft:vec2"
+                | "minecraft:vec3" => {
                     reader.u8().expect("entity flags");
                 }
-                "minecraft:time" => {
-                    reader.i32().expect("time min");
-                }
                 "minecraft:resource"
-                | "minecraft:resource_key"
                 | "minecraft:resource_or_tag"
-                | "minecraft:resource_or_tag_key"
                 | "minecraft:resource_selector" => {
                     reader.identifier().expect("registry id");
+                }
+                "minecraft:pattern" => {
+                    reader.utf(32_767).expect("pattern");
+                    if reader.bool().expect("has message") {
+                        let rest = reader.rest();
+                        let (_, length) = calcite_nbt::read_any_prefix(
+                            rest,
+                            &mut calcite_nbt::Accounter::unlimited(),
+                        )
+                        .expect("pattern message tag");
+                        reader = Reader::new(&rest[length..]);
+                    }
+                }
+                "minecraft:context_float_provider"
+                | "minecraft:context_int_provider"
+                | "minecraft:loot_modifier"
+                | "minecraft:loot_predicate"
+                | "minecraft:loot_table"
+                | "minecraft:slot_source" => {
+                    reader.varint().expect("context key set");
                 }
                 _ => {}
             }
         }
         if flags & 0x10 != 0 {
-            let sugg = reader.identifier().expect("suggestions id");
+            let sugg_id = reader.varint().expect("suggestion id") as usize;
+            let sugg = sugg_registry.name_of(sugg_id).expect("valid suggestion id");
+            if sugg == "minecraft:literal" {
+                let literal_count = reader.varint().expect("literal count");
+                for _ in 0..literal_count {
+                    reader.utf(32_767).expect("literal suggestion");
+                }
+            }
             summary.push(format!(
                 "{name}:{}",
-                sugg.strip_prefix("minecraft:").unwrap_or(&sugg)
+                sugg.strip_prefix("minecraft:").unwrap_or(sugg)
             ));
         } else {
             summary.push(name);

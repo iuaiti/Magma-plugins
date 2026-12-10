@@ -61,7 +61,9 @@ impl ipc::Host for PluginState {
                 if let Ok(mut router) = self.ipc_router.lock() {
                     router.remove(&target_name);
                 }
-                Ok(Ok(Err(format!("plugin '{target_name}' trapped during IPC"))))
+                Ok(Ok(Err(format!(
+                    "plugin '{target_name}' trapped during IPC"
+                ))))
             }
         }
     }
