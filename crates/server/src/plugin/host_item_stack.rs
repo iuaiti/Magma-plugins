@@ -1,4 +1,4 @@
-use calcite_data::registry;
+use calcite_data::{entry_id, registry, synchronized_entries};
 use calcite_items::{
     ItemStack, Patch, Value, component_id, read_component_bytes, wire_component_bytes,
 };
@@ -611,14 +611,14 @@ impl HostItemStack for PluginState {
         self_: Resource<WitItemStack>,
     ) -> wasmtime::Result<Vec<EnchantmentValue>> {
         let stack = self.get_item_stack(&self_)?;
-        let Some(reg) = registry(ENCHANTMENT_REGISTRY) else {
+        let Some(entries) = synchronized_entries(ENCHANTMENT_REGISTRY) else {
             return Ok(Vec::new());
         };
         Ok(stack
             .enchantments_for_crafting()
             .into_iter()
             .filter_map(|(id, level)| {
-                let name = reg.entries.get(id as usize)?;
+                let name = entries.get(id as usize)?;
                 let enchantment = enchantment_from_name(name)?;
                 Some(EnchantmentValue {
                     enchantment,
@@ -635,9 +635,7 @@ impl HostItemStack for PluginState {
         level: u32,
     ) -> wasmtime::Result<()> {
         let ench_name = enchantment_name(enchantment);
-        let ench_id = registry(ENCHANTMENT_REGISTRY)
-            .and_then(|reg| reg.id_of(ench_name))
-            .and_then(|id| u32::try_from(id).ok())
+        let ench_id = entry_id(ENCHANTMENT_REGISTRY, ench_name)
             .ok_or_else(|| wasmtime::format_err!("unknown enchantment '{ench_name}'"))?;
         let stack = self.get_item_stack_mut(&self_)?;
         let comp = enchantments_component_name(stack);
@@ -669,10 +667,7 @@ impl HostItemStack for PluginState {
         enchantment: Enchantment,
     ) -> wasmtime::Result<()> {
         let ench_name = enchantment_name(enchantment);
-        let Some(ench_id) = registry(ENCHANTMENT_REGISTRY)
-            .and_then(|reg| reg.id_of(ench_name))
-            .and_then(|id| u32::try_from(id).ok())
-        else {
+        let Some(ench_id) = entry_id(ENCHANTMENT_REGISTRY, ench_name) else {
             return Ok(());
         };
         let stack = self.get_item_stack_mut(&self_)?;
