@@ -1,5 +1,5 @@
-use calcite_data::BlockState;
 use calcite_data::attribute_ids::{MAX_ABSORPTION, MAX_HEALTH};
+use calcite_data::{BlockState, mob_effects};
 use calcite_protocol::configuration::ClientInformation;
 use calcite_protocol::play;
 use calcite_world::SnapshotAbilities;
@@ -7,7 +7,7 @@ use calcite_world::SnapshotAbilities;
 use super::PlayListener;
 use crate::game::{Shared, send};
 use crate::outbox::Outbox;
-use crate::plugin::bridge::AbilitiesUpdate;
+use crate::plugin::bridge::{AbilitiesUpdate, StatusEffectWire};
 use crate::world::blocks::Pos;
 
 #[derive(Debug, Clone, Copy)]
@@ -221,6 +221,108 @@ impl PlayListener {
             true
         } else {
             false
+        }
+    }
+
+    pub(in crate::game) fn effects_snapshot(&self) -> Vec<StatusEffectWire> {
+        let defs = mob_effects();
+        self.effects
+            .iter()
+            .filter_map(|instance| {
+                let def = defs.get(instance.effect)?;
+                Some(StatusEffectWire {
+                    effect_name: def.name.to_owned(),
+                    duration: if instance.duration < 0 {
+                        u32::MAX
+                    } else {
+                        instance.duration as u32
+                    },
+                    amplifier: u8::try_from(instance.amplifier.clamp(0, 255)).unwrap_or(0),
+                    ambient: instance.ambient,
+                    show_particles: instance.visible,
+                    show_icon: instance.show_icon,
+                })
+            })
+            .collect()
+    }
+
+    pub(in crate::game) fn effect_snapshot(&self, effect: usize) -> Option<StatusEffectWire> {
+        let instance = self.effects.get(effect)?;
+        let def = mob_effects().get(instance.effect)?;
+        Some(StatusEffectWire {
+            effect_name: def.name.to_owned(),
+            duration: if instance.duration < 0 {
+                u32::MAX
+            } else {
+                instance.duration as u32
+            },
+            amplifier: u8::try_from(instance.amplifier.clamp(0, 255)).unwrap_or(0),
+            ambient: instance.ambient,
+            show_particles: instance.visible,
+            show_icon: instance.show_icon,
+        })
+    }
+
+    pub(in crate::game) fn set_respawn_location_live(&mut self, dimension: String, pos: [i32; 3]) {
+        let spawn = super::respawn::respawn_data(dimension, pos, [0.0, 0.0]);
+        self.carried.set_respawn(&spawn, true);
+    }
+
+    pub(in crate::game) fn respawn_location_snapshot(&self) -> Option<[f64; 3]> {
+        self.respawn_config()
+            .map(|cfg| cfg.position.map(f64::from))
+    }
+
+    pub(in crate::game) fn set_velocity_live(&mut self, commands: &Outbox, velocity: [f64; 3]) {
+        self.movement.body.delta = velocity;
+        send(commands, play::set_entity_motion(self.entity_id, velocity));
+    }
+
+    pub(in crate::game) fn apply_knockback_live(
+        &mut self,
+        commands: &Outbox,
+        strength: f64,
+        x: f64,
+        z: f64,
+    ) {
+        let len_sq = x * x + z * z;
+        if strength <= 0.0 || !strength.is_finite() || !len_sq.is_finite() {
+            return;
+        }
+        let scale = if len_sq > 1.0e-12 {
+            strength / len_sq.sqrt()
+        } else {
+            0.0
+        };
+        let mut delta = self.movement.body.delta;
+        delta[0] = delta[0] * 0.5 - x * scale;
+        delta[1] = (delta[1] * 0.5 + strength).min(0.4);
+        delta[2] = delta[2] * 0.5 - z * scale;
+        self.movement.body.delta = delta;
+        send(commands, play::set_entity_motion(self.entity_id, delta));
+    }
+
+    pub(in crate::game) fn send_initial_server_links_if_any(
+        &self,
+        commands: &Outbox,
+        links: Option<&[crate::plugin::bridge::ServerLinkWire]>,
+    ) {
+        let Some(links) = links else {
+            return;
+        };
+        let encoded: Vec<(play::ServerLinkLabel<'_>, &str)> = links
+            .iter()
+            .map(|entry| {
+                let label = match (&entry.known_id, &entry.custom_label) {
+                    (Some(id), _) => play::ServerLinkLabel::Known(*id),
+                    (None, Some(tag)) => play::ServerLinkLabel::Custom(tag),
+                    (None, None) => play::ServerLinkLabel::Known(0),
+                };
+                (label, entry.url.as_str())
+            })
+            .collect();
+        if let Ok(packet) = play::server_links(&encoded) {
+            send(commands, packet);
         }
     }
 }

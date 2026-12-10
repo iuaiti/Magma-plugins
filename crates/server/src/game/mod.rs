@@ -537,7 +537,17 @@ impl Game {
         };
         self.send_system_message(&join_message);
         for other in &in_game {
-            send(&self.peers[other].commands, placed.own_info.clone());
+            if !self.plugin_state.is_player_hidden(*other, id) {
+                send(&self.peers[other].commands, placed.own_info.clone());
+            }
+        }
+        if let Some(peer) = self.peers.get(&id)
+            && let Listener::Play(player) = &peer.listener
+        {
+            player.send_initial_server_links_if_any(
+                &peer.commands,
+                self.plugin_state.server_links.as_deref(),
+            );
         }
         self.filter_joined(id);
         if let Some(uuid) = self.player(id).map(PlayListener::uuid) {

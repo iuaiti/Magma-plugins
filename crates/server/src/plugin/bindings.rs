@@ -70,6 +70,8 @@ fn is_fully_implemented_pumpkin(name: &str, skip_ipc: bool) -> bool {
             | "pumpkin:plugin/command@0.1.0"
             | "pumpkin:plugin/world@0.1.0"
             | "pumpkin:plugin/player@0.1.0"
+            | "pumpkin:plugin/scoreboard@0.1.0"
+            | "pumpkin:plugin/boss-bar@0.1.0"
     ) || (!skip_ipc && name == "pumpkin:plugin/ipc@0.1.0")
 }
 
@@ -210,18 +212,7 @@ pub fn register_trapped_resource_types(linker: &mut Linker<PluginState>) -> wasm
         ("inventory", wit::inventory::Inventory),
         ("player-inventory", wit::inventory::PlayerInventory),
     );
-    trap_resources!(
-        linker,
-        "pumpkin:plugin/boss-bar@0.1.0",
-        ("boss-bar", wit::boss_bar::BossBar),
-    );
     trap_resources!(linker, "pumpkin:plugin/gui@0.1.0", ("gui", wit::gui::Gui));
-    trap_resources!(
-        linker,
-        "pumpkin:plugin/scoreboard@0.1.0",
-        ("scoreboard", wit::scoreboard::Scoreboard),
-        ("bedrock-scoreboard", wit::scoreboard::BedrockScoreboard),
-    );
     trap_resources!(
         linker,
         "pumpkin:plugin/recipe@0.1.0",

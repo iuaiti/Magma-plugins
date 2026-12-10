@@ -31,15 +31,22 @@ use crate::plugin::bindings::generated::pumpkin::plugin::{
     world::{Entity, RayTraceBlockResult, RayTraceEntityResult, World},
 };
 use crate::plugin::bridge::{
-    AbilitiesUpdate, ExpOp, HostQuery, HostReply, LivePlayerState, TitleKind,
+    AbilitiesUpdate, ExpOp, HostQuery, HostReply, LivePlayerState, ParticleRequest,
+    ResourcePackRequest, SoundRequest, StatusEffectWire, TitleKind,
+};
+use crate::plugin::host_media::{
+    client_game_event_id, entity_status_id, particle_name, server_links_from_wit,
+    sound_category_id, sound_name, status_effect_from_name, status_effect_name,
 };
 use crate::plugin::host_server::{
-    ban_ip_by_options, ban_player_by_options, drain_server_links, eval_permission,
-    game_mode_from_u8, game_mode_to_u8, permission_level_from_u8, permission_level_to_u8,
-    require_live_unit, unexpected_reply, unsupported, wit_from_u128,
+    ban_ip_by_options, ban_player_by_options, eval_permission, game_mode_from_u8, game_mode_to_u8,
+    permission_level_from_u8, permission_level_to_u8, require_live_unit, u128_from_wit,
+    unexpected_reply, unsupported, wit_from_u128,
 };
 use crate::plugin::host_text::PluginText;
-use crate::plugin::state::{HostAction, PlayerSnapshot, PluginState, WorldHandle};
+use crate::plugin::state::{
+    HostAction, PlayerSnapshot, PluginState, ScoreboardTarget, WorldHandle,
+};
 
 pub(crate) fn register_player(linker: &mut Linker<PluginState>) -> wasmtime::Result<()> {
     player::add_to_linker::<_, HasSelf<_>>(linker, |state| state)
@@ -546,28 +553,39 @@ impl HostPlayer for PluginState {
         )
     }
 
-    fn set_tab_list_order(
-        &mut self,
-        _self_: Resource<Player>,
-        _order: i32,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-tab-list-order"))
+    fn set_tab_list_order(&mut self, self_: Resource<Player>, order: i32) -> wasmtime::Result<()> {
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.set-tab-list-order",
+            HostQuery::PlayerSetTabListOrder { conn_id, order },
+        )
     }
 
     fn set_tab_list_latency(
         &mut self,
-        _self_: Resource<Player>,
-        _latency: i32,
+        self_: Resource<Player>,
+        latency: i32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-tab-list-latency"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.set-tab-list-latency",
+            HostQuery::PlayerSetTabListLatency { conn_id, latency },
+        )
     }
 
     fn set_tab_list_listed(
         &mut self,
-        _self_: Resource<Player>,
-        _listed: bool,
+        self_: Resource<Player>,
+        listed: bool,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-tab-list-listed"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.set-tab-list-listed",
+            HostQuery::PlayerSetTabListListed { conn_id, listed },
+        )
     }
 
     fn show_title(
@@ -670,78 +688,170 @@ impl HostPlayer for PluginState {
 
     fn play_sound(
         &mut self,
-        _self_: Resource<Player>,
-        _sound: Sound,
-        _category: SoundCategory,
-        _volume: f32,
-        _pitch: f32,
+        self_: Resource<Player>,
+        sound: Sound,
+        category: SoundCategory,
+        volume: f32,
+        pitch: f32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.play-sound"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.play-sound",
+            HostQuery::PlayerPlaySound {
+                conn_id,
+                request: Box::new(SoundRequest {
+                    sound_name: sound_name(sound),
+                    is_custom: false,
+                    category: sound_category_id(category),
+                    pos: None,
+                    volume,
+                    pitch,
+                }),
+            },
+        )
     }
 
     fn play_sound_at(
         &mut self,
-        _self_: Resource<Player>,
-        _pos: (f64, f64, f64),
-        _sound: Sound,
-        _category: SoundCategory,
-        _volume: f32,
-        _pitch: f32,
+        self_: Resource<Player>,
+        pos: (f64, f64, f64),
+        sound: Sound,
+        category: SoundCategory,
+        volume: f32,
+        pitch: f32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.play-sound-at"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.play-sound-at",
+            HostQuery::PlayerPlaySound {
+                conn_id,
+                request: Box::new(SoundRequest {
+                    sound_name: sound_name(sound),
+                    is_custom: false,
+                    category: sound_category_id(category),
+                    pos: Some([pos.0, pos.1, pos.2]),
+                    volume,
+                    pitch,
+                }),
+            },
+        )
     }
 
     fn stop_sound(
         &mut self,
-        _self_: Resource<Player>,
-        _sound: Option<Sound>,
-        _category: Option<SoundCategory>,
+        self_: Resource<Player>,
+        sound: Option<Sound>,
+        category: Option<SoundCategory>,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.stop-sound"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.stop-sound",
+            HostQuery::PlayerStopSound {
+                conn_id,
+                sound_name: sound.map(sound_name),
+                category: category.map(sound_category_id),
+            },
+        )
     }
 
     fn play_custom_sound(
         &mut self,
-        _self_: Resource<Player>,
-        _sound_name: String,
-        _category: SoundCategory,
-        _volume: f32,
-        _pitch: f32,
+        self_: Resource<Player>,
+        sound_name: String,
+        category: SoundCategory,
+        volume: f32,
+        pitch: f32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.play-custom-sound"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.play-custom-sound",
+            HostQuery::PlayerPlaySound {
+                conn_id,
+                request: Box::new(SoundRequest {
+                    sound_name,
+                    is_custom: true,
+                    category: sound_category_id(category),
+                    pos: None,
+                    volume,
+                    pitch,
+                }),
+            },
+        )
     }
 
     fn play_custom_sound_at(
         &mut self,
-        _self_: Resource<Player>,
-        _pos: (f64, f64, f64),
-        _sound_name: String,
-        _category: SoundCategory,
-        _volume: f32,
-        _pitch: f32,
+        self_: Resource<Player>,
+        pos: (f64, f64, f64),
+        sound_name: String,
+        category: SoundCategory,
+        volume: f32,
+        pitch: f32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.play-custom-sound-at"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.play-custom-sound-at",
+            HostQuery::PlayerPlaySound {
+                conn_id,
+                request: Box::new(SoundRequest {
+                    sound_name,
+                    is_custom: true,
+                    category: sound_category_id(category),
+                    pos: Some([pos.0, pos.1, pos.2]),
+                    volume,
+                    pitch,
+                }),
+            },
+        )
     }
 
     fn stop_custom_sound(
         &mut self,
-        _self_: Resource<Player>,
-        _sound_name: Option<String>,
-        _category: Option<SoundCategory>,
+        self_: Resource<Player>,
+        sound_name: Option<String>,
+        category: Option<SoundCategory>,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.stop-custom-sound"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.stop-custom-sound",
+            HostQuery::PlayerStopSound {
+                conn_id,
+                sound_name,
+                category: category.map(sound_category_id),
+            },
+        )
     }
 
     fn spawn_particles(
         &mut self,
-        _self_: Resource<Player>,
-        _particle: Particle,
-        _pos: (f64, f64, f64),
-        _count: u32,
-        _offset: (f64, f64, f64),
-        _max_speed: f32,
+        self_: Resource<Player>,
+        particle: Particle,
+        pos: (f64, f64, f64),
+        count: u32,
+        offset: (f64, f64, f64),
+        max_speed: f32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.spawn-particles"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.spawn-particles",
+            HostQuery::PlayerSpawnParticles {
+                conn_id,
+                request: Box::new(ParticleRequest {
+                    particle_name: particle_name(particle),
+                    pos: [pos.0, pos.1, pos.2],
+                    offset: [offset.0 as f32, offset.1 as f32, offset.2 as f32],
+                    max_speed,
+                    count: i32::try_from(count).unwrap_or(i32::MAX),
+                }),
+            },
+        )
     }
 
     fn send_block_change(
@@ -809,20 +919,38 @@ impl HostPlayer for PluginState {
 
     fn set_velocity(
         &mut self,
-        _self_: Resource<Player>,
-        _velocity: (f64, f64, f64),
+        self_: Resource<Player>,
+        velocity: (f64, f64, f64),
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-velocity"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.set-velocity",
+            HostQuery::PlayerSetVelocity {
+                conn_id,
+                velocity: [velocity.0, velocity.1, velocity.2],
+            },
+        )
     }
 
     fn apply_knockback(
         &mut self,
-        _self_: Resource<Player>,
-        _strength: f64,
-        _x: f64,
-        _z: f64,
+        self_: Resource<Player>,
+        strength: f64,
+        x: f64,
+        z: f64,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.apply-knockback"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.apply-knockback",
+            HostQuery::PlayerApplyKnockback {
+                conn_id,
+                strength,
+                x,
+                z,
+            },
+        )
     }
 
     fn set_movement_locked(
@@ -857,11 +985,19 @@ impl HostPlayer for PluginState {
 
     fn set_server_links(
         &mut self,
-        _self_: Resource<Player>,
+        self_: Resource<Player>,
         links: Vec<ServerLink>,
     ) -> wasmtime::Result<()> {
-        drain_server_links(self, links);
-        Err(unsupported("player.set-server-links"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        let converted = server_links_from_wit(self, links)?;
+        require_live_unit(
+            self,
+            "player.set-server-links",
+            HostQuery::PlayerSetServerLinks {
+                conn_id,
+                links: converted,
+            },
+        )
     }
 
     fn teleport(
@@ -899,8 +1035,9 @@ impl HostPlayer for PluginState {
         self.teleport(self_, position, yaw, pitch, world_ref)
     }
 
-    fn respawn(&mut self, _self_: Resource<Player>) -> wasmtime::Result<()> {
-        Err(unsupported("player.respawn"))
+    fn respawn(&mut self, self_: Resource<Player>) -> wasmtime::Result<()> {
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(self, "player.respawn", HostQuery::PlayerRespawn(conn_id))
     }
 
     fn open_gui(
@@ -930,45 +1067,117 @@ impl HostPlayer for PluginState {
 
     fn add_effect(
         &mut self,
-        _self_: Resource<Player>,
-        _effect: StatusEffectInstance,
+        self_: Resource<Player>,
+        effect: StatusEffectInstance,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.add-effect"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.add-effect",
+            HostQuery::PlayerAddEffect {
+                conn_id,
+                effect: StatusEffectWire {
+                    effect_name: status_effect_name(effect.effect_type).to_owned(),
+                    duration: effect.duration,
+                    amplifier: effect.amplifier,
+                    ambient: effect.ambient,
+                    show_particles: effect.show_particles,
+                    show_icon: effect.show_icon,
+                },
+            },
+        )
     }
 
     fn remove_effect(
         &mut self,
-        _self_: Resource<Player>,
-        _effect: StatusEffectType,
+        self_: Resource<Player>,
+        effect: StatusEffectType,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.remove-effect"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.remove-effect",
+            HostQuery::PlayerRemoveEffect {
+                conn_id,
+                effect_name: status_effect_name(effect).to_owned(),
+            },
+        )
     }
 
-    fn clear_effects(&mut self, _self_: Resource<Player>) -> wasmtime::Result<()> {
-        Err(unsupported("player.clear-effects"))
+    fn clear_effects(&mut self, self_: Resource<Player>) -> wasmtime::Result<()> {
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.clear-effects",
+            HostQuery::PlayerClearEffects(conn_id),
+        )
     }
 
     fn has_effect(
         &mut self,
-        _self_: Resource<Player>,
-        _effect: StatusEffectType,
+        self_: Resource<Player>,
+        effect: StatusEffectType,
     ) -> wasmtime::Result<bool> {
-        Err(unsupported("player.has-effect"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        self.require_player_bool(
+            "player.has-effect",
+            HostQuery::PlayerHasEffect {
+                conn_id,
+                effect_name: status_effect_name(effect).to_owned(),
+            },
+        )
     }
 
     fn get_effect(
         &mut self,
-        _self_: Resource<Player>,
-        _effect: StatusEffectType,
+        self_: Resource<Player>,
+        effect: StatusEffectType,
     ) -> wasmtime::Result<Option<StatusEffectInstance>> {
-        Err(unsupported("player.get-effect"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        match self.require_live(
+            "player.get-effect",
+            HostQuery::PlayerGetEffect {
+                conn_id,
+                effect_name: status_effect_name(effect).to_owned(),
+            },
+        )? {
+            HostReply::StatusEffect(None) => Ok(None),
+            HostReply::StatusEffect(Some(wire)) => Ok(Some(StatusEffectInstance {
+                effect_type: status_effect_from_name(&wire.effect_name).unwrap_or(effect),
+                duration: wire.duration,
+                amplifier: wire.amplifier,
+                ambient: wire.ambient,
+                show_particles: wire.show_particles,
+                show_icon: wire.show_icon,
+            })),
+            other => Err(unexpected_reply("player.get-effect", other)),
+        }
     }
 
     fn get_active_effects(
         &mut self,
-        _self_: Resource<Player>,
+        self_: Resource<Player>,
     ) -> wasmtime::Result<Vec<StatusEffectInstance>> {
-        Err(unsupported("player.get-active-effects"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        match self.require_live(
+            "player.get-active-effects",
+            HostQuery::PlayerGetActiveEffects(conn_id),
+        )? {
+            HostReply::StatusEffects(list) => Ok(list
+                .into_iter()
+                .filter_map(|wire| {
+                    Some(StatusEffectInstance {
+                        effect_type: status_effect_from_name(&wire.effect_name)?,
+                        duration: wire.duration,
+                        amplifier: wire.amplifier,
+                        ambient: wire.ambient,
+                        show_particles: wire.show_particles,
+                        show_icon: wire.show_icon,
+                    })
+                })
+                .collect()),
+            other => Err(unexpected_reply("player.get-active-effects", other)),
+        }
     }
 
     fn heal(&mut self, self_: Resource<Player>, amount: f32) -> wasmtime::Result<()> {
@@ -1572,116 +1781,211 @@ impl HostPlayer for PluginState {
 
     fn set_player_time(
         &mut self,
-        _self_: Resource<Player>,
-        _time: u64,
-        _relative: bool,
+        self_: Resource<Player>,
+        time: u64,
+        relative: bool,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-player-time"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.set-player-time",
+            HostQuery::PlayerSetTime {
+                conn_id,
+                time,
+                relative,
+            },
+        )
     }
 
-    fn reset_player_time(&mut self, _self_: Resource<Player>) -> wasmtime::Result<()> {
-        Err(unsupported("player.reset-player-time"))
+    fn reset_player_time(&mut self, self_: Resource<Player>) -> wasmtime::Result<()> {
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.reset-player-time",
+            HostQuery::PlayerResetTime(conn_id),
+        )
     }
 
-    fn get_player_time(&mut self, _self_: Resource<Player>) -> wasmtime::Result<Option<u64>> {
-        Err(unsupported("player.get-player-time"))
+    fn get_player_time(&mut self, self_: Resource<Player>) -> wasmtime::Result<Option<u64>> {
+        let conn_id = self.get_player(&self_)?.conn_id;
+        match self.require_live("player.get-player-time", HostQuery::PlayerGetTime(conn_id))? {
+            HostReply::PlayerTime(value) => Ok(value.map(|(time, _)| time)),
+            other => Err(unexpected_reply("player.get-player-time", other)),
+        }
     }
 
-    fn is_player_time_relative(&mut self, _self_: Resource<Player>) -> wasmtime::Result<bool> {
-        Err(unsupported("player.is-player-time-relative"))
+    fn is_player_time_relative(&mut self, self_: Resource<Player>) -> wasmtime::Result<bool> {
+        let conn_id = self.get_player(&self_)?.conn_id;
+        match self.require_live(
+            "player.is-player-time-relative",
+            HostQuery::PlayerGetTime(conn_id),
+        )? {
+            HostReply::PlayerTime(value) => Ok(value.is_some_and(|(_, relative)| relative)),
+            other => Err(unexpected_reply("player.is-player-time-relative", other)),
+        }
     }
 
     fn set_player_weather(
         &mut self,
-        _self_: Resource<Player>,
-        _weather: PlayerWeather,
+        self_: Resource<Player>,
+        weather: PlayerWeather,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-player-weather"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.set-player-weather",
+            HostQuery::PlayerSetWeather {
+                conn_id,
+                rain: matches!(weather, PlayerWeather::Downfall),
+            },
+        )
     }
 
-    fn reset_player_weather(&mut self, _self_: Resource<Player>) -> wasmtime::Result<()> {
-        Err(unsupported("player.reset-player-weather"))
+    fn reset_player_weather(&mut self, self_: Resource<Player>) -> wasmtime::Result<()> {
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.reset-player-weather",
+            HostQuery::PlayerResetWeather(conn_id),
+        )
     }
 
     fn get_player_weather(
         &mut self,
-        _self_: Resource<Player>,
+        self_: Resource<Player>,
     ) -> wasmtime::Result<Option<PlayerWeather>> {
-        Err(unsupported("player.get-player-weather"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        match self.require_live(
+            "player.get-player-weather",
+            HostQuery::PlayerGetWeather(conn_id),
+        )? {
+            HostReply::OptBool(None) => Ok(None),
+            HostReply::OptBool(Some(true)) => Ok(Some(PlayerWeather::Downfall)),
+            HostReply::OptBool(Some(false)) => Ok(Some(PlayerWeather::Clear)),
+            other => Err(unexpected_reply("player.get-player-weather", other)),
+        }
     }
 
     fn set_compass_target(
         &mut self,
-        _self_: Resource<Player>,
-        _pos: (f64, f64, f64),
+        self_: Resource<Player>,
+        pos: (f64, f64, f64),
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-compass-target"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.set-compass-target",
+            HostQuery::PlayerSetCompassTarget {
+                conn_id,
+                pos: [pos.0, pos.1, pos.2],
+            },
+        )
     }
 
     fn get_compass_target(
         &mut self,
-        _self_: Resource<Player>,
+        self_: Resource<Player>,
     ) -> wasmtime::Result<(f64, f64, f64)> {
-        Err(unsupported("player.get-compass-target"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        match self.require_live(
+            "player.get-compass-target",
+            HostQuery::PlayerGetCompassTarget(conn_id),
+        )? {
+            HostReply::Position([x, y, z]) => Ok((x, y, z)),
+            other => Err(unexpected_reply("player.get-compass-target", other)),
+        }
     }
 
     fn set_respawn_location(
         &mut self,
-        _self_: Resource<Player>,
-        _pos: (f64, f64, f64),
+        self_: Resource<Player>,
+        pos: (f64, f64, f64),
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-respawn-location"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.set-respawn-location",
+            HostQuery::PlayerSetRespawnLocation {
+                conn_id,
+                pos: [pos.0, pos.1, pos.2],
+            },
+        )
     }
 
     fn get_respawn_location(
         &mut self,
-        _self_: Resource<Player>,
+        self_: Resource<Player>,
     ) -> wasmtime::Result<Option<(f64, f64, f64)>> {
-        Err(unsupported("player.get-respawn-location"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        match self.require_live(
+            "player.get-respawn-location",
+            HostQuery::PlayerGetRespawnLocation(conn_id),
+        )? {
+            HostReply::OptPosition(pos) => Ok(pos.map(|[x, y, z]| (x, y, z))),
+            other => Err(unexpected_reply("player.get-respawn-location", other)),
+        }
     }
 
     fn hide_player(
         &mut self,
-        _self_: Resource<Player>,
+        self_: Resource<Player>,
         other: Resource<Player>,
     ) -> wasmtime::Result<()> {
-        self.players.remove(other.rep());
-        Err(unsupported("player.hide-player"))
+        let target = self.take_player(other)?.conn_id;
+        let viewer = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.hide-player",
+            HostQuery::PlayerHidePlayer { viewer, target },
+        )
     }
 
     fn show_player(
         &mut self,
-        _self_: Resource<Player>,
+        self_: Resource<Player>,
         other: Resource<Player>,
     ) -> wasmtime::Result<()> {
-        self.players.remove(other.rep());
-        Err(unsupported("player.show-player"))
+        let target = self.take_player(other)?.conn_id;
+        let viewer = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.show-player",
+            HostQuery::PlayerShowPlayer { viewer, target },
+        )
     }
 
     fn can_see(
         &mut self,
-        _self_: Resource<Player>,
+        self_: Resource<Player>,
         other: Resource<Player>,
     ) -> wasmtime::Result<bool> {
-        self.players.remove(other.rep());
-        Err(unsupported("player.can-see"))
+        let target = self.take_player(other)?.conn_id;
+        let viewer = self.get_player(&self_)?.conn_id;
+        self.require_player_bool("player.can-see", HostQuery::PlayerCanSee { viewer, target })
     }
 
     fn can_see_player(
         &mut self,
-        _self_: Resource<Player>,
+        self_: Resource<Player>,
         other: Resource<Player>,
     ) -> wasmtime::Result<bool> {
-        self.players.remove(other.rep());
-        Err(unsupported("player.can-see-player"))
+        self.can_see(self_, other)
     }
 
     fn set_tab_list_ping(
         &mut self,
-        _self_: Resource<Player>,
-        _latency_ms: i32,
+        self_: Resource<Player>,
+        latency_ms: i32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-tab-list-ping"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.set-tab-list-ping",
+            HostQuery::PlayerSetTabListLatency {
+                conn_id,
+                latency: latency_ms,
+            },
+        )
     }
 
     fn set_item_cooldown(
@@ -1924,36 +2228,70 @@ impl HostJavaPlayer for PluginState {
 
     fn get_scoreboard(
         &mut self,
-        _self_: Resource<JavaPlayer>,
+        self_: Resource<JavaPlayer>,
     ) -> wasmtime::Result<Resource<Scoreboard>> {
-        Err(unsupported("java-player.get-scoreboard"))
+        let conn_id = self.get_java_player(&self_)?.conn_id;
+        Ok(self.push_scoreboard(ScoreboardTarget::Player(conn_id)))
     }
 
-    fn reset_scoreboard(&mut self, _self_: Resource<JavaPlayer>) -> wasmtime::Result<()> {
-        Err(unsupported("java-player.reset-scoreboard"))
+    fn reset_scoreboard(&mut self, self_: Resource<JavaPlayer>) -> wasmtime::Result<()> {
+        let conn_id = self.get_java_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "java-player.reset-scoreboard",
+            HostQuery::PlayerResetScoreboard(conn_id),
+        )
     }
 
     fn send_resource_pack(
         &mut self,
-        _self_: Resource<JavaPlayer>,
+        self_: Resource<JavaPlayer>,
         pack: JavaResourcePack,
     ) -> wasmtime::Result<()> {
-        if let Some(prompt) = pack.prompt_message {
-            let _ = self.take_text(prompt);
-        }
-        Err(unsupported("java-player.send-resource-pack"))
+        let conn_id = self.get_java_player(&self_)?.conn_id;
+        let prompt = pack
+            .prompt_message
+            .map(|tc| self.take_text(tc).map(|t| t.to_nbt()))
+            .transpose()?;
+        require_live_unit(
+            self,
+            "java-player.send-resource-pack",
+            HostQuery::PlayerSendResourcePack {
+                conn_id,
+                pack: Box::new(ResourcePackRequest {
+                    id: u128_from_wit(pack.id),
+                    url: pack.url,
+                    hash: pack.hash,
+                    required: pack.forced,
+                    prompt,
+                }),
+            },
+        )
     }
 
     fn remove_resource_pack(
         &mut self,
-        _self_: Resource<JavaPlayer>,
-        _id: Uuid,
+        self_: Resource<JavaPlayer>,
+        id: Uuid,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("java-player.remove-resource-pack"))
+        let conn_id = self.get_java_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "java-player.remove-resource-pack",
+            HostQuery::PlayerRemoveResourcePack {
+                conn_id,
+                id: u128_from_wit(id),
+            },
+        )
     }
 
-    fn clear_resource_packs(&mut self, _self_: Resource<JavaPlayer>) -> wasmtime::Result<()> {
-        Err(unsupported("java-player.clear-resource-packs"))
+    fn clear_resource_packs(&mut self, self_: Resource<JavaPlayer>) -> wasmtime::Result<()> {
+        let conn_id = self.get_java_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "java-player.clear-resource-packs",
+            HostQuery::PlayerClearResourcePacks(conn_id),
+        )
     }
 
     fn kick(
@@ -1976,20 +2314,38 @@ impl HostJavaPlayer for PluginState {
 
     fn send_game_event(
         &mut self,
-        _self_: Resource<JavaPlayer>,
-        _event: ClientGameEvent,
-        _value: f32,
+        self_: Resource<JavaPlayer>,
+        event: ClientGameEvent,
+        value: f32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("java-player.send-game-event"))
+        let conn_id = self.get_java_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "java-player.send-game-event",
+            HostQuery::PlayerSendGameEvent {
+                conn_id,
+                event: client_game_event_id(event),
+                value,
+            },
+        )
     }
 
     fn send_entity_status(
         &mut self,
-        _self_: Resource<JavaPlayer>,
-        _entity_id: i32,
-        _status: EntityStatus,
+        self_: Resource<JavaPlayer>,
+        entity_id: i32,
+        status: EntityStatus,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("java-player.send-entity-status"))
+        let conn_id = self.get_java_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "java-player.send-entity-status",
+            HostQuery::PlayerSendEntityStatus {
+                conn_id,
+                entity_id,
+                status: entity_status_id(status),
+            },
+        )
     }
 
     fn drop(&mut self, rep: Resource<JavaPlayer>) -> wasmtime::Result<()> {

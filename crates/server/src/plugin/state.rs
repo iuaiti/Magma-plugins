@@ -16,9 +16,11 @@ use crate::game::commands::arguments::Parser;
 use crate::messages::ConnectionId;
 use crate::plugin::IpcRouter;
 use crate::plugin::bindings::generated::pumpkin::plugin::{
+    boss_bar::BossBar,
     event::{EventPriority, EventType},
     permission::Permission,
     player::{JavaPlayer, Player},
+    scoreboard::{BedrockScoreboard, Scoreboard},
     server::{BanManager, WhitelistManager},
     world::{World, WorldBorder},
 };
@@ -169,6 +171,17 @@ pub enum PluginCommandArgValue {
 pub struct WorldHandle {
     pub level_index: usize,
     pub name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScoreboardTarget {
+    World(usize),
+    Player(ConnectionId),
+}
+
+#[derive(Debug, Clone)]
+pub struct BossBarHandle {
+    pub id: u128,
 }
 
 #[derive(Debug, Clone)]
@@ -358,6 +371,9 @@ pub struct PluginState {
     pub java_players: Slab<PlayerSnapshot>,
     pub worlds: Slab<WorldHandle>,
     pub world_borders: Slab<usize>,
+    pub scoreboards: Slab<ScoreboardTarget>,
+    pub bedrock_scoreboards: Slab<()>,
+    pub boss_bars: Slab<BossBarHandle>,
 }
 
 impl PluginState {
@@ -418,6 +434,9 @@ impl PluginState {
             java_players: Slab::default(),
             worlds: Slab::default(),
             world_borders: Slab::default(),
+            scoreboards: Slab::default(),
+            bedrock_scoreboards: Slab::default(),
+            boss_bars: Slab::default(),
         })
     }
 
@@ -491,6 +510,15 @@ impl PluginState {
             .ok_or_else(|| wasmtime::format_err!("stale player handle"))
     }
 
+    pub fn take_player(
+        &mut self,
+        player: Resource<Player>,
+    ) -> wasmtime::Result<PlayerSnapshot> {
+        self.players
+            .remove(player.rep())
+            .ok_or_else(|| wasmtime::format_err!("stale player handle"))
+    }
+
     pub fn push_java_player(&mut self, player: PlayerSnapshot) -> Resource<JavaPlayer> {
         Resource::new_own(self.java_players.insert(player))
     }
@@ -502,6 +530,38 @@ impl PluginState {
         self.java_players
             .get(player.rep())
             .ok_or_else(|| wasmtime::format_err!("stale java-player handle"))
+    }
+
+    pub fn push_scoreboard(&mut self, target: ScoreboardTarget) -> Resource<Scoreboard> {
+        Resource::new_own(self.scoreboards.insert(target))
+    }
+
+    pub fn get_scoreboard(
+        &self,
+        scoreboard: &Resource<Scoreboard>,
+    ) -> wasmtime::Result<ScoreboardTarget> {
+        self.scoreboards
+            .get(scoreboard.rep())
+            .copied()
+            .ok_or_else(|| wasmtime::format_err!("stale scoreboard handle"))
+    }
+
+    pub fn push_boss_bar(&mut self, id: u128) -> Resource<BossBar> {
+        Resource::new_own(self.boss_bars.insert(BossBarHandle { id }))
+    }
+
+    pub fn get_boss_bar_id(&self, bar: &Resource<BossBar>) -> wasmtime::Result<u128> {
+        self.boss_bars
+            .get(bar.rep())
+            .map(|handle| handle.id)
+            .ok_or_else(|| wasmtime::format_err!("stale boss-bar handle"))
+    }
+
+    pub fn remove_bedrock_scoreboard(
+        &mut self,
+        board: Resource<BedrockScoreboard>,
+    ) -> Option<()> {
+        self.bedrock_scoreboards.remove(board.rep())
     }
 }
 

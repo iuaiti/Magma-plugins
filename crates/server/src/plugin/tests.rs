@@ -1107,3 +1107,339 @@ fn wasi_compat_mount_is_read_only_redacted_isolated_and_preserves_data() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn phase4_1_media_mappings_and_particle_wire_encoding() {
+    use crate::plugin::bindings::generated::pumpkin::plugin::{
+        entity_statuses::EntityStatus,
+        particles::Particle,
+        player::ClientGameEvent,
+        sounds::{Sound, SoundCategory},
+        status_effect::StatusEffectType,
+    };
+    use crate::plugin::host_media::{
+        client_game_event_id, encode_particle_wire, entity_status_id, particle_name,
+        sound_category_id, sound_name, status_effect_from_name, status_effect_name,
+    };
+
+    assert_eq!(sound_category_id(SoundCategory::Master), 0);
+    assert_eq!(sound_category_id(SoundCategory::Players), 7);
+    assert_eq!(sound_category_id(SoundCategory::Ui), 10);
+
+    let pling = sound_name(Sound::BlockNoteBlockPling);
+    assert_eq!(pling, "minecraft:block.note_block.pling");
+
+    let flame = particle_name(Particle::Flame);
+    assert_eq!(flame, "minecraft:flame");
+    let flame_wire = encode_particle_wire(&flame).expect("flame particle wire");
+    assert!(!flame_wire.is_empty());
+
+    for parameterized in [
+        "minecraft:block",
+        "minecraft:dust",
+        "minecraft:dust_color_transition",
+        "minecraft:entity_effect",
+        "minecraft:sculk_charge",
+        "minecraft:shriek",
+        "minecraft:item",
+        "minecraft:trail",
+        "minecraft:vibration",
+    ] {
+        let bytes = encode_particle_wire(parameterized)
+            .unwrap_or_else(|| panic!("expected wire bytes for {parameterized}"));
+        assert!(
+            bytes.len() > 2,
+            "parameterized particle {parameterized} should include option bytes"
+        );
+    }
+
+    let all_effects = [
+        StatusEffectType::Speed,
+        StatusEffectType::Slowness,
+        StatusEffectType::Haste,
+        StatusEffectType::MiningFatigue,
+        StatusEffectType::Strength,
+        StatusEffectType::InstantHealth,
+        StatusEffectType::InstantDamage,
+        StatusEffectType::JumpBoost,
+        StatusEffectType::Nausea,
+        StatusEffectType::Regeneration,
+        StatusEffectType::Resistance,
+        StatusEffectType::FireResistance,
+        StatusEffectType::WaterBreathing,
+        StatusEffectType::Invisibility,
+        StatusEffectType::Blindness,
+        StatusEffectType::NightVision,
+        StatusEffectType::Hunger,
+        StatusEffectType::Weakness,
+        StatusEffectType::Poison,
+        StatusEffectType::Wither,
+        StatusEffectType::HealthBoost,
+        StatusEffectType::Absorption,
+        StatusEffectType::Saturation,
+        StatusEffectType::Glowing,
+        StatusEffectType::Levitation,
+        StatusEffectType::Luck,
+        StatusEffectType::Unluck,
+        StatusEffectType::SlowFalling,
+        StatusEffectType::ConduitPower,
+        StatusEffectType::DolphinsGrace,
+        StatusEffectType::BadOmen,
+        StatusEffectType::HeroOfTheVillage,
+        StatusEffectType::Darkness,
+        StatusEffectType::TrialOmen,
+        StatusEffectType::RaidOmen,
+        StatusEffectType::WindCharged,
+        StatusEffectType::Weaving,
+        StatusEffectType::Oozing,
+        StatusEffectType::Infested,
+    ];
+    for eff in all_effects {
+        let name = status_effect_name(eff);
+        let parsed = status_effect_from_name(name).expect("roundtrip status effect name");
+        assert_eq!(status_effect_name(parsed), name);
+    }
+
+    assert_eq!(
+        client_game_event_id(ClientGameEvent::NoRespawnBlockAvailable),
+        0
+    );
+    assert_eq!(
+        client_game_event_id(ClientGameEvent::StartWaitingChunks),
+        13
+    );
+    assert_eq!(entity_status_id(EntityStatus::Death), 3);
+    assert_eq!(entity_status_id(EntityStatus::SwapHands), 55);
+}
+
+#[test]
+fn phase4_1_play_packet_encoders_produce_valid_frames() {
+    use calcite_protocol::configuration::ResourcePackPush;
+    use calcite_protocol::play;
+
+    assert!(!play::player_info_listed(42, false).is_empty());
+    assert!(!play::player_info_list_order(42, 5).is_empty());
+    assert!(!play::resource_pack_pop(None).is_empty());
+    assert!(!play::resource_pack_pop(Some(99)).is_empty());
+
+    let push = play::resource_pack_push(&ResourcePackPush {
+        id: 123,
+        url: "https://example.com/pack.zip",
+        hash: "0123456789abcdef0123456789abcdef01234567",
+        required: true,
+        prompt: Some(&Tag::String("Accept pack".to_owned())),
+    })
+    .expect("encode resource_pack_push");
+    assert!(push.len() > 20);
+
+    let custom_label = Tag::String("Docs".to_owned());
+    let links = play::server_links(&[
+        (play::ServerLinkLabel::Known(6), "https://example.com/web"),
+        (
+            play::ServerLinkLabel::Custom(&custom_label),
+            "https://example.com/docs",
+        ),
+    ])
+    .expect("encode server_links");
+    assert!(links.len() > 20);
+}
+
+#[test]
+fn phase4_1_scoreboard_and_boss_bar_host_roundtrip() {
+    use std::sync::{Arc, Mutex};
+
+    use wasmtime::component::Resource;
+
+    use crate::plugin::IpcRouter;
+    use crate::plugin::bindings::generated::pumpkin::plugin::boss_bar::{
+        BossBarColor, BossBarDivision, BossBarMetadata, HostBossBar,
+    };
+    use crate::plugin::bindings::generated::pumpkin::plugin::common::NamedColor;
+    use crate::plugin::bindings::generated::pumpkin::plugin::scoreboard::{
+        BedrockSortOrder, CollisionRule, DisplaySlot, HostBedrockScoreboard, HostScoreboard,
+        NametagVisibility, NumberFormat, RenderType, TeamSettings,
+    };
+    use crate::plugin::bridge::{BossBarSnapshot, HostBridge, ScoreboardTeamSettingsWire};
+    use crate::plugin::state::{PluginState, ScoreboardTarget};
+
+    let recorded: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let recorded_hook = Arc::clone(&recorded);
+    let players = sample_players();
+    let p0 = players[0].clone();
+
+    let bridge = HostBridge::from_fn(move |query| match &query {
+        HostQuery::ScoreboardAddObjective { name, .. } => {
+            recorded_hook.lock().unwrap().push(format!("add_obj:{name}"));
+            HostReply::Unit
+        }
+        HostQuery::ScoreboardSetDisplaySlot { slot, objective, .. } => {
+            recorded_hook
+                .lock()
+                .unwrap()
+                .push(format!("slot:{slot}:{}", objective.as_deref().unwrap_or("")));
+            HostReply::Unit
+        }
+        HostQuery::ScoreboardAddScore { delta, .. } => HostReply::I32(10 + delta),
+        HostQuery::ScoreboardGetTeams(_) => HostReply::Strings(vec!["red".to_owned()]),
+        HostQuery::ScoreboardGetTeam { .. } => {
+            HostReply::TeamSettings(Some(Box::new(ScoreboardTeamSettingsWire {
+                display_name: Tag::String("Red".to_owned()),
+                friendly_fire: false,
+                see_friendly_invisibles: true,
+                nametag_visibility: 0,
+                collision_rule: 0,
+                color: 12,
+                prefix: Tag::String("[R] ".to_owned()),
+                suffix: Tag::String(String::new()),
+            })))
+        }
+        HostQuery::BossBarCreate { .. }
+        | HostQuery::BossBarSetHealth { .. }
+        | HostQuery::BossBarSetMetadata { .. }
+        | HostQuery::BossBarAddPlayer { .. }
+        | HostQuery::BossBarRemovePlayer { .. }
+        | HostQuery::BossBarRemoveAll(_) => HostReply::Unit,
+        HostQuery::BossBarGet(_) => HostReply::BossBar(Some(Box::new(BossBarSnapshot {
+            title: Tag::String("Boss".to_owned()),
+            health: 0.5,
+            color: 2,
+            division: 1,
+            darken_sky: true,
+            dragon_bar: false,
+            create_fog: true,
+        }))),
+        HostQuery::BossBarGetPlayers(_) => HostReply::Players(vec![p0.clone()]),
+        _ => HostReply::Unit,
+    });
+
+    let mut state = PluginState::new(
+        "test_phase4_1".to_owned(),
+        None,
+        test_snapshot(players.clone()),
+        false,
+        IpcRouter::default(),
+        Some(bridge),
+    )
+    .expect("create PluginState");
+
+    let sb = state.push_scoreboard(ScoreboardTarget::Player(players[0].conn_id));
+    let title = state.push_text(PluginText::plain("Kills".to_owned()));
+    let fmt = state.push_text(PluginText::plain("pts".to_owned()));
+    HostScoreboard::add_objective(
+        &mut state,
+        Resource::new_borrow(sb.rep()),
+        "kills".to_owned(),
+        title,
+        RenderType::Integer,
+        Some(NumberFormat::Fixed(fmt)),
+    )
+    .expect("add_objective");
+    HostScoreboard::set_display_slot(
+        &mut state,
+        Resource::new_borrow(sb.rep()),
+        DisplaySlot::Sidebar,
+        "kills".to_owned(),
+    )
+    .expect("set_display_slot");
+    let total = HostScoreboard::add_score(
+        &mut state,
+        Resource::new_borrow(sb.rep()),
+        "Alice".to_owned(),
+        "kills".to_owned(),
+        5,
+    )
+    .expect("add_score");
+    assert_eq!(total, 15);
+    assert_eq!(
+        HostScoreboard::get_teams(&mut state, Resource::new_borrow(sb.rep())).expect("get_teams"),
+        vec!["red".to_owned()]
+    );
+    let team_display = state.push_text(PluginText::plain("Red".to_owned()));
+    let team_prefix = state.push_text(PluginText::plain("[R] ".to_owned()));
+    let team_suffix = state.push_text(PluginText::plain(String::new()));
+    HostScoreboard::create_team(
+        &mut state,
+        Resource::new_borrow(sb.rep()),
+        "red".to_owned(),
+        TeamSettings {
+            display_name: team_display,
+            friendly_fire: false,
+            see_friendly_invisibles: true,
+            nametag_visibility: NametagVisibility::Always,
+            collision_rule: CollisionRule::Always,
+            color: NamedColor::Red,
+            prefix: team_prefix,
+            suffix: team_suffix,
+        },
+    )
+    .expect("create_team");
+    let got_team = HostScoreboard::get_team(
+        &mut state,
+        Resource::new_borrow(sb.rep()),
+        "red".to_owned(),
+    )
+    .expect("get_team")
+    .expect("some team");
+    assert_eq!(got_team.color, NamedColor::Red);
+
+    let bedrock = Resource::new_own(state.bedrock_scoreboards.insert(()));
+    assert!(
+        HostBedrockScoreboard::add_objective(
+            &mut state,
+            bedrock,
+            "b".to_owned(),
+            "B".to_owned(),
+            BedrockSortOrder::Ascending,
+        )
+        .is_err()
+    );
+
+    let bar_title = state.push_text(PluginText::plain("Boss".to_owned()));
+    let bar = HostBossBar::new(
+        &mut state,
+        bar_title,
+        BossBarColor::Red,
+        BossBarDivision::Notches6,
+    )
+    .expect("create boss bar");
+    HostBossBar::set_health(&mut state, Resource::new_borrow(bar.rep()), 0.5)
+        .expect("set_health");
+    assert_eq!(
+        HostBossBar::get_health(&mut state, Resource::new_borrow(bar.rep())).expect("get_health"),
+        0.5
+    );
+    assert_eq!(
+        HostBossBar::get_color(&mut state, Resource::new_borrow(bar.rep())).expect("get_color"),
+        BossBarColor::Red
+    );
+    assert_eq!(
+        HostBossBar::get_division(&mut state, Resource::new_borrow(bar.rep()))
+            .expect("get_division"),
+        BossBarDivision::Notches6
+    );
+    HostBossBar::set_metadata(
+        &mut state,
+        Resource::new_borrow(bar.rep()),
+        BossBarMetadata {
+            darken_sky: true,
+            dragon_bar: false,
+            create_fog: true,
+        },
+    )
+    .expect("set_metadata");
+    let meta =
+        HostBossBar::get_metadata(&mut state, Resource::new_borrow(bar.rep())).expect("get_meta");
+    assert!(meta.darken_sky && !meta.dragon_bar && meta.create_fog);
+
+    let player_res = Resource::new_own(state.players.insert(players[0].clone()));
+    HostBossBar::add_player(&mut state, Resource::new_borrow(bar.rep()), player_res)
+        .expect("add_player");
+    let bar_players = HostBossBar::get_players(&mut state, Resource::new_borrow(bar.rep()))
+        .expect("get_players");
+    assert_eq!(bar_players.len(), 1);
+    HostBossBar::remove_all(&mut state, Resource::new_borrow(bar.rep())).expect("remove_all");
+
+    let log = recorded.lock().unwrap();
+    assert!(log.contains(&"add_obj:kills".to_owned()));
+    assert!(log.contains(&"slot:1:kills".to_owned()));
+}

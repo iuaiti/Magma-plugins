@@ -1,27 +1,45 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
 
 use calcite_data::damage_type_ids::{GENERIC, GENERIC_KILL};
-use calcite_data::{BlockState, GameRuleKind, damage_type_id, damage_types, game_rules};
+use calcite_data::{
+    BlockState, GameRuleKind, damage_type_id, damage_types, entity_type_id, game_rules, registry,
+};
 use calcite_java::date::JavaDate;
 use calcite_lighting::LightLayer;
 use calcite_nbt::Tag;
 use calcite_protocol::{Component, plain_text, play};
+use calcite_random::RandomSource;
 use calcite_world::{HeightmapKind, MAX_SIZE, RuleValue, biome_registry};
 
-use super::play::{DamageSource, PlayListener, Relatives};
+use super::clocks::clock_updates;
+use super::component::{self, Decoding, NAMED_COLORS};
+use super::entities::{Behavior, create_entity};
+use super::explosion::{Explosion, Interaction};
+use super::play::{DamageSource, EffectInstance, INFINITE, PlayListener, Relatives, effect_id};
+use super::scoreboard::{
+    CollisionRule, Criteria, Holder, NumberFormat, Objective, RenderType, SLOT_COUNT, Team,
+    Visibility,
+};
+use super::sounds::PlacedSound;
 use super::undelivered::SystemChat;
 use super::{Game, Listener, send, translatable};
+use crate::clock::Moment;
 use crate::log;
 use crate::messages::{ConnectionId, Profile};
 use crate::players::BanDetails;
 use crate::plugin::bridge::{
-    BanIpRequest, BanPlayerRequest, BannedIpRecord, BannedPlayerRecord, BorderSnapshot, ExpOp,
-    GameRuleQueryValue, HostQuery, HostReply, LivePlayerState, ServerSummary,
-    SpawnLocationSnapshot, TitleKind, WhitelistEntryRecord, WorldSnapshot,
+    BanIpRequest, BanPlayerRequest, BannedIpRecord, BannedPlayerRecord, BorderSnapshot,
+    BossBarSnapshot, ExpOp, GameRuleQueryValue, HostQuery, HostReply, LivePlayerState,
+    ParticleRequest, ScoreboardNumberFormatWire, ScoreboardTeamSettingsWire, ServerLinkWire,
+    ServerSummary, SoundRequest, SpawnLocationSnapshot, StatusEffectWire, TitleKind,
+    WhitelistEntryRecord, WorldSnapshot,
 };
-use crate::plugin::state::{OpSnapshot, PlayerSnapshot, StoredNbtTree};
+use crate::plugin::host_media::encode_particle_wire;
+use crate::plugin::state::{OpSnapshot, PlayerSnapshot, ScoreboardTarget, StoredNbtTree};
 use crate::world::ChunkSave;
+use crate::world::boss_event::{CREATE_WORLD_FOG, DARKEN_SCREEN, PLAY_BOSS_MUSIC};
+use crate::world::explosion::Calculator;
 
 const DEFAULT_BORDER_DAMAGE_PER_BLOCK: f64 = 0.2;
 const DEFAULT_BORDER_SAFE_ZONE: f64 = 5.0;
@@ -33,11 +51,39 @@ const RAIN_LEVEL_CHANGE: u8 = 7;
 const THUNDER_LEVEL_CHANGE: u8 = 8;
 
 #[derive(Debug, Default)]
+pub(super) struct PluginPlayerScoreboard {
+    pub objectives: HashSet<String>,
+    pub display: [Option<String>; SLOT_COUNT],
+    pub scores: HashMap<(String, String), (i32, Option<ScoreboardNumberFormatWire>)>,
+    pub teams: HashMap<String, (ScoreboardTeamSettingsWire, Vec<String>)>,
+    pub player_teams: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct PluginBossBarState {
+    pub title: Tag,
+    pub health: f32,
+    pub color: i32,
+    pub division: i32,
+    pub darken_sky: bool,
+    pub dragon_bar: bool,
+    pub create_fog: bool,
+    pub viewers: Vec<ConnectionId>,
+}
+
+#[derive(Debug, Default)]
 pub(super) struct PluginRuntimeState {
     pub custom_display_names: HashMap<ConnectionId, Tag>,
     pub custom_tab_names: HashMap<ConnectionId, Tag>,
     pub permission_overrides: HashMap<(ConnectionId, String), bool>,
     pub world_custom_data: HashMap<(usize, String, String), StoredNbtTree>,
+    pub server_links: Option<Vec<ServerLinkWire>>,
+    pub player_scoreboards: HashMap<ConnectionId, PluginPlayerScoreboard>,
+    pub plugin_boss_bars: HashMap<u128, PluginBossBarState>,
+    pub hidden_players: HashMap<ConnectionId, HashSet<ConnectionId>>,
+    pub player_times: HashMap<ConnectionId, (u64, bool)>,
+    pub player_weathers: HashMap<ConnectionId, bool>,
+    pub compass_targets: HashMap<ConnectionId, [f64; 3]>,
 }
 
 impl PluginRuntimeState {
@@ -45,7 +91,163 @@ impl PluginRuntimeState {
         self.custom_display_names.remove(&id);
         self.custom_tab_names.remove(&id);
         self.permission_overrides.retain(|(conn, _), _| *conn != id);
+        self.player_scoreboards.remove(&id);
+        self.player_times.remove(&id);
+        self.player_weathers.remove(&id);
+        self.compass_targets.remove(&id);
+        self.hidden_players.remove(&id);
+        for hidden in self.hidden_players.values_mut() {
+            hidden.remove(&id);
+        }
+        for bar in self.plugin_boss_bars.values_mut() {
+            bar.viewers.retain(|&viewer| viewer != id);
+        }
     }
+
+    pub fn hidden_for(&self, viewer: ConnectionId) -> Option<&HashSet<ConnectionId>> {
+        self.hidden_players.get(&viewer)
+    }
+
+    pub fn is_player_hidden(&self, viewer: ConnectionId, target: ConnectionId) -> bool {
+        self.hidden_players
+            .get(&viewer)
+            .is_some_and(|set| set.contains(&target))
+    }
+}
+
+fn component_from_tag(tag: &Tag) -> component::Component {
+    component::decode(&Decoding::new(), tag)
+        .into_result()
+        .unwrap_or_else(|_| component::Component::literal(plain_text(tag)))
+}
+
+fn format_from_wire(wire: &ScoreboardNumberFormatWire) -> NumberFormat {
+    match wire {
+        ScoreboardNumberFormatWire::Blank => NumberFormat::Blank,
+        ScoreboardNumberFormatWire::Fixed(tag) => NumberFormat::Fixed(component_from_tag(tag)),
+    }
+}
+
+fn protocol_format_from_wire(wire: &ScoreboardNumberFormatWire) -> play::NumberFormat {
+    match wire {
+        ScoreboardNumberFormatWire::Blank => play::NumberFormat::Blank,
+        ScoreboardNumberFormatWire::Fixed(tag) => play::NumberFormat::Fixed(tag.clone()),
+    }
+}
+
+fn visibility_from_id(id: i32) -> Visibility {
+    match id {
+        1 => Visibility::Never,
+        2 => Visibility::HideForOtherTeams,
+        3 => Visibility::HideForOwnTeam,
+        _ => Visibility::Always,
+    }
+}
+
+fn collision_from_id(id: i32) -> CollisionRule {
+    match id {
+        1 => CollisionRule::Never,
+        2 => CollisionRule::PushOtherTeams,
+        3 => CollisionRule::PushOwnTeam,
+        _ => CollisionRule::Always,
+    }
+}
+
+fn team_settings_to_team(name: &str, settings: &ScoreboardTeamSettingsWire) -> Team {
+    let mut team = Team::new(name);
+    apply_team_settings(&mut team, settings);
+    team
+}
+
+fn apply_team_settings(team: &mut Team, settings: &ScoreboardTeamSettingsWire) {
+    team.display_name = component_from_tag(&settings.display_name);
+    team.friendly_fire = settings.friendly_fire;
+    team.see_invisibles = settings.see_friendly_invisibles;
+    team.name_tag_visibility = visibility_from_id(settings.nametag_visibility);
+    team.collision_rule = collision_from_id(settings.collision_rule);
+    team.color = usize::try_from(settings.color)
+        .ok()
+        .filter(|&c| c < NAMED_COLORS.len());
+    team.prefix = component_from_tag(&settings.prefix);
+    team.suffix = component_from_tag(&settings.suffix);
+}
+
+fn team_display_wire(settings: &ScoreboardTeamSettingsWire) -> play::TeamDisplay {
+    let mut options = 0_u8;
+    if settings.friendly_fire {
+        options |= 1;
+    }
+    if settings.see_friendly_invisibles {
+        options |= 2;
+    }
+    play::TeamDisplay {
+        display_name: settings.display_name.clone(),
+        prefix: settings.prefix.clone(),
+        suffix: settings.suffix.clone(),
+        name_tag_visibility: settings.nametag_visibility,
+        collision_rule: settings.collision_rule,
+        color: Some(settings.color),
+        options,
+    }
+}
+
+fn boss_bar_properties_flags(bar: &PluginBossBarState) -> u8 {
+    let mut flags = 0_u8;
+    if bar.darken_sky {
+        flags |= DARKEN_SCREEN;
+    }
+    if bar.dragon_bar {
+        flags |= PLAY_BOSS_MUSIC;
+    }
+    if bar.create_fog {
+        flags |= CREATE_WORLD_FOG;
+    }
+    flags
+}
+
+fn build_sound_packet(request: &SoundRequest, pos: [f64; 3], seed: i64) -> Option<Vec<u8>> {
+    let sound = play::Sound {
+        source: request.category,
+        position: pos,
+        volume: request.volume,
+        pitch: request.pitch,
+        seed,
+    };
+    if !request.is_custom
+        && let Some(id) =
+            registry("minecraft:sound_event").and_then(|r| r.id_of(&request.sound_name))
+    {
+        return Some(play::sound(id as i32, &sound));
+    }
+    play::direct_sound(&request.sound_name, None, &sound).ok()
+}
+
+fn build_particle_packet(request: &ParticleRequest) -> Option<Vec<u8>> {
+    let bytes = encode_particle_wire(&request.particle_name)?;
+    Some(play::level_particles(&play::Particles {
+        particle: &bytes,
+        override_limiter: false,
+        position: request.pos,
+        spread: request.offset,
+        speed: request.max_speed,
+        count: request.count,
+        always_show: false,
+    }))
+}
+
+fn build_server_links_packet(links: &[ServerLinkWire]) -> Option<Vec<u8>> {
+    let encoded: Vec<(play::ServerLinkLabel<'_>, &str)> = links
+        .iter()
+        .map(|entry| {
+            let label = match (&entry.known_id, &entry.custom_label) {
+                (Some(id), _) => play::ServerLinkLabel::Known(*id),
+                (None, Some(tag)) => play::ServerLinkLabel::Custom(tag),
+                (None, None) => play::ServerLinkLabel::Known(0),
+            };
+            (label, entry.url.as_str())
+        })
+        .collect();
+    play::server_links(&encoded).ok()
 }
 
 fn canonical_ip(address: SocketAddr) -> String {
@@ -145,7 +347,40 @@ impl Game {
             | HostQuery::GetPlayerCountInWorld(_)
             | HostQuery::SaveAll
             | HostQuery::BroadcastSystemMessage(_)
-            | HostQuery::BroadcastTabList { .. } => self.query_server(query),
+            | HostQuery::BroadcastTabList { .. }
+            | HostQuery::ServerSetServerLinks(_) => self.query_server(query),
+
+            HostQuery::ScoreboardAddObjective { .. }
+            | HostQuery::ScoreboardUpdateObjective { .. }
+            | HostQuery::ScoreboardRemoveObjective { .. }
+            | HostQuery::ScoreboardSetDisplaySlot { .. }
+            | HostQuery::ScoreboardUpdateScore { .. }
+            | HostQuery::ScoreboardAddScore { .. }
+            | HostQuery::ScoreboardRemoveScore { .. }
+            | HostQuery::ScoreboardResetEntityScores { .. }
+            | HostQuery::ScoreboardCreateTeam { .. }
+            | HostQuery::ScoreboardRemoveTeam { .. }
+            | HostQuery::ScoreboardUpdateTeam { .. }
+            | HostQuery::ScoreboardAddPlayerToTeam { .. }
+            | HostQuery::ScoreboardRemovePlayerFromTeam { .. }
+            | HostQuery::ScoreboardClearTeamPlayers { .. }
+            | HostQuery::ScoreboardGetTeams(_)
+            | HostQuery::ScoreboardGetTeam { .. }
+            | HostQuery::ScoreboardGetTeamPlayers { .. }
+            | HostQuery::ScoreboardGetPlayerTeam { .. }
+            | HostQuery::PlayerResetScoreboard(_) => self.query_scoreboard(query),
+
+            HostQuery::BossBarCreate { .. }
+            | HostQuery::BossBarGet(_)
+            | HostQuery::BossBarSetTitle { .. }
+            | HostQuery::BossBarSetHealth { .. }
+            | HostQuery::BossBarSetColor { .. }
+            | HostQuery::BossBarSetDivision { .. }
+            | HostQuery::BossBarSetMetadata { .. }
+            | HostQuery::BossBarAddPlayer { .. }
+            | HostQuery::BossBarRemovePlayer { .. }
+            | HostQuery::BossBarGetPlayers(_)
+            | HostQuery::BossBarRemoveAll(_) => self.query_boss_bar(query),
 
             HostQuery::IsOp(_)
             | HostQuery::GetOp(_)
@@ -200,7 +435,11 @@ impl Game {
             | HostQuery::WorldBorderSetDamageBuffer { .. }
             | HostQuery::WorldBorderSetDamageAmount { .. }
             | HostQuery::WorldBorderContains { .. }
-            | HostQuery::WorldBorderReset(_) => self.query_world(query),
+            | HostQuery::WorldBorderReset(_)
+            | HostQuery::WorldPlaySound { .. }
+            | HostQuery::WorldSpawnParticle { .. }
+            | HostQuery::WorldCreateExplosion { .. }
+            | HostQuery::WorldStrikeLightning { .. } => self.query_world(query),
 
             _ => self.query_player(query),
         }
@@ -268,6 +507,13 @@ impl Game {
             }
             HostQuery::BroadcastTabList { header, footer } => {
                 self.broadcast(&play::tab_list(&header, &footer));
+                HostReply::Unit
+            }
+            HostQuery::ServerSetServerLinks(links) => {
+                if let Some(packet) = build_server_links_packet(&links) {
+                    self.broadcast(&packet);
+                }
+                self.plugin_state.server_links = Some(links);
                 HostReply::Unit
             }
             _ => HostReply::Unavailable,
@@ -911,6 +1157,899 @@ impl Game {
                 );
                 HostReply::Unit
             }
+            HostQuery::WorldPlaySound { level, request } => {
+                if level >= self.shared.world.levels.len() {
+                    return HostReply::Unavailable;
+                }
+                let pos = request.pos.unwrap_or([0.0; 3]);
+                let seed = self.shared.world.levels[level]
+                    .sound_seeds
+                    .borrow_mut()
+                    .next_long();
+                if let Some(packet) = build_sound_packet(&request, pos, seed) {
+                    self.send_sound(
+                        &PlacedSound {
+                            range: None,
+                            level,
+                            position: pos,
+                            volume: request.volume,
+                            packet,
+                        },
+                        None,
+                    );
+                }
+                HostReply::Unit
+            }
+            HostQuery::WorldSpawnParticle { level, request } => {
+                if level >= self.shared.world.levels.len() {
+                    return HostReply::Unavailable;
+                }
+                if let Some(packet) = build_particle_packet(&request) {
+                    self.send_nearby_packet(level, request.pos, packet);
+                }
+                HostReply::Unit
+            }
+            HostQuery::WorldCreateExplosion {
+                level,
+                pos,
+                power,
+                create_fire,
+                interaction,
+            } => {
+                if level >= self.shared.world.levels.len() {
+                    return HostReply::Unavailable;
+                }
+                let interaction = match interaction {
+                    1 => Interaction::Block,
+                    2 => Interaction::Mob,
+                    3 => Interaction::Tnt,
+                    4 => Interaction::Trigger,
+                    _ => Interaction::Inert,
+                };
+                self.explode(
+                    level,
+                    Explosion {
+                        center: pos,
+                        radius: power,
+                        fire: create_fire,
+                        interaction,
+                        calculator: Calculator::Default,
+                        source: None,
+                        owner: None,
+                        silent: false,
+                        damage: None,
+                        wind: None,
+                        shaped: None,
+                    },
+                );
+                HostReply::Unit
+            }
+            HostQuery::WorldStrikeLightning {
+                level,
+                pos,
+                effect_only,
+            } => {
+                if level >= self.shared.world.levels.len() {
+                    return HostReply::Unavailable;
+                }
+                if let Some(kind) = entity_type_id("minecraft:lightning_bolt")
+                    && let Some(mut bolt) = create_entity(kind, self.shared.next_entity_id())
+                {
+                    bolt.snap_to(pos);
+                    if let Behavior::Lightning(state) = &mut bolt.behavior {
+                        state.visual_only = effect_only;
+                    }
+                    self.spawn_entity_seen(level, bolt, None);
+                }
+                HostReply::Unit
+            }
+            _ => HostReply::Unavailable,
+        }
+    }
+
+    fn send_world_scoreboard_packets(&self, packets: Vec<Vec<u8>>) {
+        for (id, _) in self.in_game() {
+            if self.plugin_state.player_scoreboards.contains_key(&id) {
+                continue;
+            }
+            let commands = &self.peers[&id].commands;
+            for packet in &packets {
+                send(commands, packet.clone());
+            }
+        }
+    }
+
+    fn ensure_player_scoreboard(
+        &mut self,
+        conn_id: ConnectionId,
+    ) -> Option<&mut PluginPlayerScoreboard> {
+        if self.player(conn_id).is_none() {
+            return None;
+        }
+        if !self.plugin_state.player_scoreboards.contains_key(&conn_id) {
+            if let Some(peer) = self.peers.get(&conn_id) {
+                let mut seen = Vec::new();
+                for slot in 0..SLOT_COUNT {
+                    if let Some(obj) = self.scoreboard.display_objective(slot)
+                        && !seen.iter().any(|existing| existing == obj)
+                    {
+                        seen.push(obj.to_owned());
+                        send(&peer.commands, play::remove_objective(obj));
+                    }
+                }
+                for team in self.scoreboard.teams() {
+                    send(&peer.commands, play::remove_team(&team.name));
+                }
+            }
+            self.plugin_state
+                .player_scoreboards
+                .insert(conn_id, PluginPlayerScoreboard::default());
+        }
+        self.plugin_state.player_scoreboards.get_mut(&conn_id)
+    }
+
+    fn send_to_peer(&self, conn_id: ConnectionId, packet: Vec<u8>) {
+        if let Some(peer) = self.peers.get(&conn_id) {
+            send(&peer.commands, packet);
+        }
+    }
+
+    fn query_scoreboard(&mut self, query: HostQuery) -> HostReply {
+        match query {
+            HostQuery::PlayerResetScoreboard(conn_id) => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                let Some(board) = self.plugin_state.player_scoreboards.remove(&conn_id) else {
+                    return HostReply::Unit;
+                };
+                if let Some(peer) = self.peers.get(&conn_id) {
+                    for obj in board.objectives {
+                        send(&peer.commands, play::remove_objective(&obj));
+                    }
+                    for team in board.teams.keys() {
+                        send(&peer.commands, play::remove_team(team));
+                    }
+                    for packet in self.scoreboard.join_packets() {
+                        send(&peer.commands, packet);
+                    }
+                }
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardAddObjective {
+                target: ScoreboardTarget::World(_),
+                name,
+                display_name,
+                render_type,
+                number_format,
+            } => {
+                let display_name = component_from_tag(&display_name);
+                let render_type = if render_type == 1 {
+                    RenderType::Hearts
+                } else {
+                    RenderType::Integer
+                };
+                let number_format = number_format.as_ref().map(format_from_wire);
+                if self.scoreboard.objective(&name).is_none() {
+                    self.scoreboard.add_objective(Objective {
+                        name,
+                        serial: 0,
+                        criteria: Criteria::dummy(),
+                        display_name,
+                        render_type,
+                        display_auto_update: false,
+                        number_format,
+                    });
+                } else {
+                    let mut out = Vec::new();
+                    self.scoreboard.modify_objective(
+                        &name,
+                        |obj| {
+                            obj.display_name = display_name;
+                            obj.render_type = render_type;
+                            obj.number_format = number_format;
+                        },
+                        &mut out,
+                    );
+                    self.send_world_scoreboard_packets(out);
+                }
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardAddObjective {
+                target: ScoreboardTarget::Player(conn_id),
+                name,
+                display_name,
+                render_type,
+                number_format,
+            } => {
+                let proto_fmt = number_format.as_ref().map(protocol_format_from_wire);
+                let display = play::ObjectiveDisplay {
+                    display_name: display_name.clone(),
+                    render_type,
+                    number_format: proto_fmt,
+                };
+                let Some(board) = self.ensure_player_scoreboard(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let packet = if board.objectives.insert(name.clone()) {
+                    play::add_objective(&name, &display)
+                } else {
+                    play::change_objective(&name, &display)
+                };
+                self.send_to_peer(conn_id, packet);
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardUpdateObjective {
+                target: ScoreboardTarget::World(_),
+                name,
+                display_name,
+                render_type,
+                number_format,
+            } => {
+                let display_name = component_from_tag(&display_name);
+                let render_type = if render_type == 1 {
+                    RenderType::Hearts
+                } else {
+                    RenderType::Integer
+                };
+                let number_format = number_format.as_ref().map(format_from_wire);
+                let mut out = Vec::new();
+                self.scoreboard.modify_objective(
+                    &name,
+                    |obj| {
+                        obj.display_name = display_name;
+                        obj.render_type = render_type;
+                        obj.number_format = number_format;
+                    },
+                    &mut out,
+                );
+                self.send_world_scoreboard_packets(out);
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardUpdateObjective {
+                target: ScoreboardTarget::Player(conn_id),
+                name,
+                display_name,
+                render_type,
+                number_format,
+            } => {
+                let proto_fmt = number_format.as_ref().map(protocol_format_from_wire);
+                let display = play::ObjectiveDisplay {
+                    display_name: display_name.clone(),
+                    render_type,
+                    number_format: proto_fmt,
+                };
+                let Some(board) = self.ensure_player_scoreboard(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                if board.objectives.contains(&name) {
+                    self.send_to_peer(conn_id, play::change_objective(&name, &display));
+                }
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardRemoveObjective {
+                target: ScoreboardTarget::World(_),
+                name,
+            } => {
+                let mut out = Vec::new();
+                self.scoreboard.remove_objective(&name, &mut out);
+                self.send_world_scoreboard_packets(out);
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardRemoveObjective {
+                target: ScoreboardTarget::Player(conn_id),
+                name,
+            } => {
+                let Some(board) = self.ensure_player_scoreboard(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                if board.objectives.remove(&name) {
+                    for slot in &mut board.display {
+                        if slot.as_deref() == Some(name.as_str()) {
+                            *slot = None;
+                        }
+                    }
+                    board.scores.retain(|(_, obj), _| obj != &name);
+                    self.send_to_peer(conn_id, play::remove_objective(&name));
+                }
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardSetDisplaySlot {
+                target: ScoreboardTarget::World(_),
+                slot,
+                objective,
+            } => {
+                if slot < SLOT_COUNT {
+                    let mut out = Vec::new();
+                    self.scoreboard
+                        .set_display_objective(slot, objective, &mut out);
+                    self.send_world_scoreboard_packets(out);
+                }
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardSetDisplaySlot {
+                target: ScoreboardTarget::Player(conn_id),
+                slot,
+                objective,
+            } => {
+                let Some(board) = self.ensure_player_scoreboard(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                if slot < SLOT_COUNT {
+                    board.display[slot].clone_from(&objective);
+                    let packet = play::set_display_objective(
+                        slot as i32,
+                        objective.as_deref().unwrap_or(""),
+                    );
+                    self.send_to_peer(conn_id, packet);
+                }
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardUpdateScore {
+                target: ScoreboardTarget::World(_),
+                entity,
+                objective,
+                value,
+                number_format,
+            } => {
+                let holder = Holder::named(&entity);
+                let mut out = Vec::new();
+                let mut access = self.scoreboard.access(&holder, &objective, true);
+                let _ = access.set(&mut self.scoreboard, value, &mut out);
+                access.set_number_format(
+                    &mut self.scoreboard,
+                    number_format.as_ref().map(format_from_wire),
+                    &mut out,
+                );
+                self.send_world_scoreboard_packets(out);
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardUpdateScore {
+                target: ScoreboardTarget::Player(conn_id),
+                entity,
+                objective,
+                value,
+                number_format,
+            } => {
+                let proto_fmt = number_format.as_ref().map(protocol_format_from_wire);
+                let packet =
+                    play::set_score(&entity, &objective, value, None, proto_fmt.as_ref());
+                let Some(board) = self.ensure_player_scoreboard(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                board
+                    .scores
+                    .insert((entity, objective), (value, number_format));
+                self.send_to_peer(conn_id, packet);
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardAddScore {
+                target: ScoreboardTarget::World(_),
+                entity,
+                objective,
+                delta,
+            } => {
+                let holder = Holder::named(&entity);
+                let mut out = Vec::new();
+                let mut access = self.scoreboard.access(&holder, &objective, true);
+                let new_val = access.add(&mut self.scoreboard, delta, &mut out).unwrap_or(0);
+                self.send_world_scoreboard_packets(out);
+                HostReply::I32(new_val)
+            }
+            HostQuery::ScoreboardAddScore {
+                target: ScoreboardTarget::Player(conn_id),
+                entity,
+                objective,
+                delta,
+            } => {
+                let Some(board) = self.ensure_player_scoreboard(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let (val, fmt) = board
+                    .scores
+                    .entry((entity.clone(), objective.clone()))
+                    .or_insert((0, None));
+                *val = val.wrapping_add(delta);
+                let new_val = *val;
+                let proto_fmt = fmt.as_ref().map(protocol_format_from_wire);
+                let packet =
+                    play::set_score(&entity, &objective, new_val, None, proto_fmt.as_ref());
+                self.send_to_peer(conn_id, packet);
+                HostReply::I32(new_val)
+            }
+            HostQuery::ScoreboardRemoveScore {
+                target: ScoreboardTarget::World(_),
+                entity,
+                objective,
+            } => {
+                if let Some(serial) = self.scoreboard.objective_serial(&objective) {
+                    let holder = Holder::named(&entity);
+                    let mut out = Vec::new();
+                    self.scoreboard
+                        .reset_single(holder.key(), &objective, serial, &mut out);
+                    self.send_world_scoreboard_packets(out);
+                }
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardRemoveScore {
+                target: ScoreboardTarget::Player(conn_id),
+                entity,
+                objective,
+            } => {
+                let Some(board) = self.ensure_player_scoreboard(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                board.scores.remove(&(entity.clone(), objective.clone()));
+                self.send_to_peer(conn_id, play::reset_score(&entity, Some(&objective)));
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardResetEntityScores {
+                target: ScoreboardTarget::World(_),
+                entity,
+            } => {
+                let mut out = Vec::new();
+                self.scoreboard.reset_all(&entity, &mut out);
+                self.send_world_scoreboard_packets(out);
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardResetEntityScores {
+                target: ScoreboardTarget::Player(conn_id),
+                entity,
+            } => {
+                let Some(board) = self.ensure_player_scoreboard(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                board.scores.retain(|(owner, _), _| owner != &entity);
+                self.send_to_peer(conn_id, play::reset_score(&entity, None));
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardCreateTeam {
+                target: ScoreboardTarget::World(_),
+                name,
+                settings,
+            } => {
+                let mut out = Vec::new();
+                if self.scoreboard.team(&name).is_some() {
+                    self.scoreboard.modify_team(
+                        &name,
+                        |team| apply_team_settings(team, &settings),
+                        &mut out,
+                    );
+                } else {
+                    self.scoreboard
+                        .add_team(team_settings_to_team(&name, &settings), &mut out);
+                }
+                self.send_world_scoreboard_packets(out);
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardCreateTeam {
+                target: ScoreboardTarget::Player(conn_id),
+                name,
+                settings,
+            } => {
+                let display = team_display_wire(&settings);
+                let Some(board) = self.ensure_player_scoreboard(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let packet = if let Some((existing, _)) = board.teams.get_mut(&name) {
+                    *existing = *settings;
+                    play::change_team(&name, &display)
+                } else {
+                    board.teams.insert(name.clone(), (*settings, Vec::new()));
+                    play::add_team(&name, &display, &[])
+                };
+                self.send_to_peer(conn_id, packet);
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardRemoveTeam {
+                target: ScoreboardTarget::World(_),
+                name,
+            } => {
+                let mut out = Vec::new();
+                self.scoreboard.remove_team(&name, &mut out);
+                self.send_world_scoreboard_packets(out);
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardRemoveTeam {
+                target: ScoreboardTarget::Player(conn_id),
+                name,
+            } => {
+                let Some(board) = self.ensure_player_scoreboard(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                if let Some((_, members)) = board.teams.remove(&name) {
+                    for member in members {
+                        board.player_teams.remove(&member);
+                    }
+                    self.send_to_peer(conn_id, play::remove_team(&name));
+                }
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardUpdateTeam {
+                target: ScoreboardTarget::World(_),
+                name,
+                settings,
+            } => {
+                let mut out = Vec::new();
+                self.scoreboard.modify_team(
+                    &name,
+                    |team| apply_team_settings(team, &settings),
+                    &mut out,
+                );
+                self.send_world_scoreboard_packets(out);
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardUpdateTeam {
+                target: ScoreboardTarget::Player(conn_id),
+                name,
+                settings,
+            } => {
+                let display = team_display_wire(&settings);
+                let Some(board) = self.ensure_player_scoreboard(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                if let Some((existing, _)) = board.teams.get_mut(&name) {
+                    *existing = *settings;
+                    self.send_to_peer(conn_id, play::change_team(&name, &display));
+                }
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardAddPlayerToTeam {
+                target: ScoreboardTarget::World(_),
+                team,
+                player,
+            } => {
+                let mut out = Vec::new();
+                self.scoreboard.add_to_team(&player, &team, &mut out);
+                self.send_world_scoreboard_packets(out);
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardAddPlayerToTeam {
+                target: ScoreboardTarget::Player(conn_id),
+                team,
+                player,
+            } => {
+                let Some(board) = self.ensure_player_scoreboard(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let mut packets = Vec::new();
+                if let Some(prev) = board.player_teams.remove(&player)
+                    && prev != team
+                    && let Some((_, prev_members)) = board.teams.get_mut(&prev)
+                {
+                    prev_members.retain(|m| m != &player);
+                    packets.push(play::leave_team(&prev, &player));
+                }
+                if let Some((_, members)) = board.teams.get_mut(&team) {
+                    if !members.contains(&player) {
+                        members.push(player.clone());
+                    }
+                    board.player_teams.insert(player.clone(), team.clone());
+                    packets.push(play::join_team(&team, &player));
+                }
+                for packet in packets {
+                    self.send_to_peer(conn_id, packet);
+                }
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardRemovePlayerFromTeam {
+                target: ScoreboardTarget::World(_),
+                team: _,
+                player,
+            } => {
+                let mut out = Vec::new();
+                self.scoreboard.remove_from_team(&player, &mut out);
+                self.send_world_scoreboard_packets(out);
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardRemovePlayerFromTeam {
+                target: ScoreboardTarget::Player(conn_id),
+                team,
+                player,
+            } => {
+                let Some(board) = self.ensure_player_scoreboard(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                if board.player_teams.get(&player).map(String::as_str) == Some(team.as_str()) {
+                    board.player_teams.remove(&player);
+                    if let Some((_, members)) = board.teams.get_mut(&team) {
+                        members.retain(|m| m != &player);
+                    }
+                    self.send_to_peer(conn_id, play::leave_team(&team, &player));
+                }
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardClearTeamPlayers {
+                target: ScoreboardTarget::World(_),
+                team,
+            } => {
+                let members: Vec<String> = self
+                    .scoreboard
+                    .team(&team)
+                    .map(|t| t.members().into_iter().map(str::to_owned).collect())
+                    .unwrap_or_default();
+                let mut out = Vec::new();
+                for member in members {
+                    self.scoreboard.remove_from_team(&member, &mut out);
+                }
+                self.send_world_scoreboard_packets(out);
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardClearTeamPlayers {
+                target: ScoreboardTarget::Player(conn_id),
+                team,
+            } => {
+                let Some(board) = self.ensure_player_scoreboard(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let members = board
+                    .teams
+                    .get_mut(&team)
+                    .map(|(_, m)| std::mem::take(m))
+                    .unwrap_or_default();
+                let mut packets = Vec::new();
+                for member in members {
+                    board.player_teams.remove(&member);
+                    packets.push(play::leave_team(&team, &member));
+                }
+                for packet in packets {
+                    self.send_to_peer(conn_id, packet);
+                }
+                HostReply::Unit
+            }
+            HostQuery::ScoreboardGetTeams(ScoreboardTarget::World(_)) => HostReply::Strings(
+                self.scoreboard
+                    .teams()
+                    .map(|team| team.name.clone())
+                    .collect(),
+            ),
+            HostQuery::ScoreboardGetTeams(ScoreboardTarget::Player(conn_id)) => {
+                let Some(board) = self.ensure_player_scoreboard(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                HostReply::Strings(board.teams.keys().cloned().collect())
+            }
+            HostQuery::ScoreboardGetTeam {
+                target: ScoreboardTarget::World(_),
+                name,
+            } => HostReply::TeamSettings(self.scoreboard.team(&name).map(|team| {
+                Box::new(ScoreboardTeamSettingsWire {
+                    display_name: super::component::encode(&team.display_name),
+                    friendly_fire: team.friendly_fire,
+                    see_friendly_invisibles: team.see_invisibles,
+                    nametag_visibility: team.name_tag_visibility as i32,
+                    collision_rule: team.collision_rule as i32,
+                    color: team.color.unwrap_or(15) as i32,
+                    prefix: super::component::encode(&team.prefix),
+                    suffix: super::component::encode(&team.suffix),
+                })
+            })),
+            HostQuery::ScoreboardGetTeam {
+                target: ScoreboardTarget::Player(conn_id),
+                name,
+            } => {
+                let Some(board) = self.ensure_player_scoreboard(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                HostReply::TeamSettings(
+                    board
+                        .teams
+                        .get(&name)
+                        .map(|(settings, _)| Box::new(settings.clone())),
+                )
+            }
+            HostQuery::ScoreboardGetTeamPlayers {
+                target: ScoreboardTarget::World(_),
+                team,
+            } => HostReply::Strings(
+                self.scoreboard
+                    .team(&team)
+                    .map(|t| t.members().into_iter().map(str::to_owned).collect())
+                    .unwrap_or_default(),
+            ),
+            HostQuery::ScoreboardGetTeamPlayers {
+                target: ScoreboardTarget::Player(conn_id),
+                team,
+            } => {
+                let Some(board) = self.ensure_player_scoreboard(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                HostReply::Strings(
+                    board
+                        .teams
+                        .get(&team)
+                        .map(|(_, members)| members.clone())
+                        .unwrap_or_default(),
+                )
+            }
+            HostQuery::ScoreboardGetPlayerTeam {
+                target: ScoreboardTarget::World(_),
+                player,
+            } => HostReply::OptString(self.scoreboard.team_of(&player).map(|t| t.name.clone())),
+            HostQuery::ScoreboardGetPlayerTeam {
+                target: ScoreboardTarget::Player(conn_id),
+                player,
+            } => {
+                let Some(board) = self.ensure_player_scoreboard(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                HostReply::OptString(board.player_teams.get(&player).cloned())
+            }
+            _ => HostReply::Unavailable,
+        }
+    }
+
+    fn query_boss_bar(&mut self, query: HostQuery) -> HostReply {
+        match query {
+            HostQuery::BossBarCreate {
+                id,
+                title,
+                color,
+                division,
+            } => {
+                self.plugin_state.plugin_boss_bars.insert(
+                    id,
+                    PluginBossBarState {
+                        title,
+                        health: 1.0,
+                        color,
+                        division,
+                        darken_sky: false,
+                        dragon_bar: false,
+                        create_fog: false,
+                        viewers: Vec::new(),
+                    },
+                );
+                HostReply::Unit
+            }
+            HostQuery::BossBarGet(id) => HostReply::BossBar(
+                self.plugin_state
+                    .plugin_boss_bars
+                    .get(&id)
+                    .map(|bar| {
+                        Box::new(BossBarSnapshot {
+                            title: bar.title.clone(),
+                            health: bar.health,
+                            color: bar.color,
+                            division: bar.division,
+                            darken_sky: bar.darken_sky,
+                            dragon_bar: bar.dragon_bar,
+                            create_fog: bar.create_fog,
+                        })
+                    }),
+            ),
+            HostQuery::BossBarSetTitle { id, title } => {
+                let Some(bar) = self.plugin_state.plugin_boss_bars.get_mut(&id) else {
+                    return HostReply::Unit;
+                };
+                bar.title = title.clone();
+                let viewers = bar.viewers.clone();
+                let packet = play::boss_bar_name(id, &title);
+                for viewer in viewers {
+                    self.send_to_peer(viewer, packet.clone());
+                }
+                HostReply::Unit
+            }
+            HostQuery::BossBarSetHealth { id, health } => {
+                let Some(bar) = self.plugin_state.plugin_boss_bars.get_mut(&id) else {
+                    return HostReply::Unit;
+                };
+                bar.health = health;
+                let viewers = bar.viewers.clone();
+                let packet = play::boss_bar_progress(id, health);
+                for viewer in viewers {
+                    self.send_to_peer(viewer, packet.clone());
+                }
+                HostReply::Unit
+            }
+            HostQuery::BossBarSetColor { id, color } => {
+                let Some(bar) = self.plugin_state.plugin_boss_bars.get_mut(&id) else {
+                    return HostReply::Unit;
+                };
+                bar.color = color;
+                let division = bar.division;
+                let viewers = bar.viewers.clone();
+                let packet = play::boss_bar_style(id, color, division);
+                for viewer in viewers {
+                    self.send_to_peer(viewer, packet.clone());
+                }
+                HostReply::Unit
+            }
+            HostQuery::BossBarSetDivision { id, division } => {
+                let Some(bar) = self.plugin_state.plugin_boss_bars.get_mut(&id) else {
+                    return HostReply::Unit;
+                };
+                bar.division = division;
+                let color = bar.color;
+                let viewers = bar.viewers.clone();
+                let packet = play::boss_bar_style(id, color, division);
+                for viewer in viewers {
+                    self.send_to_peer(viewer, packet.clone());
+                }
+                HostReply::Unit
+            }
+            HostQuery::BossBarSetMetadata {
+                id,
+                darken_sky,
+                dragon_bar,
+                create_fog,
+            } => {
+                let Some(bar) = self.plugin_state.plugin_boss_bars.get_mut(&id) else {
+                    return HostReply::Unit;
+                };
+                bar.darken_sky = darken_sky;
+                bar.dragon_bar = dragon_bar;
+                bar.create_fog = create_fog;
+                let props = boss_bar_properties_flags(bar);
+                let viewers = bar.viewers.clone();
+                let packet = play::boss_bar_properties(id, props);
+                for viewer in viewers {
+                    self.send_to_peer(viewer, packet.clone());
+                }
+                HostReply::Unit
+            }
+            HostQuery::BossBarAddPlayer { id, conn_id } => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unit;
+                }
+                let Some(bar) = self.plugin_state.plugin_boss_bars.get_mut(&id) else {
+                    return HostReply::Unit;
+                };
+                if !bar.viewers.contains(&conn_id) {
+                    bar.viewers.push(conn_id);
+                    let props = boss_bar_properties_flags(bar);
+                    let packet = play::add_boss_bar(
+                        id,
+                        &play::BossBarLook {
+                            name: &bar.title,
+                            progress: bar.health,
+                            color: bar.color,
+                            overlay: bar.division,
+                            properties: props,
+                        },
+                    );
+                    self.send_to_peer(conn_id, packet);
+                }
+                HostReply::Unit
+            }
+            HostQuery::BossBarRemovePlayer { id, conn_id } => {
+                let Some(bar) = self.plugin_state.plugin_boss_bars.get_mut(&id) else {
+                    return HostReply::Unit;
+                };
+                let before = bar.viewers.len();
+                bar.viewers.retain(|&v| v != conn_id);
+                if bar.viewers.len() != before {
+                    self.send_to_peer(conn_id, play::remove_boss_bar(id));
+                }
+                HostReply::Unit
+            }
+            HostQuery::BossBarGetPlayers(id) => {
+                let viewers = self
+                    .plugin_state
+                    .plugin_boss_bars
+                    .get(&id)
+                    .map(|bar| bar.viewers.clone())
+                    .unwrap_or_default();
+                let players = viewers
+                    .into_iter()
+                    .filter_map(|conn_id| {
+                        self.player(conn_id)
+                            .map(|p| self.player_snapshot_for(conn_id, p))
+                    })
+                    .collect();
+                HostReply::Players(players)
+            }
+            HostQuery::BossBarRemoveAll(id) => {
+                let Some(bar) = self.plugin_state.plugin_boss_bars.get_mut(&id) else {
+                    return HostReply::Unit;
+                };
+                let viewers = std::mem::take(&mut bar.viewers);
+                let packet = play::remove_boss_bar(id);
+                for viewer in viewers {
+                    self.send_to_peer(viewer, packet.clone());
+                }
+                HostReply::Unit
+            }
             _ => HostReply::Unavailable,
         }
     }
@@ -1351,6 +2490,481 @@ impl Game {
                     return HostReply::Unavailable;
                 };
                 player.update_abilities_live(&peer.commands, &update);
+                HostReply::Unit
+            }
+            HostQuery::PlayerSetServerLinks { conn_id, links } => {
+                let Some(peer) = self.peers.get(&conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                if !matches!(peer.listener, Listener::Play(_)) {
+                    return HostReply::Unavailable;
+                }
+                if let Some(packet) = build_server_links_packet(&links) {
+                    send(&peer.commands, packet);
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerPlaySound { conn_id, request } => {
+                let Some(player) = self.player(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let pos = request.pos.unwrap_or_else(|| player.position());
+                let level = player.level_index();
+                let seed = self.shared.world.levels[level]
+                    .sound_seeds
+                    .borrow_mut()
+                    .next_long();
+                if let Some(packet) = build_sound_packet(&request, pos, seed) {
+                    self.send_to_peer(conn_id, packet);
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerStopSound {
+                conn_id,
+                sound_name,
+                category,
+            } => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                if let Ok(packet) = play::stop_sound(sound_name.as_deref(), category) {
+                    self.send_to_peer(conn_id, packet);
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerSpawnParticles { conn_id, request } => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                if let Some(packet) = build_particle_packet(&request) {
+                    self.send_to_peer(conn_id, packet);
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerRespawn(conn_id) => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                let now = self.shared.millis(Moment::now());
+                self.respawn_from_plugin(conn_id, now);
+                HostReply::Unit
+            }
+            HostQuery::PlayerSetVelocity { conn_id, velocity } => {
+                let Some(peer) = self.peers.get_mut(&conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let Listener::Play(player) = &mut peer.listener else {
+                    return HostReply::Unavailable;
+                };
+                player.set_velocity_live(&peer.commands, velocity);
+                HostReply::Unit
+            }
+            HostQuery::PlayerApplyKnockback {
+                conn_id,
+                strength,
+                x,
+                z,
+            } => {
+                let Some(peer) = self.peers.get_mut(&conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let Listener::Play(player) = &mut peer.listener else {
+                    return HostReply::Unavailable;
+                };
+                player.apply_knockback_live(&peer.commands, strength, x, z);
+                HostReply::Unit
+            }
+            HostQuery::PlayerAddEffect { conn_id, effect } => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                let Some(id) = effect_id(&effect.effect_name) else {
+                    return HostReply::Unit;
+                };
+                let duration = if effect.duration == u32::MAX {
+                    INFINITE
+                } else {
+                    i32::try_from(effect.duration).unwrap_or(i32::MAX)
+                };
+                let mut instance = EffectInstance::new(
+                    id,
+                    duration,
+                    i32::from(effect.amplifier),
+                    effect.ambient,
+                    effect.show_particles,
+                );
+                instance.show_icon = effect.show_icon;
+                let mut others = Vec::new();
+                self.with_arena(conn_id, &mut others, |player, arena| {
+                    player.add_effect(instance, arena)
+                });
+                self.broadcast_from(conn_id, &others);
+                self.flush_signals(conn_id);
+                HostReply::Unit
+            }
+            HostQuery::PlayerRemoveEffect {
+                conn_id,
+                effect_name,
+            } => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                if let Some(id) = effect_id(&effect_name) {
+                    let mut others = Vec::new();
+                    self.with_arena(conn_id, &mut others, |player, arena| {
+                        player.remove_effect(id, arena)
+                    });
+                    self.broadcast_from(conn_id, &others);
+                    self.flush_signals(conn_id);
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerClearEffects(conn_id) => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                let mut others = Vec::new();
+                self.with_arena(conn_id, &mut others, |player, arena| {
+                    player.remove_all_effects(arena)
+                });
+                self.broadcast_from(conn_id, &others);
+                self.flush_signals(conn_id);
+                HostReply::Unit
+            }
+            HostQuery::PlayerHasEffect {
+                conn_id,
+                effect_name,
+            } => {
+                let Some(player) = self.player(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let has = effect_id(&effect_name).is_some_and(|id| player.has_effect(id));
+                HostReply::Bool(has)
+            }
+            HostQuery::PlayerGetEffect {
+                conn_id,
+                effect_name,
+            } => {
+                let Some(player) = self.player(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let found = effect_id(&effect_name).and_then(|id| player.effect_snapshot(id));
+                HostReply::StatusEffect(found)
+            }
+            HostQuery::PlayerGetActiveEffects(conn_id) => {
+                let Some(player) = self.player(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                HostReply::StatusEffects(player.effects_snapshot())
+            }
+            HostQuery::PlayerHidePlayer { viewer, target } => {
+                if self.player(viewer).is_none() || self.player(target).is_none() {
+                    return HostReply::Unavailable;
+                }
+                if viewer == target {
+                    return HostReply::Unit;
+                }
+                self.plugin_state
+                    .hidden_players
+                    .entry(viewer)
+                    .or_default()
+                    .insert(target);
+                if let Some(t) = self.player(target) {
+                    let (level, entity, uuid) = (t.level_index(), t.entity_id(), t.uuid());
+                    self.refresh_player_visibility(level, entity, viewer);
+                    self.send_to_peer(viewer, play::player_info_remove(&[uuid]));
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerShowPlayer { viewer, target } => {
+                if self.player(viewer).is_none() || self.player(target).is_none() {
+                    return HostReply::Unavailable;
+                }
+                if viewer == target {
+                    return HostReply::Unit;
+                }
+                if let Some(set) = self.plugin_state.hidden_players.get_mut(&viewer) {
+                    set.remove(&target);
+                }
+                let info_packets = self.player(target).map(|t| {
+                    let uuid = t.uuid();
+                    let level = t.level_index();
+                    let entity = t.entity_id();
+                    let add = play::player_info_add(&[t.entry()]).ok();
+                    let custom_tab = self
+                        .plugin_state
+                        .custom_tab_names
+                        .get(&target)
+                        .map(|tag| play::player_info_display_name(uuid, Some(tag)));
+                    (level, entity, add, custom_tab)
+                });
+                if let Some((level, entity, add, custom_tab)) = info_packets {
+                    if let Some(packet) = add {
+                        self.send_to_peer(viewer, packet);
+                    }
+                    if let Some(packet) = custom_tab {
+                        self.send_to_peer(viewer, packet);
+                    }
+                    self.refresh_player_visibility(level, entity, viewer);
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerCanSee { viewer, target } => {
+                if self.player(viewer).is_none() {
+                    return HostReply::Unavailable;
+                }
+                if self.player(target).is_none() {
+                    return HostReply::Bool(false);
+                }
+                HostReply::Bool(!self.plugin_state.is_player_hidden(viewer, target))
+            }
+            HostQuery::PlayerSetTime {
+                conn_id,
+                time,
+                relative,
+            } => {
+                let Some(player) = self.player(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let level = player.level_index();
+                self.plugin_state
+                    .player_times
+                    .insert(conn_id, (time, relative));
+                let world = &self.shared.world;
+                let clock_id = world
+                    .levels
+                    .get(level)
+                    .and_then(|l| l.dimension_type.default_clock)
+                    .and_then(|name| world.clocks.id_of(name))
+                    .unwrap_or(0);
+                if clock_id < world.clocks.states().len() {
+                    let state = world.clocks.state(clock_id);
+                    let total_ticks = if relative {
+                        state.total_ticks.wrapping_add(time as i64)
+                    } else {
+                        time as i64
+                    };
+                    let rate = if !relative || state.paused {
+                        0.0
+                    } else {
+                        state.rate
+                    };
+                    let packet = play::set_time(
+                        world.data.game_time,
+                        &[play::ClockUpdate {
+                            id: clock_id as i32,
+                            total_ticks,
+                            partial_tick: 0.0,
+                            rate,
+                        }],
+                    );
+                    self.send_to_peer(conn_id, packet);
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerResetTime(conn_id) => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                self.plugin_state.player_times.remove(&conn_id);
+                let packet = play::set_time(
+                    self.shared.world.data.game_time,
+                    &clock_updates(&self.shared.world),
+                );
+                self.send_to_peer(conn_id, packet);
+                HostReply::Unit
+            }
+            HostQuery::PlayerGetTime(conn_id) => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                HostReply::PlayerTime(self.plugin_state.player_times.get(&conn_id).copied())
+            }
+            HostQuery::PlayerSetWeather { conn_id, rain } => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                self.plugin_state.player_weathers.insert(conn_id, rain);
+                if rain {
+                    self.send_to_peer(conn_id, play::game_event(START_RAINING, 0.0));
+                    self.send_to_peer(conn_id, play::game_event(RAIN_LEVEL_CHANGE, 1.0));
+                } else {
+                    self.send_to_peer(conn_id, play::game_event(STOP_RAINING, 0.0));
+                    self.send_to_peer(conn_id, play::game_event(RAIN_LEVEL_CHANGE, 0.0));
+                    self.send_to_peer(conn_id, play::game_event(THUNDER_LEVEL_CHANGE, 0.0));
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerResetWeather(conn_id) => {
+                let Some(player) = self.player(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let level = player.level_index();
+                self.plugin_state.player_weathers.remove(&conn_id);
+                let sky = &self.shared.world.levels[level].weather;
+                if sky.is_raining() {
+                    self.send_to_peer(conn_id, play::game_event(START_RAINING, 0.0));
+                    self.send_to_peer(
+                        conn_id,
+                        play::game_event(RAIN_LEVEL_CHANGE, sky.rain_level()),
+                    );
+                    self.send_to_peer(
+                        conn_id,
+                        play::game_event(THUNDER_LEVEL_CHANGE, sky.thunder_level()),
+                    );
+                } else {
+                    self.send_to_peer(conn_id, play::game_event(STOP_RAINING, 0.0));
+                    self.send_to_peer(conn_id, play::game_event(RAIN_LEVEL_CHANGE, 0.0));
+                    self.send_to_peer(conn_id, play::game_event(THUNDER_LEVEL_CHANGE, 0.0));
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerGetWeather(conn_id) => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                HostReply::OptBool(self.plugin_state.player_weathers.get(&conn_id).copied())
+            }
+            HostQuery::PlayerSetCompassTarget { conn_id, pos } => {
+                let Some(player) = self.player(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let level = player.level_index();
+                let dim = self
+                    .shared
+                    .world
+                    .levels
+                    .get(level)
+                    .map(|l| l.name.clone())
+                    .unwrap_or_else(|| "minecraft:overworld".to_owned());
+                self.plugin_state.compass_targets.insert(conn_id, pos);
+                let block = [
+                    pos[0].floor() as i32,
+                    pos[1].floor() as i32,
+                    pos[2].floor() as i32,
+                ];
+                if let Ok(packet) =
+                    play::set_default_spawn_position(&dim, play::pack_position(block), 0.0, 0.0)
+                {
+                    self.send_to_peer(conn_id, packet);
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerGetCompassTarget(conn_id) => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                let pos = self
+                    .plugin_state
+                    .compass_targets
+                    .get(&conn_id)
+                    .copied()
+                    .unwrap_or_else(|| {
+                        let s = &self.shared.world.respawn_data;
+                        [f64::from(s.x), f64::from(s.y), f64::from(s.z)]
+                    });
+                HostReply::Position(pos)
+            }
+            HostQuery::PlayerSetRespawnLocation { conn_id, pos } => {
+                let Some(peer) = self.peers.get_mut(&conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let Listener::Play(player) = &mut peer.listener else {
+                    return HostReply::Unavailable;
+                };
+                let dim = self
+                    .shared
+                    .world
+                    .levels
+                    .get(player.level_index())
+                    .map(|l| l.name.clone())
+                    .unwrap_or_else(|| "minecraft:overworld".to_owned());
+                let block = [
+                    pos[0].floor() as i32,
+                    pos[1].floor() as i32,
+                    pos[2].floor() as i32,
+                ];
+                player.set_respawn_location_live(dim, block);
+                HostReply::Unit
+            }
+            HostQuery::PlayerGetRespawnLocation(conn_id) => {
+                let Some(player) = self.player(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                HostReply::OptPosition(player.respawn_location_snapshot())
+            }
+            HostQuery::PlayerSetTabListLatency { conn_id, latency } => {
+                let Some(uuid) = self.player(conn_id).map(PlayListener::uuid) else {
+                    return HostReply::Unavailable;
+                };
+                self.broadcast(&play::player_info_latency(&[(uuid, latency)]));
+                HostReply::Unit
+            }
+            HostQuery::PlayerSetTabListListed { conn_id, listed } => {
+                let Some(uuid) = self.player(conn_id).map(PlayListener::uuid) else {
+                    return HostReply::Unavailable;
+                };
+                self.broadcast(&play::player_info_listed(uuid, listed));
+                HostReply::Unit
+            }
+            HostQuery::PlayerSetTabListOrder { conn_id, order } => {
+                let Some(uuid) = self.player(conn_id).map(PlayListener::uuid) else {
+                    return HostReply::Unavailable;
+                };
+                self.broadcast(&play::player_info_list_order(uuid, order));
+                HostReply::Unit
+            }
+            HostQuery::PlayerSendResourcePack { conn_id, pack } => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                if let Ok(packet) =
+                    play::resource_pack_push(&calcite_protocol::configuration::ResourcePackPush {
+                        id: pack.id,
+                        url: &pack.url,
+                        hash: &pack.hash,
+                        required: pack.required,
+                        prompt: pack.prompt.as_ref(),
+                    })
+                {
+                    self.send_to_peer(conn_id, packet);
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerRemoveResourcePack { conn_id, id } => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                self.send_to_peer(conn_id, play::resource_pack_pop(Some(id)));
+                HostReply::Unit
+            }
+            HostQuery::PlayerClearResourcePacks(conn_id) => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                self.send_to_peer(conn_id, play::resource_pack_pop(None));
+                HostReply::Unit
+            }
+            HostQuery::PlayerSendGameEvent {
+                conn_id,
+                event,
+                value,
+            } => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                self.send_to_peer(conn_id, play::game_event(event, value));
+                HostReply::Unit
+            }
+            HostQuery::PlayerSendEntityStatus {
+                conn_id,
+                entity_id,
+                status,
+            } => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                self.send_to_peer(conn_id, play::entity_event(entity_id, status));
                 HostReply::Unit
             }
             _ => HostReply::Unavailable,

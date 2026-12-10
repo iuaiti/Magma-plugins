@@ -10,8 +10,8 @@ use crate::plugin::bindings::generated::pumpkin::plugin::command::SuggestionRequ
 use crate::plugin::bindings::generated::pumpkin::plugin::event::EventType;
 use crate::plugin::dynamic_event::PluginEvent;
 use crate::plugin::state::{
-    HostAction, OpSnapshot, PlayerSnapshot, PluginCommandArgValue, SenderSnapshot, ServerSnapshot,
-    StoredNbtTree,
+    HostAction, OpSnapshot, PlayerSnapshot, PluginCommandArgValue, ScoreboardTarget,
+    SenderSnapshot, ServerSnapshot, StoredNbtTree,
 };
 use crate::plugin::{PluginCommandError, PluginHost, PluginInfo, PluginSuggestionResult};
 
@@ -199,6 +199,80 @@ pub struct LivePlayerState {
     pub main_hand: i32,
     pub text_filtering: bool,
     pub server_listing: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum ScoreboardNumberFormatWire {
+    Blank,
+    Fixed(Tag),
+}
+
+#[derive(Debug, Clone)]
+pub struct ScoreboardTeamSettingsWire {
+    pub display_name: Tag,
+    pub friendly_fire: bool,
+    pub see_friendly_invisibles: bool,
+    pub nametag_visibility: i32,
+    pub collision_rule: i32,
+    pub color: i32,
+    pub prefix: Tag,
+    pub suffix: Tag,
+}
+
+#[derive(Debug, Clone)]
+pub struct BossBarSnapshot {
+    pub title: Tag,
+    pub health: f32,
+    pub color: i32,
+    pub division: i32,
+    pub darken_sky: bool,
+    pub dragon_bar: bool,
+    pub create_fog: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct SoundRequest {
+    pub sound_name: String,
+    pub is_custom: bool,
+    pub category: i32,
+    pub pos: Option<[f64; 3]>,
+    pub volume: f32,
+    pub pitch: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct ParticleRequest {
+    pub particle_name: String,
+    pub pos: [f64; 3],
+    pub offset: [f32; 3],
+    pub max_speed: f32,
+    pub count: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct StatusEffectWire {
+    pub effect_name: String,
+    pub duration: u32,
+    pub amplifier: u8,
+    pub ambient: bool,
+    pub show_particles: bool,
+    pub show_icon: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ServerLinkWire {
+    pub known_id: Option<i32>,
+    pub custom_label: Option<Tag>,
+    pub url: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ResourcePackRequest {
+    pub id: u128,
+    pub url: String,
+    pub hash: String,
+    pub required: bool,
+    pub prompt: Option<Tag>,
 }
 
 #[derive(Debug, Clone)]
@@ -464,6 +538,265 @@ pub enum HostQuery {
         conn_id: ConnectionId,
         update: Box<AbilitiesUpdate>,
     },
+    ScoreboardAddObjective {
+        target: ScoreboardTarget,
+        name: String,
+        display_name: Tag,
+        render_type: i32,
+        number_format: Option<ScoreboardNumberFormatWire>,
+    },
+    ScoreboardUpdateObjective {
+        target: ScoreboardTarget,
+        name: String,
+        display_name: Tag,
+        render_type: i32,
+        number_format: Option<ScoreboardNumberFormatWire>,
+    },
+    ScoreboardRemoveObjective {
+        target: ScoreboardTarget,
+        name: String,
+    },
+    ScoreboardSetDisplaySlot {
+        target: ScoreboardTarget,
+        slot: usize,
+        objective: Option<String>,
+    },
+    ScoreboardUpdateScore {
+        target: ScoreboardTarget,
+        entity: String,
+        objective: String,
+        value: i32,
+        number_format: Option<ScoreboardNumberFormatWire>,
+    },
+    ScoreboardAddScore {
+        target: ScoreboardTarget,
+        entity: String,
+        objective: String,
+        delta: i32,
+    },
+    ScoreboardRemoveScore {
+        target: ScoreboardTarget,
+        entity: String,
+        objective: String,
+    },
+    ScoreboardResetEntityScores {
+        target: ScoreboardTarget,
+        entity: String,
+    },
+    ScoreboardCreateTeam {
+        target: ScoreboardTarget,
+        name: String,
+        settings: Box<ScoreboardTeamSettingsWire>,
+    },
+    ScoreboardRemoveTeam {
+        target: ScoreboardTarget,
+        name: String,
+    },
+    ScoreboardUpdateTeam {
+        target: ScoreboardTarget,
+        name: String,
+        settings: Box<ScoreboardTeamSettingsWire>,
+    },
+    ScoreboardAddPlayerToTeam {
+        target: ScoreboardTarget,
+        team: String,
+        player: String,
+    },
+    ScoreboardRemovePlayerFromTeam {
+        target: ScoreboardTarget,
+        team: String,
+        player: String,
+    },
+    ScoreboardClearTeamPlayers {
+        target: ScoreboardTarget,
+        team: String,
+    },
+    ScoreboardGetTeams(ScoreboardTarget),
+    ScoreboardGetTeam {
+        target: ScoreboardTarget,
+        name: String,
+    },
+    ScoreboardGetTeamPlayers {
+        target: ScoreboardTarget,
+        team: String,
+    },
+    ScoreboardGetPlayerTeam {
+        target: ScoreboardTarget,
+        player: String,
+    },
+    PlayerResetScoreboard(ConnectionId),
+    BossBarCreate {
+        id: u128,
+        title: Tag,
+        color: i32,
+        division: i32,
+    },
+    BossBarGet(u128),
+    BossBarSetTitle {
+        id: u128,
+        title: Tag,
+    },
+    BossBarSetHealth {
+        id: u128,
+        health: f32,
+    },
+    BossBarSetColor {
+        id: u128,
+        color: i32,
+    },
+    BossBarSetDivision {
+        id: u128,
+        division: i32,
+    },
+    BossBarSetMetadata {
+        id: u128,
+        darken_sky: bool,
+        dragon_bar: bool,
+        create_fog: bool,
+    },
+    BossBarAddPlayer {
+        id: u128,
+        conn_id: ConnectionId,
+    },
+    BossBarRemovePlayer {
+        id: u128,
+        conn_id: ConnectionId,
+    },
+    BossBarGetPlayers(u128),
+    BossBarRemoveAll(u128),
+    WorldPlaySound {
+        level: usize,
+        request: Box<SoundRequest>,
+    },
+    WorldSpawnParticle {
+        level: usize,
+        request: Box<ParticleRequest>,
+    },
+    WorldCreateExplosion {
+        level: usize,
+        pos: [f64; 3],
+        power: f32,
+        create_fire: bool,
+        interaction: u8,
+    },
+    WorldStrikeLightning {
+        level: usize,
+        pos: [f64; 3],
+        effect_only: bool,
+    },
+    ServerSetServerLinks(Vec<ServerLinkWire>),
+    PlayerSetServerLinks {
+        conn_id: ConnectionId,
+        links: Vec<ServerLinkWire>,
+    },
+    PlayerPlaySound {
+        conn_id: ConnectionId,
+        request: Box<SoundRequest>,
+    },
+    PlayerStopSound {
+        conn_id: ConnectionId,
+        sound_name: Option<String>,
+        category: Option<i32>,
+    },
+    PlayerSpawnParticles {
+        conn_id: ConnectionId,
+        request: Box<ParticleRequest>,
+    },
+    PlayerRespawn(ConnectionId),
+    PlayerSetVelocity {
+        conn_id: ConnectionId,
+        velocity: [f64; 3],
+    },
+    PlayerApplyKnockback {
+        conn_id: ConnectionId,
+        strength: f64,
+        x: f64,
+        z: f64,
+    },
+    PlayerAddEffect {
+        conn_id: ConnectionId,
+        effect: StatusEffectWire,
+    },
+    PlayerRemoveEffect {
+        conn_id: ConnectionId,
+        effect_name: String,
+    },
+    PlayerClearEffects(ConnectionId),
+    PlayerHasEffect {
+        conn_id: ConnectionId,
+        effect_name: String,
+    },
+    PlayerGetEffect {
+        conn_id: ConnectionId,
+        effect_name: String,
+    },
+    PlayerGetActiveEffects(ConnectionId),
+    PlayerHidePlayer {
+        viewer: ConnectionId,
+        target: ConnectionId,
+    },
+    PlayerShowPlayer {
+        viewer: ConnectionId,
+        target: ConnectionId,
+    },
+    PlayerCanSee {
+        viewer: ConnectionId,
+        target: ConnectionId,
+    },
+    PlayerSetTime {
+        conn_id: ConnectionId,
+        time: u64,
+        relative: bool,
+    },
+    PlayerResetTime(ConnectionId),
+    PlayerGetTime(ConnectionId),
+    PlayerSetWeather {
+        conn_id: ConnectionId,
+        rain: bool,
+    },
+    PlayerResetWeather(ConnectionId),
+    PlayerGetWeather(ConnectionId),
+    PlayerSetCompassTarget {
+        conn_id: ConnectionId,
+        pos: [f64; 3],
+    },
+    PlayerGetCompassTarget(ConnectionId),
+    PlayerSetRespawnLocation {
+        conn_id: ConnectionId,
+        pos: [f64; 3],
+    },
+    PlayerGetRespawnLocation(ConnectionId),
+    PlayerSetTabListLatency {
+        conn_id: ConnectionId,
+        latency: i32,
+    },
+    PlayerSetTabListListed {
+        conn_id: ConnectionId,
+        listed: bool,
+    },
+    PlayerSetTabListOrder {
+        conn_id: ConnectionId,
+        order: i32,
+    },
+    PlayerSendResourcePack {
+        conn_id: ConnectionId,
+        pack: Box<ResourcePackRequest>,
+    },
+    PlayerRemoveResourcePack {
+        conn_id: ConnectionId,
+        id: u128,
+    },
+    PlayerClearResourcePacks(ConnectionId),
+    PlayerSendGameEvent {
+        conn_id: ConnectionId,
+        event: u8,
+        value: f32,
+    },
+    PlayerSendEntityStatus {
+        conn_id: ConnectionId,
+        entity_id: i32,
+        status: u8,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -478,6 +811,8 @@ pub enum HostReply {
     U32(u32),
     U64(u64),
     String(String),
+    OptString(Option<String>),
+    Strings(Vec<String>),
     Result(Result<(), String>),
     ServerSummary(Box<ServerSummary>),
     Player(Option<PlayerSnapshot>),
@@ -496,6 +831,13 @@ pub enum HostReply {
     CustomData(Option<Box<StoredNbtTree>>),
     Border(Box<BorderSnapshot>),
     PlayerState(Option<Box<LivePlayerState>>),
+    TeamSettings(Option<Box<ScoreboardTeamSettingsWire>>),
+    BossBar(Option<Box<BossBarSnapshot>>),
+    StatusEffect(Option<StatusEffectWire>),
+    StatusEffects(Vec<StatusEffectWire>),
+    PlayerTime(Option<(u64, bool)>),
+    Position([f64; 3]),
+    OptPosition(Option<[f64; 3]>),
 }
 
 #[derive(Clone, Debug, Default)]
