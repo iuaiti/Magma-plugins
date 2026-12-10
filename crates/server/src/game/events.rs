@@ -6,7 +6,7 @@ use calcite_protocol::play::Serverbound;
 
 use super::configuration::{ConfigurationListener, Reply};
 use super::login::LoginListener;
-use super::play::{self, Handled, StoreFacts, packet_report};
+use super::play::{self, Handled, PlayListener, StoreFacts, packet_report};
 use super::{Game, Listener, Peer};
 use crate::game::commands::CommandSource;
 use crate::messages::Event;
