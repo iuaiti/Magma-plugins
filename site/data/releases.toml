@@ -1,0 +1,116 @@
+# The builds the downloads page offers. After changing this file, run `python tools/downloads.py`,
+# which writes the version and platform choices and the build list into downloads.html.
+# Each file is served from the R2 bucket calcite-downloads at downloads/<build>/<file>.
+
+# The platforms a build can be downloaded for, in the order the platform choice lists them.
+[[platforms]]
+id = "linux"
+name = "Linux"
+runs-on = "Linux x86_64 with glibc 2.17 or newer, like CentOS 7 or Ubuntu 20.04"
+file = "calcite-server"
+
+[[platforms]]
+id = "windows"
+name = "Windows"
+runs-on = "Windows 10 or newer, x86_64"
+file = "calcite-server.exe"
+
+[[platforms]]
+id = "linux-arm64"
+name = "Linux ARM (experimental)"
+runs-on = "64-bit ARM Linux with glibc 2.17 or newer, like a Raspberry Pi 4 or 5 or an Oracle Cloud Ampere server"
+file = "calcite-server-arm64"
+
+# One entry per build, newest first. name is what the page shows, published is false to show
+# Coming soon instead of the download until the files are in R2, channel is Release or Beta,
+# minecraft is the Minecraft: Java Edition version it serves, summary is the sentence shown when
+# the build is opened, changes lists what is new since the build before it, and each
+# [builds.files.<platform>] gives that file's size in bytes, as tools/dist.sh prints it.
+
+[[builds]]
+build = "beta-3.2"
+name = "Calcite beta 3.2"
+published = true
+channel = "Beta"
+minecraft = "26.3"
+date = 2026-12-09
+summary = "Explorer maps fill in as you explore."
+changes = [
+  "Explorer maps from cartographers and chests now fill in as you walk and show where you are, in your hand and in item frames. Before, only maps made from an empty map did.",
+  "The loom's banner slot and pillagers picking up banners now accept exactly the items vanilla treats as banners. Before, they used the banners item tag, so a datapack that changed that tag changed what they took.",
+  "Updated two libraries that had security advisories.",
+]
+[builds.files.linux]
+size = 53871368
+[builds.files.windows]
+size = 43427328
+[builds.files.linux-arm64]
+size = 41511656
+
+[[builds]]
+build = "beta-3.1"
+name = "Calcite beta 3.1"
+published = true
+channel = "Beta"
+minecraft = "26.3"
+date = 2026-12-08
+summary = "Fixes the crash right after loading advancements on many processors."
+changes = [
+  "The Windows build no longer crashes with an illegal instruction error right after Loaded 1866 advancements. Beta 3 only ran on processors with AVX-512, which most Intel processors since 12th gen lack.",
+  "The Linux build no longer needs a processor with AVX2, which it crashed without at the same point.",
+  "Calcite now runs on any 64-bit x86 processor from about 2009 on.",
+]
+[builds.files.linux]
+size = 53964096
+[builds.files.windows]
+size = 43429888
+[builds.files.linux-arm64]
+size = 41504552
+
+[[builds]]
+build = "beta-3"
+name = "Calcite beta 3"
+published = true
+channel = "Beta"
+minecraft = "26.3"
+date = 2026-12-08
+summary = "Fewer antivirus warnings on Windows and steadier logins."
+changes = [
+  "The Windows build no longer reads other programs' memory or lists every running process, which made some antivirus tools flag it.",
+  "Logins no longer time out fetching Mojang's public keys on networks with broken IPv6, since Calcite now connects over IPv4 first like Java.",
+]
+[builds.files.linux]
+size = 54060448
+[builds.files.linux-arm64]
+size = 41504552
+
+[[builds]]
+build = "beta-2"
+name = "Calcite beta 2"
+published = true
+channel = "Beta"
+minecraft = "26.3"
+date = 2026-12-06
+summary = "Faster redstone, quicker starts and shorter lag spikes."
+changes = [
+  "Redstone dust updates in about half the time.",
+  "A new world reaches Done in about 0.5 s instead of 1.3 s.",
+  "Restarts are about 15% faster and /reload about 25% faster, since datapacks are read on every core.",
+  "The slowest ticks are about 10% shorter.",
+  "The locator bar costs about 30% less with many players online.",
+  "execute if entity, /kill and reading player data with /data do less work.",
+  "Bats, allays, bees, parrots, phantoms and ghasts no longer get pushed twice by flowing water in one tick.",
+]
+[builds.files.linux]
+size = 56142728
+
+[[builds]]
+build = "beta-1"
+name = "Calcite beta 1"
+published = true
+channel = "Beta"
+minecraft = "26.3"
+date = 2026-11-30
+summary = "The first public build."
+[builds.files.linux]
+size = 56031576

@@ -105,6 +105,8 @@ impl ChunkMap {
         let requested = requests.into_iter().map(|(target, status)| (self.level(target), target, status));
         let full = targets.into_iter().map(|(level, target)| (level, target, ChunkStatus::Full));
         let all: Vec<(u8, ChunkPos, ChunkStatus)> = full.chain(requested).collect();
+        let tasks: crate::world::pos_hash::PosSet<(ChunkPos, ChunkStatus)> = all.iter().map(|&(_, target, status)| (target, status)).collect();
+        self.needs_generation.retain(|task, _| tasks.contains(task));
         for (level, target, status) in all {
             if self.can_generate && self.needs_generation(target, status) {
                 self.demand_generation(&mut wanted, level, target, status);
@@ -118,7 +120,15 @@ impl ChunkMap {
         for pos in around(target, loading) {
             self.request_read(pos);
         }
-        around(target, loading).all(|pos| self.holders.get(&pos).is_some_and(|holder| holder.is_read())) && !self.loads_without_generation(target, status)
+        if !around(target, loading).all(|pos| self.holders.get(&pos).is_some_and(|holder| holder.is_read())) {
+            return false;
+        }
+        if let Some(&decided) = self.needs_generation.get(&(target, status)) {
+            return decided;
+        }
+        let decided = !self.loads_without_generation(target, status);
+        self.needs_generation.insert((target, status), decided);
+        decided
     }
 
     fn demand_generation(&mut self, wanted: &mut crate::world::pos_hash::PosMap<ChunkPos, (u8, ChunkStatus)>, level: u8, target: ChunkPos, status: ChunkStatus) {

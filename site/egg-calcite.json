@@ -1,0 +1,53 @@
+{
+    "meta": {
+        "version": "PTDL_v2",
+        "update_url": null
+    },
+    "exported_at": "2026-12-08T00:00:00+00:00",
+    "name": "Calcite",
+    "author": "contact@commonpowered.com",
+    "description": "Calcite, a Minecraft: Java Edition server built from scratch that plays like vanilla on less hardware. It is one native program, so it needs no Java.",
+    "features": [
+        "eula"
+    ],
+    "docker_images": {
+        "Debian": "ghcr.io/pterodactyl/yolks:debian"
+    },
+    "file_denylist": [],
+    "startup": "./calcite-server nogui",
+    "config": {
+        "files": "{\n    \"server.properties\": {\n        \"parser\": \"properties\",\n        \"find\": {\n            \"server-ip\": \"0.0.0.0\",\n            \"server-port\": \"{{server.build.default.port}}\",\n            \"query.port\": \"{{server.build.default.port}}\"\n        }\n    }\n}",
+        "startup": "{\n    \"done\": \")! For help, type \"\n}",
+        "logs": "{}",
+        "stop": "stop"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!/bin/bash\nset -euo pipefail\ncd /mnt/server\ncase \"$(uname -m)\" in\n  x86_64) url=${DOWNLOAD_URL} ;;\n  aarch64) url=${ARM_DOWNLOAD_URL} ;;\n  *) echo \"Calcite has no build for $(uname -m)\" >&2; exit 1 ;;\nesac\ncurl -fsSL -o calcite-server \"$url\"\nchmod +x calcite-server\n",
+            "container": "ghcr.io/parkervcp/installers:debian",
+            "entrypoint": "bash"
+        }
+    },
+    "variables": [
+        {
+            "name": "Download URL",
+            "description": "Where the installer downloads the Linux x86_64 build of Calcite. Reinstalling the server downloads it again, which updates it.",
+            "env_variable": "DOWNLOAD_URL",
+            "default_value": "https://calcite.commonpowered.com/downloads/calcite-server-linux-x86_64",
+            "user_viewable": false,
+            "user_editable": false,
+            "rules": "required|url",
+            "field_type": "text"
+        },
+        {
+            "name": "ARM download URL",
+            "description": "Where the installer downloads the Linux ARM build of Calcite on ARM nodes. Reinstalling the server downloads it again, which updates it.",
+            "env_variable": "ARM_DOWNLOAD_URL",
+            "default_value": "https://calcite.commonpowered.com/downloads/calcite-server-linux-aarch64",
+            "user_viewable": false,
+            "user_editable": false,
+            "rules": "required|url",
+            "field_type": "text"
+        }
+    ]
+}

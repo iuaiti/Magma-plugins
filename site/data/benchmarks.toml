@@ -1,0 +1,190 @@
+# The benchmarks page (benchmarks.html), written by `python tools/benchmarks.py`.
+# Every value is a measurement from the build server named on the page, never an estimate,
+# and lower is better for every metric. Each row has vanilla and Calcite, and paper and fabric
+# where those servers can run the test (fabric is the Moonrise set in tools/rivals.txt).
+# Each [[benchmarks.groups]] is one panel of bars. A group with one row shows that row, labelled
+# by its `label`; a group with several rows (one per server) shows them combined by `combine`
+# (sum, mean or max) and labelled by `combined`. Each panel compares Calcite with the best server
+# the visitor has switched on, from the values as shown, saying "3.8× <better> Vanilla" when
+# Calcite wins and "1.1× <worse> Fabric" when it loses. `missing` is the text shown for a server
+# the test can't run on.
+# `scene` draws the test beside its title in blocks of `cell` pixels, every count exact, in a tile of one
+# height so switching tests never moves the page: "servers" stacks each server's `bots` in rows of
+# `columns` on a slab, "blocks" lays `count` blocks in rows of `columns`, and "map" grids Calcite's world map (images/world-map.png) into `chunks` by `chunks` squares.
+# The title (without the accent) names the test in the page's selector.
+# Each line in [about] shows when a visitor points at that server's switch, saying how it ran.
+# Measured on 24 November 2026, each value the median of five runs; Calcite's figures were re-measured on 25 November
+# in five Calcite-only rounds of all four tests with the release build that ships (tools/dist.sh: PGO and BOLT).
+
+# Each line in [logos] is the picture shown before that server's name, a file under site/; a server
+# without one gets a dot in its bar colour. Paper's file is PaperMC's logomark exactly as published at
+# assets.papermc.io, whose terms forbid changing it; vanilla and Fabric have no logo licensed for this.
+
+[logos]
+calcite = "images/logo.svg"
+paper = "images/paper-logo.svg"
+
+[about]
+paper = "Running its default settings."
+fabric = "Running Lithium, FerriteCore, Krypton, Moonrise, ModernFix, Structure Layout Optimizer and Jasione."
+
+[[benchmarks]]
+id = "hosting"
+scene = { kind = "servers", bots = [20, 15, 10, 5, 5], columns = 5, cell = 12 }
+title = "Five servers"
+accent = "on one machine"
+setup = "Five servers ran side by side, each with its own bots walking a flat world. That's how hosts usually fit lots of small servers on one machine."
+
+[[benchmarks.groups]]
+id = "tick"
+name = "Average tick"
+better = "shorter ticks than"
+worse = "longer ticks than"
+combine = "mean"
+combined = "Average of the five servers"
+unit = "ms"
+decimals = 1
+rows = [
+  { label = "20 players", vanilla = 25.7, calcite = 10.6, paper = 14.6, fabric = 15.0 },
+  { label = "15 players", vanilla = 25.0, calcite = 9.5, paper = 12.9, fabric = 12.9 },
+  { label = "10 players", vanilla = 23.3, calcite = 9.0, paper = 12.6, fabric = 13.1 },
+  { label = "5 players", vanilla = 16.9, calcite = 5.8, paper = 8.7, fabric = 8.2 },
+  { label = "5 players", vanilla = 16.7, calcite = 5.9, paper = 9.0, fabric = 8.2 },
+]
+
+[[benchmarks.groups]]
+id = "spikes"
+name = "Worst tick"
+better = "smaller lag spikes than"
+worse = "bigger lag spikes than"
+combine = "max"
+combined = "Worst of the five servers"
+unit = "ms"
+decimals = 0
+rows = [
+  { label = "20 players", vanilla = 92, calcite = 9, paper = 50, fabric = 53 },
+  { label = "15 players", vanilla = 81, calcite = 9, paper = 41, fabric = 41 },
+  { label = "10 players", vanilla = 80, calcite = 9, paper = 48, fabric = 53 },
+  { label = "5 players", vanilla = 73, calcite = 9, paper = 44, fabric = 45 },
+  { label = "5 players", vanilla = 72, calcite = 9, paper = 44, fabric = 50 },
+]
+
+[[benchmarks.groups]]
+id = "memory"
+name = "Memory"
+better = "less memory than"
+worse = "more memory than"
+combine = "sum"
+combined = "All five servers together"
+unit = "MB"
+decimals = 0
+rows = [
+  { label = "20 players", vanilla = 960, calcite = 401, paper = 1445, fabric = 1164 },
+  { label = "15 players", vanilla = 979, calcite = 375, paper = 1401, fabric = 1097 },
+  { label = "10 players", vanilla = 1287, calcite = 361, paper = 1405, fabric = 1136 },
+  { label = "5 players", vanilla = 834, calcite = 335, paper = 1387, fabric = 1066 },
+  { label = "5 players", vanilla = 831, calcite = 330, paper = 1340, fabric = 982 },
+]
+
+[[benchmarks]]
+id = "players"
+scene = { kind = "blocks", count = 50, columns = 10, cell = 18 }
+title = "50 players"
+accent = "on one server"
+setup = "Fifty bots joined a normal world and walked into new land for a minute, while the mobs around them grew to about 700."
+
+[[benchmarks.groups]]
+id = "tick"
+name = "Average tick"
+better = "shorter ticks than"
+worse = "longer ticks than"
+unit = "ms"
+decimals = 0
+rows = [{ label = "Average over a minute", vanilla = 13, calcite = 8, paper = 8, fabric = 9 }]
+
+[[benchmarks.groups]]
+id = "cpu"
+name = "CPU"
+better = "less CPU than"
+worse = "more CPU than"
+unit = "% of a core"
+decimals = 0
+rows = [{ label = "Average over a minute", vanilla = 156, calcite = 37, paper = 106, fabric = 92 }]
+
+[[benchmarks.groups]]
+id = "memory"
+name = "Memory"
+better = "less memory than"
+worse = "more memory than"
+unit = "MB"
+decimals = 0
+rows = [{ label = "After a full garbage collection", vanilla = 1315, calcite = 590, paper = 1564, fabric = 1253 }]
+
+[[benchmarks]]
+id = "chunks"
+scene = { kind = "map", chunks = 32, cell = 6 }
+title = "1,024 chunks"
+accent = "from scratch"
+setup = "Each server force-loaded the same 32 by 32 square of chunks in a brand new world, so every chunk had to be generated."
+
+[[benchmarks.groups]]
+id = "time"
+name = "Time"
+better = "faster than"
+worse = "slower than"
+unit = "s"
+decimals = 1
+rows = [{ label = "All 1,024 chunks", vanilla = 20.1, calcite = 5.0, paper = 30.1, fabric = 30.1 }]
+
+[[benchmarks.groups]]
+id = "cpu"
+name = "CPU"
+better = "less CPU than"
+worse = "more CPU than"
+unit = "s"
+decimals = 1
+rows = [{ label = "All cores together", vanilla = 79.5, calcite = 22.2, paper = 80.3, fabric = 60.5 }]
+
+[[benchmarks.groups]]
+id = "memory"
+name = "Memory"
+better = "less memory than"
+worse = "more memory than"
+unit = "MB"
+decimals = 0
+rows = [{ label = "At the peak", vanilla = 986, calcite = 467, paper = 1344, fabric = 1051 }]
+
+[[benchmarks.groups]]
+id = "one"
+name = "One chunk"
+better = "faster than"
+worse = "slower than"
+unit = "ms"
+decimals = 1
+missing = "Not measured"
+rows = [{ label = "Start to finish", calcite = 7.3, vanilla = 15.5 }]
+
+[[benchmarks]]
+id = "mobs"
+scene = { kind = "blocks", count = 2000, columns = 50, cell = 3 }
+title = "2,000 mobs"
+accent = "in one world"
+setup = "We summoned 2,000 mobs into a flat world and kept their chunks loaded for a minute."
+
+[[benchmarks.groups]]
+id = "memory"
+name = "Memory"
+better = "less memory than"
+worse = "more memory than"
+unit = "MB"
+decimals = 0
+rows = [{ label = "After a full garbage collection", vanilla = 812, calcite = 273, paper = 1256, fabric = 847 }]
+
+[[benchmarks.groups]]
+id = "cpu"
+name = "CPU"
+better = "less CPU than"
+worse = "more CPU than"
+unit = "% of a core"
+decimals = 0
+rows = [{ label = "Average over a minute", vanilla = 52, calcite = 20, paper = 21, fabric = 26 }]

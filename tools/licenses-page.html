@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Calcite third-party licenses</title>
+  <meta name="description" content="The licenses of the code and libraries built into Calcite.">
+  <link rel="icon" href="./images/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="./fonts/poppins-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./fonts/poppins-500-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./fonts/poppins-600-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./fonts.css">
+  <link rel="stylesheet" href="./tokens.css">
+  <link rel="stylesheet" href="./base.css">
+  <link rel="stylesheet" href="./style.css">
+  <script>try { const theme = localStorage.getItem("theme"); if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme; } catch {}</script>
+</head>
+<body>
+  <header class="topbar"></header>
+
+  <main>
+    <section class="legal" aria-labelledby="licenses-title">
+      <div class="container legal-text legal-text--wide">
+        <h1 id="licenses-title">Third-party licenses</h1>
+        <p class="legal-lead">Calcite is built on other people's work. Each part keeps its own license.</p>
+
+        <h2>Adapted code</h2>
+        <div class="credits">
+{{adapted}}
+        </div>
+
+        <h2>Rust libraries</h2>
+        <div class="folds">
+{{libraries}}
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer"></footer>
+
+  <script src="./site.js" defer></script>
+</body>
+</html>

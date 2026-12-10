@@ -1,0 +1,8 @@
+# The support page's settings. After changing this file, run `python tools/support.py`,
+# which writes both options into support.html. Leave a link empty to hide its option.
+
+# The Ko-fi page for tips, once or monthly.
+kofi = "https://ko-fi.com/tinux"
+
+# Where companies sign up as monthly sponsors. Point it at the sponsor tier on Ko-fi once it exists.
+company = "https://ko-fi.com/tinux"

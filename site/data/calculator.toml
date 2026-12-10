@@ -1,0 +1,59 @@
+# The calculator page (calculator.html), written by `python tools/calculator.py`.
+# Each [[loads]] is one players-per-server choice with what one server used, measured on the
+# build server (median of five runs; vanilla on 2026-11-24, Calcite on 2026-11-25 with the shipped PGO and BOLT build): resident memory in MB (vanilla's read
+# right after a full garbage collection) and CPU in percent of one core. 5 to 20 players come
+# from the five-server hosting run (the two 5-player servers averaged), 50 from the
+# single-server players run. No value is interpolated.
+
+# Memory left for the operating system before any server, in MB.
+reserve_mb = 1024
+# How much of the cores the servers may use together, from 0 to 1.
+cpu_fill = 0.8
+
+[memory]
+min_gb = 2
+max_gb = 64
+start_gb = 16
+
+[cores]
+min = 1
+max = 32
+start = 6
+
+[players]
+start = 10
+
+[[loads]]
+players = 5
+calcite_mb = 333
+calcite_cpu = 16
+vanilla_mb = 832
+vanilla_cpu = 55
+
+[[loads]]
+players = 10
+calcite_mb = 361
+calcite_cpu = 23
+vanilla_mb = 1287
+vanilla_cpu = 74
+
+[[loads]]
+players = 15
+calcite_mb = 375
+calcite_cpu = 25
+vanilla_mb = 979
+vanilla_cpu = 89
+
+[[loads]]
+players = 20
+calcite_mb = 401
+calcite_cpu = 28
+vanilla_mb = 960
+vanilla_cpu = 98
+
+[[loads]]
+players = 50
+calcite_mb = 590
+calcite_cpu = 37
+vanilla_mb = 1315
+vanilla_cpu = 156
