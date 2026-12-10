@@ -361,6 +361,7 @@ pub struct PluginState {
 }
 
 impl PluginState {
+    #[cfg(test)]
     pub fn new(
         plugin_name: String,
         host_data_dir: Option<&Path>,

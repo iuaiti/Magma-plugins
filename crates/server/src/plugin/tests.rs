@@ -1105,6 +1105,5 @@ fn wasi_compat_mount_is_read_only_redacted_isolated_and_preserves_data() {
         );
     }
 
-    drop(fs_view);
     let _ = std::fs::remove_dir_all(&root);
 }

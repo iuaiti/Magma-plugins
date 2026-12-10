@@ -161,8 +161,10 @@ mod tests {
     );
 
     fn decode_hex(hex: &str) -> Vec<u8> {
-        hex.as_bytes()
-            .chunks_exact(2)
+        let (chunks, rem) = hex.as_bytes().as_chunks::<2>();
+        assert!(rem.is_empty(), "hex input must have even length");
+        chunks
+            .iter()
             .map(|pair| {
                 let s = std::str::from_utf8(pair).expect("ascii hex");
                 u8::from_str_radix(s, 16).expect("valid hex byte")
@@ -486,6 +488,13 @@ mod tests {
             let id = reader.varint().expect("disconnect packet id");
             assert_eq!(id, clientbound::LOGIN_DISCONNECT);
         }
+
+        calcite_data::install_game_files(calcite_data::GameFiles {
+            vanilla: Vec::new(),
+            features: Vec::new(),
+            structures: Vec::new(),
+            translations: Vec::new(),
+        });
 
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()

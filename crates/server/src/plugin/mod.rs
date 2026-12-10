@@ -390,6 +390,7 @@ impl PluginHost {
         collected
     }
 
+    #[cfg(test)]
     pub fn load_bytes(
         &mut self,
         label: &str,
