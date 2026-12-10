@@ -120,10 +120,8 @@ pub fn define_unknown_imports_as_traps_preserving_wasi(
                 ComponentItem::ComponentInstance(inst_ty) => {
                     record_instance_resources(engine, inst_ty, &mut seen_resources);
                 }
-                ComponentItem::Resource(rty) => {
-                    if !seen_resources.contains(rty) {
-                        seen_resources.push(*rty);
-                    }
+                ComponentItem::Resource(rty) if !seen_resources.contains(rty) => {
+                    seen_resources.push(*rty);
                 }
                 _ => {}
             }
