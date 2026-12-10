@@ -54,6 +54,37 @@ const INTERRUPTED_EXIT: u8 = 130;
 const TERMINATED_EXIT: u8 = 143;
 
 pub async fn run(properties: ServerProperties, config: &Config, options: &Options) -> ExitCode {
+    let port = match options.port() {
+        Ok(port) if port < 0 => properties.server_port,
+        Ok(port) => port,
+        Err(error) => {
+            log::error_from(MAIN_THREAD, &format!("Failed to start the minecraft server
+{error}"));
+            return ExitCode::SUCCESS;
+        }
+    };
+    let velocity = match crate::plugin::pumpkin_config::load_root_config(
+        Path::new("pumpkin.toml"),
+        &properties,
+    ) {
+        Ok(resolved) => resolved.velocity,
+        Err(error) => {
+            log::error_from(
+                MAIN_THREAD,
+                &format!("Failed to start the minecraft server\n{error}"),
+            );
+            return ExitCode::FAILURE;
+        }
+    };
+    let compat_dir = Path::new("plugins").join(crate::plugin::state::COMPAT_DIR_NAME);
+    if let Err(error) = crate::plugin::pumpkin_config::write_compat_toml(
+        &compat_dir,
+        &properties,
+        port,
+        velocity.is_some(),
+    ) {
+        log::warn(&error);
+    }
     let services = match Services::start(&config.services) {
         Ok(services) => Arc::new(services),
         Err(error) => {
@@ -202,15 +233,6 @@ java.lang.IllegalArgumentException: {error}"));
             return ExitCode::FAILURE;
         }
     };
-    let port = match options.port() {
-        Ok(port) if port < 0 => properties.server_port,
-        Ok(port) => port,
-        Err(error) => {
-            log::error_from(MAIN_THREAD, &format!("Failed to start the minecraft server
-{error}"));
-            return ExitCode::SUCCESS;
-        }
-    };
     if let Some(hub) = notifier.hub() {
         hub.server_created();
     }
@@ -230,12 +252,16 @@ java.lang.IllegalArgumentException: {error}"));
         }
     };
     if !properties.online_mode {
-        log::warn("**** SERVER IS RUNNING IN OFFLINE/INSECURE MODE!");
-        log::warn("The server will make no attempt to authenticate usernames. Beware.");
-        log::warn(
-            "While this makes the game possible to play without internet access, it also opens up the ability for hackers to connect with any username they choose.",
-        );
-        log::warn("To change this, set \"online-mode\" to \"true\" in the server.properties file.");
+        if velocity.is_some() {
+            log::info("Velocity modern forwarding is enabled; direct non-proxy connections will be rejected.");
+        } else {
+            log::warn("**** SERVER IS RUNNING IN OFFLINE/INSECURE MODE!");
+            log::warn("The server will make no attempt to authenticate usernames. Beware.");
+            log::warn(
+                "While this makes the game possible to play without internet access, it also opens up the ability for hackers to connect with any username they choose.",
+            );
+            log::warn("To change this, set \"online-mode\" to \"true\" in the server.properties file.");
+        }
     }
     let mut old_users = OldUsers {
         online: properties.online_mode,
@@ -335,6 +361,7 @@ java.lang.IllegalArgumentException: {error}"));
         events,
         open: Arc::clone(&open),
         notifier,
+        velocity,
     });
     log::info(&format!(
         "Done ({:.3}s)! For help, type \"help\"",

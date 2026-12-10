@@ -3,6 +3,8 @@ mod configuration;
 mod handshake;
 mod login;
 mod play;
+#[deny(clippy::all)]
+pub(crate) mod velocity;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -360,6 +362,7 @@ impl Connection<'_> {
         match self.phase {
             Phase::Login(
                 LoginState::Hello
+                | LoginState::VelocityQuery { .. }
                 | LoginState::Key
                 | LoginState::Authenticating
                 | LoginState::ApplyingEncryption

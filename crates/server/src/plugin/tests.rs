@@ -925,3 +925,185 @@ fn phase3_priority_order_and_blocking_semantics() {
     let _ = host.dispatch_event(&mut join_event, &snapshot, 1);
     assert!(!join_event.is_cancelled());
 }
+
+#[test]
+fn wasi_compat_mount_is_read_only_redacted_isolated_and_preserves_data() {
+    use wasmtime::component::Resource;
+    use wasmtime_wasi::filesystem::WasiFilesystemView as _;
+    use wasmtime_wasi::p2::bindings::filesystem::preopens::Host as PreopensHost;
+    use wasmtime_wasi::p2::bindings::sync::filesystem::types::{
+        DescriptorFlags, HostDescriptor, OpenFlags, PathFlags,
+    };
+
+    use crate::config::Config;
+    use crate::plugin::IpcRouter;
+    use crate::plugin::pumpkin_config;
+    use crate::plugin::state::{COMPAT_DIR_NAME, PluginState};
+    use crate::properties::ServerProperties;
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let root = std::env::temp_dir().join(format!(
+        "magma_wasi_compat_isolation_{}_{}",
+        std::process::id(),
+        nanos
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let plugins_dir = root.join("plugins");
+    let data_dir = plugins_dir.join("test_plugin");
+    let other_data_dir = plugins_dir.join("other_plugin");
+    let compat_dir = plugins_dir.join(COMPAT_DIR_NAME);
+    std::fs::create_dir_all(&other_data_dir).expect("create sibling plugin data dir");
+    std::fs::write(root.join("server.properties"), "online-mode=false\n")
+        .expect("write host server.properties");
+    std::fs::write(
+        root.join("pumpkin.toml"),
+        "[networking.proxy.velocity]\nenabled = true\nsecret = \"top-secret-do-not-leak\"\n",
+    )
+    .expect("write root pumpkin.toml");
+    std::fs::write(other_data_dir.join("other_secret.txt"), "sibling-secret")
+        .expect("write sibling secret");
+
+    let config = Config::load().expect("builtin config");
+    let mut props = ServerProperties::defaults(&config.properties).expect("default properties");
+    props.online_mode = false;
+    props.server_ip = "127.0.0.1".to_owned();
+    props.server_port = 25566;
+
+    pumpkin_config::write_compat_toml(&compat_dir, &props, 25566, true)
+        .expect("write compat pumpkin.toml");
+
+    let mut state = PluginState::new_with_compat(
+        "test_plugin".to_owned(),
+        Some(&data_dir),
+        Some(&compat_dir),
+        test_snapshot(Vec::new()),
+        false,
+        IpcRouter::default(),
+        None,
+    )
+    .expect("create PluginState with compat mount");
+    state
+        .apply_wasi_permissions(
+            Some(&data_dir),
+            &["fs.read".to_owned(), "network.outbound".to_owned()],
+        )
+        .expect("apply permissions preserving mounts");
+
+    let mut fs_view = state.filesystem();
+    let preopens = PreopensHost::get_directories(&mut fs_view).expect("list preopens");
+    let data_rep = preopens
+        .iter()
+        .find_map(|(res, guest)| (guest == "data").then_some(res.rep()))
+        .expect("data preopen present");
+    let compat_rep = preopens
+        .iter()
+        .find_map(|(res, guest)| (guest == ".").then_some(res.rep()))
+        .expect("compat preopen present");
+
+    // 1. Mount data must stay ReadWrite and never be shadowed by compat ".".
+    let data_file = HostDescriptor::open_at(
+        &mut fs_view,
+        Resource::new_borrow(data_rep),
+        PathFlags::empty(),
+        "state.txt".to_owned(),
+        OpenFlags::CREATE | OpenFlags::TRUNCATE,
+        DescriptorFlags::READ | DescriptorFlags::WRITE,
+    )
+    .expect("open data/state.txt read-write");
+    let written = HostDescriptor::write(
+        &mut fs_view,
+        Resource::new_borrow(data_file.rep()),
+        b"hello-data".to_vec(),
+        0,
+    )
+    .expect("write data/state.txt");
+    assert_eq!(written, 10);
+    let (read_back, _) =
+        HostDescriptor::read(&mut fs_view, Resource::new_borrow(data_file.rep()), 64, 0)
+            .expect("read data/state.txt");
+    assert_eq!(read_back, b"hello-data");
+
+    // 2. Compat pumpkin.toml must be readable via "pumpkin.toml" & "./pumpkin.toml" and redacted.
+    for path in ["pumpkin.toml", "./pumpkin.toml"] {
+        let ro_file = HostDescriptor::open_at(
+            &mut fs_view,
+            Resource::new_borrow(compat_rep),
+            PathFlags::empty(),
+            path.to_owned(),
+            OpenFlags::empty(),
+            DescriptorFlags::READ,
+        )
+        .expect("open compat pumpkin.toml read-only");
+        let (bytes, _) =
+            HostDescriptor::read(&mut fs_view, Resource::new_borrow(ro_file.rep()), 8192, 0)
+                .expect("read compat pumpkin.toml");
+        let text = String::from_utf8(bytes).expect("utf8 compat toml");
+        assert!(text.contains("127.0.0.1:25566"));
+        assert!(text.contains("enabled = true"));
+        assert!(!text.contains("top-secret-do-not-leak"));
+    }
+
+    // 3. Compat mount must refuse writes or creating new files.
+    assert!(
+        HostDescriptor::open_at(
+            &mut fs_view,
+            Resource::new_borrow(compat_rep),
+            PathFlags::empty(),
+            "pumpkin.toml".to_owned(),
+            OpenFlags::empty(),
+            DescriptorFlags::READ | DescriptorFlags::WRITE,
+        )
+        .is_err(),
+        "opening compat pumpkin.toml for write must fail"
+    );
+    assert!(
+        HostDescriptor::open_at(
+            &mut fs_view,
+            Resource::new_borrow(compat_rep),
+            PathFlags::empty(),
+            "evil.txt".to_owned(),
+            OpenFlags::CREATE,
+            DescriptorFlags::WRITE,
+        )
+        .is_err(),
+        "creating files inside compat mount must fail"
+    );
+
+    // 4. Path traversal via ../ from either mount must fail cleanly.
+    for escape in [
+        "../pumpkin.toml",
+        "../server.properties",
+        "../../pumpkin.toml",
+        "../../server.properties",
+        "../other_plugin/other_secret.txt",
+    ] {
+        assert!(
+            HostDescriptor::open_at(
+                &mut fs_view,
+                Resource::new_borrow(compat_rep),
+                PathFlags::empty(),
+                escape.to_owned(),
+                OpenFlags::empty(),
+                DescriptorFlags::READ,
+            )
+            .is_err(),
+            "compat traversal '{escape}' must fail"
+        );
+        assert!(
+            HostDescriptor::open_at(
+                &mut fs_view,
+                Resource::new_borrow(data_rep),
+                PathFlags::empty(),
+                escape.to_owned(),
+                OpenFlags::empty(),
+                DescriptorFlags::READ,
+            )
+            .is_err(),
+            "data traversal '{escape}' must fail"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
+}

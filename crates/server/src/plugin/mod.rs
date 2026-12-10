@@ -10,6 +10,7 @@ mod host_scheduler;
 pub mod host_server;
 pub mod host_text;
 pub mod host_world;
+pub mod pumpkin_config;
 pub mod state;
 #[cfg(test)]
 mod tests;
@@ -189,6 +190,7 @@ struct RegisteredEventHandler {
 struct LoadPluginOptions<'a> {
     label: &'a str,
     host_data_dir: Option<&'a Path>,
+    compat_dir: Option<&'a Path>,
     bytes: &'a [u8],
     snapshot: ServerSnapshot,
     current_tick: u64,
@@ -343,13 +345,22 @@ impl PluginHost {
             .collect();
         paths.sort();
 
+        let compat_candidate = dir.join(state::COMPAT_DIR_NAME);
+        let compat_dir = compat_candidate
+            .is_dir()
+            .then_some(compat_candidate.as_path());
         let mut collected = Vec::new();
         for path in paths {
             let label = path
                 .file_stem()
                 .map(|stem| stem.to_string_lossy().into_owned())
                 .unwrap_or_else(|| "plugin".to_owned());
-            let host_data_dir = dir.join(&label);
+            let data_dir_name = if label == state::COMPAT_DIR_NAME {
+                "_compat_plugin"
+            } else {
+                label.as_str()
+            };
+            let host_data_dir = dir.join(data_dir_name);
             let bytes = match fs::read(&path) {
                 Ok(bytes) => bytes,
                 Err(err) => {
@@ -357,14 +368,16 @@ impl PluginHost {
                     continue;
                 }
             };
-            match self.load_bytes(
-                &label,
-                Some(&host_data_dir),
-                &bytes,
-                snapshot.clone(),
+            match self.load_bytes_with_options(LoadPluginOptions {
+                label: &label,
+                host_data_dir: Some(&host_data_dir),
+                compat_dir,
+                bytes: &bytes,
+                snapshot: snapshot.clone(),
                 current_tick,
-                false,
-            ) {
+                capture_logs: false,
+                register_ipc: true,
+            }) {
                 Ok((plugin_id, actions)) => collected.push((plugin_id, actions)),
                 Err(err) => {
                     crate::log::error(&format!(
@@ -377,6 +390,7 @@ impl PluginHost {
         collected
     }
 
+    #[cfg(test)]
     pub fn load_bytes(
         &mut self,
         label: &str,
@@ -389,6 +403,7 @@ impl PluginHost {
         self.load_bytes_with_options(LoadPluginOptions {
             label,
             host_data_dir,
+            compat_dir: None,
             bytes,
             snapshot,
             current_tick,
@@ -410,6 +425,7 @@ impl PluginHost {
         self.load_bytes_with_options(LoadPluginOptions {
             label,
             host_data_dir,
+            compat_dir: None,
             bytes,
             snapshot,
             current_tick,
@@ -469,9 +485,10 @@ impl PluginHost {
 
         let mut store = Store::new(
             &self.engine,
-            PluginState::new(
+            PluginState::new_with_compat(
                 opts.label.to_owned(),
                 opts.host_data_dir,
+                opts.compat_dir,
                 opts.snapshot,
                 opts.capture_logs,
                 Arc::clone(&self.ipc_router),

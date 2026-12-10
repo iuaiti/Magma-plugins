@@ -1,3 +1,5 @@
+use std::net::SocketAddr;
+
 use crate::clock::Moment;
 
 use calcite_protocol::play::Serverbound;
@@ -84,13 +86,18 @@ impl Game {
                     login.request(name);
                 }
             }
-            Event::Verified { id, profile } => {
-                if let Some(Peer {
-                    listener: Listener::Login(login),
-                    ..
-                }) = self.peers.get_mut(&id)
-                {
-                    login.verify(profile);
+            Event::Verified {
+                id,
+                profile,
+                forwarded_ip,
+            } => {
+                if let Some(peer) = self.peers.get_mut(&id) {
+                    if let Some(ip) = forwarded_ip {
+                        peer.address = SocketAddr::new(ip, 0);
+                    }
+                    if let Listener::Login(login) = &mut peer.listener {
+                        login.verify(profile);
+                    }
                 }
             }
             Event::ConfigurationStarted { id, at } => {
