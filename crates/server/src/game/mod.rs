@@ -140,6 +140,8 @@ mod scoreboard;
 mod shared;
 #[deny(clippy::all)]
 mod plugin_bridge;
+#[deny(clippy::all)]
+mod plugin_query;
 mod sleepers;
 mod sounds;
 mod spawning;
@@ -293,7 +295,8 @@ pub struct Game {
     brush_dispenser_failed: bool,
     tnt_dispenser_failed: bool,
     usage: Option<crate::usage_stats::UsageStats>,
-    plugins: Option<crate::plugin::PluginHost>,
+    plugins: Option<crate::plugin::bridge::PluginClient>,
+    plugin_state: plugin_query::PluginRuntimeState,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -367,6 +370,7 @@ impl Game {
             tnt_dispenser_failed: false,
             usage: crate::usage_stats::UsageStats::start(),
             plugins: None,
+            plugin_state: plugin_query::PluginRuntimeState::default(),
         };
         game.shared.world.rules.set_features(&game.packs.features.names());
         let redstone_experiments = game.packs.features.intersects(packs::Features::from_names([crate::world::redstone::EXPERIMENT]).0);
@@ -524,14 +528,18 @@ impl Game {
             &mut self.shared,
         );
         drop(others);
-        self.send_system_message(&placed.joined);
-        for other in &in_game {
-            send(&self.peers[other].commands, placed.own_info.clone());
-        }
         self.shared.world.loot.scores.name_player(placed.player.profile.id, &placed.player.profile.name);
         if let Some(peer) = self.peers.get_mut(&id) {
             peer.listener = Listener::Play(Box::new(placed.player));
             self.joined.push(id);
+        }
+        let Some(join_message) = self.on_plugin_player_join(id, placed.joined) else {
+            self.disconnect(id, Component::Text("Disconnected by plugin".to_owned()));
+            return;
+        };
+        self.send_system_message(&join_message);
+        for other in &in_game {
+            send(&self.peers[other].commands, placed.own_info.clone());
         }
         self.filter_joined(id);
         if let Some(uuid) = self.player(id).map(PlayListener::uuid) {

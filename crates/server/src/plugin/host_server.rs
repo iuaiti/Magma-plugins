@@ -1,29 +1,34 @@
-use calcite_java::uuid::{uuid_from_string, uuid_to_string};
+use std::collections::HashMap;
+
 use calcite_nbt::Tag;
-use calcite_protocol::plain_text;
-use wasmtime::StoreContextMut;
-use wasmtime::component::{Resource, ResourceType};
+use wasmtime::component::{HasSelf, Linker, Resource};
 
 use crate::plugin::bindings::generated::pumpkin::plugin::{
     advancement::AdvancementInfo,
     common::GameMode,
     datapack::DatapackManager,
     enchantments::{CustomEnchantment, EnchantmentManager},
-    permission::PermissionLevel,
-    player::{BanIpOptions, BanPlayerOptions, BedrockPlayer, JavaPlayer, Player, ServerLink},
+    permission::{Permission, PermissionDefault, PermissionLevel},
+    player::{BanIpOptions, BanPlayerOptions, Player, ServerLink, ServerLinkLabel},
     recipe::RecipeManager,
     server::{
         BanManager, BannedIpEntry, BannedPlayerEntry, CommandSender, Difficulty, Dimension, Host,
         HostBanManager, HostOpManager, HostServer, HostWhitelistManager, OpEntry, OpManager,
-        Server, SysInfo, WhitelistEntry, WhitelistManager,
+        Server, SysInfo, WhitelistEntry, WhitelistManager, add_to_linker,
     },
     text::TextComponent,
     uuid::Uuid,
     world::World,
 };
-use crate::plugin::host_text::PluginText;
-use crate::plugin::state::{HostAction, PlayerSnapshot, PluginState};
+use crate::plugin::bridge::{
+    BanIpRequest, BanPlayerRequest, BannedIpRecord, BannedPlayerRecord, HostQuery, HostReply,
+};
+use crate::plugin::state::{HostAction, OpSnapshot, PlayerSnapshot, PluginState, WorldHandle};
 use crate::system_info;
+
+pub(crate) fn register_server(linker: &mut Linker<PluginState>) -> wasmtime::Result<()> {
+    add_to_linker::<_, HasSelf<_>>(linker, |state| state)
+}
 
 pub fn wit_from_u128(id: u128) -> Uuid {
     Uuid {
@@ -65,8 +70,143 @@ pub fn game_mode_from_u8(mode: u8) -> GameMode {
     }
 }
 
-fn unsupported(method: &str) -> wasmtime::Error {
-    wasmtime::format_err!("unsupported in Magma-plugins (Phase 3): {method}")
+pub(crate) fn game_mode_to_u8(mode: GameMode) -> u8 {
+    match mode {
+        GameMode::Survival => 0,
+        GameMode::Creative => 1,
+        GameMode::Adventure => 2,
+        GameMode::Spectator => 3,
+    }
+}
+
+fn difficulty_from_u8(difficulty: u8) -> Difficulty {
+    match difficulty {
+        0 => Difficulty::Peaceful,
+        1 => Difficulty::Easy,
+        2 => Difficulty::Normal,
+        _ => Difficulty::Hard,
+    }
+}
+
+pub(crate) fn unsupported(method: &str) -> wasmtime::Error {
+    wasmtime::format_err!("unsupported in Magma-plugins: {method}")
+}
+
+pub(crate) fn unexpected_reply(method: &str, reply: HostReply) -> wasmtime::Error {
+    wasmtime::format_err!("unexpected host bridge reply for {method}: {reply:?}")
+}
+
+pub(crate) fn require_live_unit(
+    state: &PluginState,
+    method: &str,
+    query: HostQuery,
+) -> wasmtime::Result<()> {
+    match state.require_live(method, query)? {
+        HostReply::Unit => Ok(()),
+        other => Err(unexpected_reply(method, other)),
+    }
+}
+
+pub(crate) fn eval_permission(
+    permissions: &HashMap<String, Permission>,
+    node: &str,
+    op_level: u8,
+) -> bool {
+    if node.is_empty() {
+        return true;
+    }
+    match permissions.get(node) {
+        Some(perm) => match perm.default {
+            PermissionDefault::Allow => true,
+            PermissionDefault::Deny => op_level > 0,
+            PermissionDefault::Op(required) => op_level >= permission_level_to_u8(required),
+        },
+        None => op_level > 0,
+    }
+}
+
+pub(crate) fn drain_server_links(state: &mut PluginState, links: Vec<ServerLink>) {
+    for link in links {
+        if let ServerLinkLabel::Custom(tc) = link.label {
+            let _ = state.take_text(tc);
+        }
+    }
+}
+
+pub(crate) fn ban_player_by_options(
+    state: &mut PluginState,
+    method: &str,
+    name: String,
+    uuid: u128,
+    options: BanPlayerOptions,
+) -> wasmtime::Result<()> {
+    let reason = options
+        .reason
+        .map(|tc| state.take_text(tc).map(|text| text.to_nbt()))
+        .transpose()?;
+    let request = BanPlayerRequest {
+        name,
+        uuid,
+        reason,
+        source: options.source,
+        expires_at_utc: options.expires_at_utc,
+        duration_seconds: options.duration_seconds,
+        kick_if_online: options.kick_if_online,
+        log_to_console: options.log_to_console,
+    };
+    require_live_unit(state, method, HostQuery::BanPlayer(Box::new(request)))
+}
+
+pub(crate) fn ban_ip_by_options(
+    state: &mut PluginState,
+    method: &str,
+    ip: String,
+    options: BanIpOptions,
+) -> wasmtime::Result<()> {
+    let reason = options
+        .reason
+        .map(|tc| state.take_text(tc).map(|text| text.to_nbt()))
+        .transpose()?;
+    let request = BanIpRequest {
+        ip,
+        reason,
+        source: options.source,
+        expires_at_utc: options.expires_at_utc,
+        duration_seconds: options.duration_seconds,
+        kick_matching_players: options.kick_matching_players,
+        log_to_console: options.log_to_console,
+    };
+    require_live_unit(state, method, HostQuery::BanIp(Box::new(request)))
+}
+
+fn op_entry_from_snapshot(op: OpSnapshot) -> OpEntry {
+    OpEntry {
+        uuid: wit_from_u128(op.uuid),
+        name: op.name,
+        level: permission_level_from_u8(op.level),
+        bypasses_player_limit: op.bypasses_player_limit,
+    }
+}
+
+fn banned_player_from_record(entry: BannedPlayerRecord) -> BannedPlayerEntry {
+    BannedPlayerEntry {
+        uuid: wit_from_u128(entry.uuid),
+        name: entry.name,
+        created: entry.created,
+        source: entry.source,
+        expires: entry.expires,
+        reason: entry.reason,
+    }
+}
+
+fn banned_ip_from_record(entry: BannedIpRecord) -> BannedIpEntry {
+    BannedIpEntry {
+        ip: entry.ip,
+        created: entry.created,
+        source: entry.source,
+        expires: entry.expires,
+        reason: entry.reason,
+    }
 }
 
 impl PluginState {
@@ -76,6 +216,16 @@ impl PluginState {
 
     pub fn push_player(&mut self, player: PlayerSnapshot) -> Resource<Player> {
         Resource::new_own(self.players.insert(player))
+    }
+
+    pub fn take_player(&mut self, player: Resource<Player>) -> wasmtime::Result<PlayerSnapshot> {
+        self.players
+            .remove(player.rep())
+            .ok_or_else(|| wasmtime::format_err!("stale player handle"))
+    }
+
+    fn push_players(&mut self, players: Vec<PlayerSnapshot>) -> Vec<Resource<Player>> {
+        players.into_iter().map(|p| self.push_player(p)).collect()
     }
 }
 
@@ -99,16 +249,19 @@ impl HostServer for PluginState {
     }
 
     fn get_difficulty(&mut self, _self_: Resource<Server>) -> wasmtime::Result<Difficulty> {
-        Ok(match self.snapshot.difficulty {
-            0 => Difficulty::Peaceful,
-            1 => Difficulty::Easy,
-            2 => Difficulty::Normal,
-            _ => Difficulty::Hard,
-        })
+        match self.query_live(HostQuery::GetServerSummary) {
+            Some(HostReply::ServerSummary(summary)) => Ok(difficulty_from_u8(summary.difficulty)),
+            Some(other) => Err(unexpected_reply("server.get-difficulty", other)),
+            None => Ok(difficulty_from_u8(self.snapshot.difficulty)),
+        }
     }
 
     fn get_player_count(&mut self, _self_: Resource<Server>) -> wasmtime::Result<u32> {
-        Ok(u32::try_from(self.snapshot.players.len()).unwrap_or(u32::MAX))
+        match self.query_live(HostQuery::GetServerSummary) {
+            Some(HostReply::ServerSummary(summary)) => Ok(summary.player_count),
+            Some(other) => Err(unexpected_reply("server.get-player-count", other)),
+            None => Ok(u32::try_from(self.snapshot.players.len()).unwrap_or(u32::MAX)),
+        }
     }
 
     fn get_mspt(&mut self, _self_: Resource<Server>) -> wasmtime::Result<f64> {
@@ -123,8 +276,14 @@ impl HostServer for PluginState {
         &mut self,
         _self_: Resource<Server>,
     ) -> wasmtime::Result<Vec<Resource<Player>>> {
-        let players = self.snapshot.players.clone();
-        Ok(players.into_iter().map(|p| self.push_player(p)).collect())
+        match self.query_live(HostQuery::GetAllPlayers) {
+            Some(HostReply::Players(players)) => Ok(self.push_players(players)),
+            Some(other) => Err(unexpected_reply("server.get-all-players", other)),
+            None => {
+                let players = self.snapshot.players.clone();
+                Ok(self.push_players(players))
+            }
+        }
     }
 
     fn get_player_by_name(
@@ -132,13 +291,19 @@ impl HostServer for PluginState {
         _self_: Resource<Server>,
         name: String,
     ) -> wasmtime::Result<Option<Resource<Player>>> {
-        let found = self
-            .snapshot
-            .players
-            .iter()
-            .find(|p| p.name.eq_ignore_ascii_case(&name))
-            .cloned();
-        Ok(found.map(|p| self.push_player(p)))
+        match self.query_live(HostQuery::GetPlayerByName(name.clone())) {
+            Some(HostReply::Player(found)) => Ok(found.map(|p| self.push_player(p))),
+            Some(other) => Err(unexpected_reply("server.get-player-by-name", other)),
+            None => {
+                let found = self
+                    .snapshot
+                    .players
+                    .iter()
+                    .find(|p| p.name.eq_ignore_ascii_case(&name))
+                    .cloned();
+                Ok(found.map(|p| self.push_player(p)))
+            }
+        }
     }
 
     fn get_player_by_uuid(
@@ -147,32 +312,60 @@ impl HostServer for PluginState {
         id: Uuid,
     ) -> wasmtime::Result<Option<Resource<Player>>> {
         let target = u128_from_wit(id);
-        let found = self
-            .snapshot
-            .players
-            .iter()
-            .find(|p| p.uuid == target)
-            .cloned();
-        Ok(found.map(|p| self.push_player(p)))
+        match self.query_live(HostQuery::GetPlayerByUuid(target)) {
+            Some(HostReply::Player(found)) => Ok(found.map(|p| self.push_player(p))),
+            Some(other) => Err(unexpected_reply("server.get-player-by-uuid", other)),
+            None => {
+                let found = self
+                    .snapshot
+                    .players
+                    .iter()
+                    .find(|p| p.uuid == target)
+                    .cloned();
+                Ok(found.map(|p| self.push_player(p)))
+            }
+        }
     }
 
     fn get_all_worlds(
         &mut self,
         _self_: Resource<Server>,
     ) -> wasmtime::Result<Vec<Resource<World>>> {
-        Err(unsupported("server.get-all-worlds"))
+        match self.require_live("server.get-all-worlds", HostQuery::GetAllWorlds)? {
+            HostReply::Worlds(worlds) => Ok(worlds
+                .into_iter()
+                .map(|w| {
+                    self.push_world(WorldHandle {
+                        level_index: w.level_index,
+                        name: w.name,
+                    })
+                })
+                .collect()),
+            other => Err(unexpected_reply("server.get-all-worlds", other)),
+        }
     }
 
     fn get_world_by_name(
         &mut self,
         _self_: Resource<Server>,
-        _name: String,
+        name: String,
     ) -> wasmtime::Result<Option<Resource<World>>> {
-        Err(unsupported("server.get-world-by-name"))
+        match self.require_live("server.get-world-by-name", HostQuery::GetWorldByName(name))? {
+            HostReply::World(world) => Ok(world.map(|w| {
+                self.push_world(WorldHandle {
+                    level_index: w.level_index,
+                    name: w.name,
+                })
+            })),
+            other => Err(unexpected_reply("server.get-world-by-name", other)),
+        }
     }
 
-    fn has_world(&mut self, _self_: Resource<Server>, _name: String) -> wasmtime::Result<bool> {
-        Err(unsupported("server.has-world"))
+    fn has_world(&mut self, _self_: Resource<Server>, name: String) -> wasmtime::Result<bool> {
+        match self.require_live("server.has-world", HostQuery::HasWorld(name))? {
+            HostReply::Bool(exists) => Ok(exists),
+            other => Err(unexpected_reply("server.has-world", other)),
+        }
     }
 
     fn execute_command(
@@ -183,13 +376,7 @@ impl HostServer for PluginState {
     ) -> wasmtime::Result<()> {
         let sender_player = match sender {
             CommandSender::Console => None,
-            CommandSender::Player(handle) => {
-                let player = self
-                    .players
-                    .remove(handle.rep())
-                    .ok_or_else(|| wasmtime::format_err!("stale player handle"))?;
-                Some(player.conn_id)
-            }
+            CommandSender::Player(handle) => Some(self.take_player(handle)?.conn_id),
         };
         self.actions.push(HostAction::ExecuteCommand {
             command,
@@ -216,29 +403,52 @@ impl HostServer for PluginState {
     }
 
     fn save_all(&mut self, _self_: Resource<Server>) -> wasmtime::Result<Result<(), String>> {
-        Err(unsupported("server.save-all"))
+        match self.require_live("server.save-all", HostQuery::SaveAll)? {
+            HostReply::Result(res) => Ok(res),
+            other => Err(unexpected_reply("server.save-all", other)),
+        }
     }
 
     fn get_players_in_world(
         &mut self,
         _self_: Resource<Server>,
-        _world_ref: Resource<World>,
+        world_ref: Resource<World>,
     ) -> wasmtime::Result<Vec<Resource<Player>>> {
-        Err(unsupported("server.get-players-in-world"))
+        let world = self.take_world(world_ref)?;
+        match self.require_live(
+            "server.get-players-in-world",
+            HostQuery::GetPlayersInWorld(world.level_index),
+        )? {
+            HostReply::Players(players) => Ok(self.push_players(players)),
+            other => Err(unexpected_reply("server.get-players-in-world", other)),
+        }
     }
 
     fn get_player_count_in_world(
         &mut self,
         _self_: Resource<Server>,
-        _world_ref: Resource<World>,
+        world_ref: Resource<World>,
     ) -> wasmtime::Result<u32> {
-        Err(unsupported("server.get-player-count-in-world"))
+        let world = self.take_world(world_ref)?;
+        match self.require_live(
+            "server.get-player-count-in-world",
+            HostQuery::GetPlayerCountInWorld(world.level_index),
+        )? {
+            HostReply::U32(count) => Ok(count),
+            other => Err(unexpected_reply("server.get-player-count-in-world", other)),
+        }
     }
 
     fn broadcast(&mut self, _self_: Resource<Server>, message: String) -> wasmtime::Result<()> {
-        self.actions
-            .push(HostAction::Broadcast(Tag::String(message)));
-        Ok(())
+        let tag = Tag::String(message);
+        match self.query_live(HostQuery::BroadcastSystemMessage(tag.clone())) {
+            Some(HostReply::Unit) => Ok(()),
+            Some(other) => Err(unexpected_reply("server.broadcast", other)),
+            None => {
+                self.actions.push(HostAction::Broadcast(tag));
+                Ok(())
+            }
+        }
     }
 
     fn delete_message_by_signature(
@@ -263,9 +473,13 @@ impl HostServer for PluginState {
         header: Resource<TextComponent>,
         footer: Resource<TextComponent>,
     ) -> wasmtime::Result<()> {
-        self.texts.remove(header.rep());
-        self.texts.remove(footer.rep());
-        Err(unsupported("server.broadcast-tab-list-header-footer"))
+        let header = self.take_text(header)?.to_nbt();
+        let footer = self.take_text(footer)?.to_nbt();
+        require_live_unit(
+            self,
+            "server.broadcast-tab-list-header-footer",
+            HostQuery::BroadcastTabList { header, footer },
+        )
     }
 
     fn get_max_players(&mut self, _self_: Resource<Server>) -> wasmtime::Result<u32> {
@@ -285,7 +499,11 @@ impl HostServer for PluginState {
     }
 
     fn has_whitelist(&mut self, _self_: Resource<Server>) -> wasmtime::Result<bool> {
-        Ok(self.snapshot.whitelist)
+        match self.query_live(HostQuery::GetServerSummary) {
+            Some(HostReply::ServerSummary(summary)) => Ok(summary.whitelist),
+            Some(other) => Err(unexpected_reply("server.has-whitelist", other)),
+            None => Ok(self.snapshot.whitelist),
+        }
     }
 
     fn get_allow_nether(&mut self, _self_: Resource<Server>) -> wasmtime::Result<bool> {
@@ -326,14 +544,14 @@ impl HostServer for PluginState {
         &mut self,
         _self_: Resource<Server>,
     ) -> wasmtime::Result<Resource<BanManager>> {
-        Err(unsupported("server.get-ban-manager"))
+        Ok(self.push_ban_manager())
     }
 
     fn get_whitelist_manager(
         &mut self,
         _self_: Resource<Server>,
     ) -> wasmtime::Result<Resource<WhitelistManager>> {
-        Err(unsupported("server.get-whitelist-manager"))
+        Ok(self.push_whitelist_manager())
     }
 
     fn get_advancement(
@@ -383,8 +601,9 @@ impl HostServer for PluginState {
     fn set_server_links(
         &mut self,
         _self_: Resource<Server>,
-        _links: Vec<ServerLink>,
+        links: Vec<ServerLink>,
     ) -> wasmtime::Result<()> {
+        drain_server_links(self, links);
         Err(unsupported("server.set-server-links"))
     }
 
@@ -397,7 +616,11 @@ impl HostServer for PluginState {
 impl HostOpManager for PluginState {
     fn is_op(&mut self, _self_: Resource<OpManager>, id: Uuid) -> wasmtime::Result<bool> {
         let target = u128_from_wit(id);
-        Ok(self.snapshot.ops.iter().any(|op| op.uuid == target))
+        match self.query_live(HostQuery::IsOp(target)) {
+            Some(HostReply::Bool(is_op)) => Ok(is_op),
+            Some(other) => Err(unexpected_reply("op-manager.is-op", other)),
+            None => Ok(self.snapshot.ops.iter().any(|op| op.uuid == target)),
+        }
     }
 
     fn get_op(
@@ -406,17 +629,17 @@ impl HostOpManager for PluginState {
         id: Uuid,
     ) -> wasmtime::Result<Option<OpEntry>> {
         let target = u128_from_wit(id);
-        Ok(self
-            .snapshot
-            .ops
-            .iter()
-            .find(|op| op.uuid == target)
-            .map(|op| OpEntry {
-                uuid: wit_from_u128(op.uuid),
-                name: op.name.clone(),
-                level: permission_level_from_u8(op.level),
-                bypasses_player_limit: op.bypasses_player_limit,
-            }))
+        match self.query_live(HostQuery::GetOp(target)) {
+            Some(HostReply::Op(entry)) => Ok(entry.map(op_entry_from_snapshot)),
+            Some(other) => Err(unexpected_reply("op-manager.get-op", other)),
+            None => Ok(self
+                .snapshot
+                .ops
+                .iter()
+                .find(|op| op.uuid == target)
+                .cloned()
+                .map(op_entry_from_snapshot)),
+        }
     }
 
     fn get_permission_level(
@@ -425,42 +648,63 @@ impl HostOpManager for PluginState {
         id: Uuid,
     ) -> wasmtime::Result<PermissionLevel> {
         let target = u128_from_wit(id);
-        let level = self
-            .snapshot
-            .ops
-            .iter()
-            .find(|op| op.uuid == target)
-            .map_or(0, |op| op.level);
-        Ok(permission_level_from_u8(level))
+        match self.query_live(HostQuery::GetPermissionLevel(target)) {
+            Some(HostReply::U8(level)) => Ok(permission_level_from_u8(level)),
+            Some(other) => Err(unexpected_reply("op-manager.get-permission-level", other)),
+            None => {
+                let level = self
+                    .snapshot
+                    .ops
+                    .iter()
+                    .find(|op| op.uuid == target)
+                    .map_or(0, |op| op.level);
+                Ok(permission_level_from_u8(level))
+            }
+        }
     }
 
     fn op_player(
         &mut self,
         _self_: Resource<OpManager>,
-        _name: String,
-        _id: Uuid,
-        _level: PermissionLevel,
-        _bypasses_player_limit: bool,
+        name: String,
+        id: Uuid,
+        level: PermissionLevel,
+        bypasses_player_limit: bool,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("op-manager.op-player"))
+        require_live_unit(
+            self,
+            "op-manager.op-player",
+            HostQuery::OpPlayer {
+                name,
+                uuid: u128_from_wit(id),
+                level: permission_level_to_u8(level),
+                bypasses_player_limit,
+            },
+        )
     }
 
-    fn deop_player(&mut self, _self_: Resource<OpManager>, _id: Uuid) -> wasmtime::Result<bool> {
-        Err(unsupported("op-manager.deop-player"))
+    fn deop_player(&mut self, _self_: Resource<OpManager>, id: Uuid) -> wasmtime::Result<bool> {
+        match self.require_live(
+            "op-manager.deop-player",
+            HostQuery::DeopPlayer(u128_from_wit(id)),
+        )? {
+            HostReply::Bool(removed) => Ok(removed),
+            other => Err(unexpected_reply("op-manager.deop-player", other)),
+        }
     }
 
     fn list_ops(&mut self, _self_: Resource<OpManager>) -> wasmtime::Result<Vec<OpEntry>> {
-        Ok(self
-            .snapshot
-            .ops
-            .iter()
-            .map(|op| OpEntry {
-                uuid: wit_from_u128(op.uuid),
-                name: op.name.clone(),
-                level: permission_level_from_u8(op.level),
-                bypasses_player_limit: op.bypasses_player_limit,
-            })
-            .collect())
+        match self.query_live(HostQuery::ListOps) {
+            Some(HostReply::Ops(ops)) => Ok(ops.into_iter().map(op_entry_from_snapshot).collect()),
+            Some(other) => Err(unexpected_reply("op-manager.list-ops", other)),
+            None => Ok(self
+                .snapshot
+                .ops
+                .iter()
+                .cloned()
+                .map(op_entry_from_snapshot)
+                .collect()),
+        }
     }
 
     fn drop(&mut self, rep: Resource<OpManager>) -> wasmtime::Result<()> {
@@ -473,229 +717,206 @@ impl HostBanManager for PluginState {
     fn is_player_banned(
         &mut self,
         _self_: Resource<BanManager>,
-        _id: Uuid,
+        id: Uuid,
     ) -> wasmtime::Result<bool> {
-        Err(unsupported("ban-manager.is-player-banned"))
+        match self.require_live(
+            "ban-manager.is-player-banned",
+            HostQuery::IsPlayerBanned(u128_from_wit(id)),
+        )? {
+            HostReply::Bool(banned) => Ok(banned),
+            other => Err(unexpected_reply("ban-manager.is-player-banned", other)),
+        }
     }
 
     fn get_player_ban(
         &mut self,
         _self_: Resource<BanManager>,
-        _id: Uuid,
+        id: Uuid,
     ) -> wasmtime::Result<Option<BannedPlayerEntry>> {
-        Err(unsupported("ban-manager.get-player-ban"))
+        match self.require_live(
+            "ban-manager.get-player-ban",
+            HostQuery::GetPlayerBan(u128_from_wit(id)),
+        )? {
+            HostReply::PlayerBan(entry) => Ok(entry.map(|r| banned_player_from_record(*r))),
+            other => Err(unexpected_reply("ban-manager.get-player-ban", other)),
+        }
     }
 
     fn ban_player(
         &mut self,
         _self_: Resource<BanManager>,
-        _name: String,
-        _id: Uuid,
-        _options: BanPlayerOptions,
+        name: String,
+        id: Uuid,
+        options: BanPlayerOptions,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("ban-manager.ban-player"))
+        ban_player_by_options(
+            self,
+            "ban-manager.ban-player",
+            name,
+            u128_from_wit(id),
+            options,
+        )
     }
 
-    fn unban_player(&mut self, _self_: Resource<BanManager>, _id: Uuid) -> wasmtime::Result<bool> {
-        Err(unsupported("ban-manager.unban-player"))
+    fn unban_player(&mut self, _self_: Resource<BanManager>, id: Uuid) -> wasmtime::Result<bool> {
+        match self.require_live(
+            "ban-manager.unban-player",
+            HostQuery::UnbanPlayer(u128_from_wit(id)),
+        )? {
+            HostReply::Bool(removed) => Ok(removed),
+            other => Err(unexpected_reply("ban-manager.unban-player", other)),
+        }
     }
 
     fn list_player_bans(
         &mut self,
         _self_: Resource<BanManager>,
     ) -> wasmtime::Result<Vec<BannedPlayerEntry>> {
-        Err(unsupported("ban-manager.list-player-bans"))
+        match self.require_live("ban-manager.list-player-bans", HostQuery::ListPlayerBans)? {
+            HostReply::PlayerBans(entries) => {
+                Ok(entries.into_iter().map(banned_player_from_record).collect())
+            }
+            other => Err(unexpected_reply("ban-manager.list-player-bans", other)),
+        }
     }
 
-    fn is_ip_banned(
-        &mut self,
-        _self_: Resource<BanManager>,
-        _ip: String,
-    ) -> wasmtime::Result<bool> {
-        Err(unsupported("ban-manager.is-ip-banned"))
+    fn is_ip_banned(&mut self, _self_: Resource<BanManager>, ip: String) -> wasmtime::Result<bool> {
+        match self.require_live("ban-manager.is-ip-banned", HostQuery::IsIpBanned(ip))? {
+            HostReply::Bool(banned) => Ok(banned),
+            other => Err(unexpected_reply("ban-manager.is-ip-banned", other)),
+        }
     }
 
     fn get_ip_ban(
         &mut self,
         _self_: Resource<BanManager>,
-        _ip: String,
+        ip: String,
     ) -> wasmtime::Result<Option<BannedIpEntry>> {
-        Err(unsupported("ban-manager.get-ip-ban"))
+        match self.require_live("ban-manager.get-ip-ban", HostQuery::GetIpBan(ip))? {
+            HostReply::IpBan(entry) => Ok(entry.map(|r| banned_ip_from_record(*r))),
+            other => Err(unexpected_reply("ban-manager.get-ip-ban", other)),
+        }
     }
 
     fn ban_ip(
         &mut self,
         _self_: Resource<BanManager>,
-        _ip: String,
-        _options: BanIpOptions,
+        ip: String,
+        options: BanIpOptions,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("ban-manager.ban-ip"))
+        ban_ip_by_options(self, "ban-manager.ban-ip", ip, options)
     }
 
-    fn unban_ip(&mut self, _self_: Resource<BanManager>, _ip: String) -> wasmtime::Result<bool> {
-        Err(unsupported("ban-manager.unban-ip"))
+    fn unban_ip(&mut self, _self_: Resource<BanManager>, ip: String) -> wasmtime::Result<bool> {
+        match self.require_live("ban-manager.unban-ip", HostQuery::UnbanIp(ip))? {
+            HostReply::Bool(removed) => Ok(removed),
+            other => Err(unexpected_reply("ban-manager.unban-ip", other)),
+        }
     }
 
     fn list_ip_bans(
         &mut self,
         _self_: Resource<BanManager>,
     ) -> wasmtime::Result<Vec<BannedIpEntry>> {
-        Err(unsupported("ban-manager.list-ip-bans"))
+        match self.require_live("ban-manager.list-ip-bans", HostQuery::ListIpBans)? {
+            HostReply::IpBans(entries) => {
+                Ok(entries.into_iter().map(banned_ip_from_record).collect())
+            }
+            other => Err(unexpected_reply("ban-manager.list-ip-bans", other)),
+        }
     }
 
-    fn drop(&mut self, _rep: Resource<BanManager>) -> wasmtime::Result<()> {
+    fn drop(&mut self, rep: Resource<BanManager>) -> wasmtime::Result<()> {
+        self.ban_managers.remove(rep.rep());
         Ok(())
     }
 }
 
 impl HostWhitelistManager for PluginState {
     fn is_enabled(&mut self, _self_: Resource<WhitelistManager>) -> wasmtime::Result<bool> {
-        Err(unsupported("whitelist-manager.is-enabled"))
+        match self.query_live(HostQuery::WhitelistIsEnabled) {
+            Some(HostReply::Bool(enabled)) => Ok(enabled),
+            Some(other) => Err(unexpected_reply("whitelist-manager.is-enabled", other)),
+            None => Ok(self.snapshot.whitelist),
+        }
     }
 
     fn set_enabled(
         &mut self,
         _self_: Resource<WhitelistManager>,
-        _enabled: bool,
+        enabled: bool,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("whitelist-manager.set-enabled"))
+        require_live_unit(
+            self,
+            "whitelist-manager.set-enabled",
+            HostQuery::WhitelistSetEnabled(enabled),
+        )
     }
 
     fn is_whitelisted(
         &mut self,
         _self_: Resource<WhitelistManager>,
-        _id: Uuid,
+        id: Uuid,
     ) -> wasmtime::Result<bool> {
-        Err(unsupported("whitelist-manager.is-whitelisted"))
+        match self.require_live(
+            "whitelist-manager.is-whitelisted",
+            HostQuery::IsWhitelisted(u128_from_wit(id)),
+        )? {
+            HostReply::Bool(listed) => Ok(listed),
+            other => Err(unexpected_reply("whitelist-manager.is-whitelisted", other)),
+        }
     }
 
     fn add_player(
         &mut self,
         _self_: Resource<WhitelistManager>,
-        _name: String,
-        _id: Uuid,
+        name: String,
+        id: Uuid,
     ) -> wasmtime::Result<bool> {
-        Err(unsupported("whitelist-manager.add-player"))
+        match self.require_live(
+            "whitelist-manager.add-player",
+            HostQuery::WhitelistAdd {
+                name,
+                uuid: u128_from_wit(id),
+            },
+        )? {
+            HostReply::Bool(added) => Ok(added),
+            other => Err(unexpected_reply("whitelist-manager.add-player", other)),
+        }
     }
 
     fn remove_player(
         &mut self,
         _self_: Resource<WhitelistManager>,
-        _id: Uuid,
+        id: Uuid,
     ) -> wasmtime::Result<bool> {
-        Err(unsupported("whitelist-manager.remove-player"))
+        match self.require_live(
+            "whitelist-manager.remove-player",
+            HostQuery::WhitelistRemove(u128_from_wit(id)),
+        )? {
+            HostReply::Bool(removed) => Ok(removed),
+            other => Err(unexpected_reply("whitelist-manager.remove-player", other)),
+        }
     }
 
     fn list_entries(
         &mut self,
         _self_: Resource<WhitelistManager>,
     ) -> wasmtime::Result<Vec<WhitelistEntry>> {
-        Err(unsupported("whitelist-manager.list-entries"))
+        match self.require_live("whitelist-manager.list-entries", HostQuery::WhitelistList)? {
+            HostReply::Whitelist(entries) => Ok(entries
+                .into_iter()
+                .map(|e| WhitelistEntry {
+                    uuid: wit_from_u128(e.uuid),
+                    name: e.name,
+                })
+                .collect()),
+            other => Err(unexpected_reply("whitelist-manager.list-entries", other)),
+        }
     }
 
-    fn drop(&mut self, _rep: Resource<WhitelistManager>) -> wasmtime::Result<()> {
+    fn drop(&mut self, rep: Resource<WhitelistManager>) -> wasmtime::Result<()> {
+        self.whitelist_managers.remove(rep.rep());
         Ok(())
     }
-}
-
-/// Registers the read-only subset of `pumpkin:plugin/player@0.1.0` (`player`
-/// identity, display name, permission level, and `send-system-message`) while
-/// leaving all mutation methods undefined so `define_unknown_imports_as_traps`
-/// traps them.
-pub fn register_readonly_player(
-    linker: &mut wasmtime::component::Linker<PluginState>,
-) -> wasmtime::Result<()> {
-    let mut inst = linker.instance("pumpkin:plugin/player@0.1.0")?;
-    inst.resource(
-        "player",
-        ResourceType::host::<Player>(),
-        |mut store: StoreContextMut<'_, PluginState>, rep: u32| {
-            store.data_mut().players.remove(rep);
-            Ok(())
-        },
-    )?;
-    inst.resource("java-player", ResourceType::host::<JavaPlayer>(), |_, _| {
-        Ok(())
-    })?;
-    inst.resource(
-        "bedrock-player",
-        ResourceType::host::<BedrockPlayer>(),
-        |_, _| Ok(()),
-    )?;
-    inst.func_wrap(
-        "[method]player.get-id",
-        |store: StoreContextMut<'_, PluginState>, (player,): (Resource<Player>,)| {
-            let snap = store
-                .data()
-                .players
-                .get(player.rep())
-                .ok_or_else(|| wasmtime::format_err!("stale player handle"))?;
-            Ok((wit_from_u128(snap.uuid),))
-        },
-    )?;
-    inst.func_wrap(
-        "[method]player.get-name",
-        |store: StoreContextMut<'_, PluginState>, (player,): (Resource<Player>,)| {
-            let snap = store
-                .data()
-                .players
-                .get(player.rep())
-                .ok_or_else(|| wasmtime::format_err!("stale player handle"))?;
-            Ok((snap.name.clone(),))
-        },
-    )?;
-    inst.func_wrap(
-        "[method]player.get-permission-level",
-        |store: StoreContextMut<'_, PluginState>, (player,): (Resource<Player>,)| {
-            let snap = store
-                .data()
-                .players
-                .get(player.rep())
-                .ok_or_else(|| wasmtime::format_err!("stale player handle"))?;
-            Ok((permission_level_from_u8(snap.op_level),))
-        },
-    )?;
-    inst.func_wrap(
-        "[method]player.get-display-name",
-        |mut store: StoreContextMut<'_, PluginState>, (player,): (Resource<Player>,)| {
-            let snap = store
-                .data()
-                .players
-                .get(player.rep())
-                .cloned()
-                .ok_or_else(|| wasmtime::format_err!("stale player handle"))?;
-            let text = PluginText::plain(plain_text(&snap.display_name));
-            Ok((store.data_mut().push_text(text),))
-        },
-    )?;
-    inst.func_wrap(
-        "[method]player.send-system-message",
-        |mut store: StoreContextMut<'_, PluginState>,
-         (player, text, overlay): (Resource<Player>, Resource<TextComponent>, bool)| {
-            let conn_id = store
-                .data()
-                .players
-                .get(player.rep())
-                .ok_or_else(|| wasmtime::format_err!("stale player handle"))?
-                .conn_id;
-            let message = store.data_mut().take_text(text)?.to_nbt();
-            store.data_mut().actions.push(HostAction::SendToPlayer {
-                conn_id,
-                message,
-                overlay,
-            });
-            Ok(())
-        },
-    )?;
-    Ok(())
-}
-
-#[allow(dead_code)]
-pub fn parse_uuid_str(text: &str) -> Option<u128> {
-    uuid_from_string(text)
-}
-
-#[allow(dead_code)]
-pub fn format_uuid(uuid: u128) -> String {
-    uuid_to_string(uuid)
 }

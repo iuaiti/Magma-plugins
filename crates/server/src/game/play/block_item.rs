@@ -125,6 +125,14 @@ impl PlayListener {
             return Ok(false);
         };
         let pos = context.pos();
+        if shared.plugin_block_place_hook && !self.consume_approved_plugin_place(pos) {
+            self.set_pending_plugin_place(super::PendingPluginPlace {
+                pos,
+                block_placed: state.block().name(),
+                block_placed_against: shared.world.levels[self.level].block(hit.pos).block().name(),
+            });
+            return Ok(false);
+        }
         let game_master = self.can_use_game_master_blocks(shared);
         let peaceful = shared.world.difficulty == PEACEFUL;
         let command_feedback = shared.world.rules.boolean(SEND_COMMAND_FEEDBACK);

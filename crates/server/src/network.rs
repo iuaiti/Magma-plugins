@@ -30,6 +30,19 @@ impl LiveFlags {
     }
 }
 
+#[derive(Clone)]
+pub struct VelocityConfig {
+    pub secret: Arc<str>,
+}
+
+impl std::fmt::Debug for VelocityConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VelocityConfig")
+            .field("secret", &"<redacted>")
+            .finish()
+    }
+}
+
 pub struct NetworkState {
     pub replies: Arc<StatusBoard>,
     pub live: Arc<LiveFlags>,
@@ -44,6 +57,7 @@ pub struct NetworkState {
     pub events: EventSender,
     pub open: Arc<AtomicUsize>,
     pub notifier: crate::management::Notifier,
+    pub velocity: Option<VelocityConfig>,
 }
 
 pub async fn accept(listener: TcpListener, state: Arc<NetworkState>) {

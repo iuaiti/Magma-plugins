@@ -47,6 +47,10 @@ impl SchedulerTable {
         self.pending_oneshot.retain(|&(pid, _), _| pid != plugin_id);
     }
 
+    pub fn has_tasks(&self) -> bool {
+        !self.tasks.is_empty() || !self.pending_oneshot.is_empty()
+    }
+
     pub fn drain_due(&mut self, current_tick: u64) -> Vec<(usize, u32)> {
         let due_keys: Vec<(usize, u32)> = self
             .tasks

@@ -5,23 +5,24 @@
 <h1 align="center">Magma-plugins (Calcite Fork)</h1>
 
 <p align="center">
-  <a href="https://github.com/iuaiti/Magma-plugins/actions/workflows/ci.yml">
-    <img src="https://github.com/iuaiti/Magma-plugins/actions/workflows/ci.yml/badge.svg" alt="CI">
+  <a href="https://github.com/iuaiti/Magma-plugins/actions/workflows/ci.yml?query=branch%3Amc-26.3">
+    <img src="https://github.com/iuaiti/Magma-plugins/actions/workflows/ci.yml/badge.svg?branch=mc-26.3" alt="CI">
   </a>
 </p>
 
-**Magma-plugins** is a fork of [Calcite](#upstream) (a Minecraft: Java Edition server written from scratch in Rust) that adds a synchronous WebAssembly plugin host implementing **Pumpkin's `pumpkin:plugin@0.1.0` WIT contract** (`v0.1`). Plugins run synchronously on Calcite's single-threaded tick loop using Wasmtime (`wasmtime` 51, component model, Cranelift, `unsafe_code = "forbid"`).
+**Magma-plugins** (`mc-26.3` branch) is a fork of [Calcite](#upstream) (a Minecraft: Java Edition server written from scratch in Rust, synced with upstream Calcite's **Minecraft 26.3** branch; `main` tracks Minecraft `26.4`) that adds a synchronous WebAssembly plugin host implementing **Pumpkin's `pumpkin:plugin@0.1.0` WIT contract** (`v0.1`). Because `mc-26.3` runs the native `26.3` protocol, it pairs directly with `26.3` Java clients and `Multiversion.wasm v0.7.0` (`1.16–26.3`). Plugins run synchronously on Calcite's single-threaded tick loop using Wasmtime (`wasmtime` 51, component model, Cranelift, `unsafe_code = "forbid"`).
 
 ## Status & Scope
 
-Phases **0–2** are implemented. **Phase 3 is not built.**
+Phases **0–3** (core world, player, server managers, and 13 gameplay events) are implemented.
 
-- **Phase 0 (Lifecycle & Loader):** Creates `plugins/` automatically if missing, scans `plugins/*.wasm` at startup, instantiates `pumpkin:plugin@0.1.0` components with synchronous WASI Preview 2 (`wasmtime-wasi` P2, preopening `plugins/<file-stem>/` read/write at guest path `"data"`), invokes `init-plugin` → `metadata` → `on-load` (with dynamic tick-event fallback for `handle-event` if an older `v0.1` plugin has drifted packet/event definitions), invokes `on-unload` on shutdown, and traps unknown imports cleanly instead of failing instantiation.
-- **Phase 1 (Core Host APIs):** Implements `logging`, `server` (read-only queries, `op-manager` queries, chat broadcast, command execution), `text` components (NBT & JSON serialization, formatting, hover/click events, legacy `&`/`§` parsing), `scheduler` (delayed & repeating tick tasks), and `server-tick-start-event` / `server-tick-end-event`.
-- **Phase 2 (Dynamic Commands):** Refactors Calcite's startup-immutable `COMMANDS` registry into mutable `Shared.commands`, adds the built-in `/plugin` (alias `/plugins`) command to inspect active plugins, supports runtime plugin command & argument registration via Brigadier, tab completion via `handle-command-suggestion`, command execution via `handle-command`, and re-sends updated command trees to connected players.
+- **Phase 0 (Lifecycle & Loader):** Creates `plugins/` automatically if missing, generates a read-only redacted `plugins/.compat/pumpkin.toml` synced from `server.properties`, scans `plugins/*.wasm` at startup, instantiates `pumpkin:plugin@0.1.0` components with synchronous WASI Preview 2 (`wasmtime-wasi` and `wasmtime-wasi-http` P2, preopening `plugins/<file-stem>/` read/write at guest path `"data"` and `plugins/.compat/` read-only at guest path `"."`), invokes `init-plugin` → `metadata` → `on-load` (with dynamic `Val` fallback for `handle-event` if an older `v0.1` plugin has drifted unused event/packet variants), invokes `on-unload` on shutdown, and traps unknown imports cleanly instead of failing instantiation.
+- **Phase 1 (Core Host APIs):** Implements `logging`, `server` queries/broadcasts, `text` components (NBT & JSON serialization, formatting, hover/click events, legacy `&`/`§` parsing), `scheduler` (delayed & repeating tick tasks), `ipc` (synchronous plugin-to-plugin messaging), and `server-tick-start-event` / `server-tick-end-event`.
+- **Phase 2 (Dynamic Commands):** Refactors Calcite's startup-immutable `COMMANDS` registry into mutable `Shared.commands`, adds the built-in `/plugin` (alias `/plugins`) command to inspect active plugins, supports runtime plugin command & argument registration via Brigadier, tab completion via `handle-command-suggestion`, command execution via `handle-command`, per-player permission overrides, and automatic client command tree sync.
+- **Phase 3 (Live Queries, World, Player & Gameplay Events):** Runs `PluginHost` on a dedicated `"Plugin worker"` thread while `Game` services synchronous `HostQuery` requests on the main tick thread (`unsafe_code = "forbid"`), implementing live `op-manager` / `ban-manager` / `whitelist-manager` read/write ops, `world` (blocks, time/age, spawn, heightmaps, rain/thunder, light, biome, game rules, custom data, `world-border`, save), `player` & `java-player` (position/gamemode/permissions/display & tab names/titles/teleport/kick/ban/health/damage/kill/food/exp/abilities/client settings), and 13 priority-ordered gameplay events (`server-tick-start`, `server-tick-end`, `player-join`, `player-leave`, `player-chat`, `player-command-send`, `player-move`, `player-teleport`, `player-gamemode-change`, `block-break`, `block-place`, `server-command`, `server-broadcast`).
 
 > [!WARNING]
-> **What traps at runtime:** World manipulation (`world`), entity manipulation (`entity`), inventory/item manipulation (`inventory`, `item-stack`), `block-entity`, player mutation (teleporting, kicking, health, inventory), GUIs, scoreboards, boss bars, forms/dialogs, custom recipes/advancements/enchantments, IPC, i18n, and gameplay events beyond tick start/end are **not implemented** and will trap if invoked. Hot reload, plugin signing/marketplace verification, native `cdylib` plugins, and WIT `v0.2` are also out of scope.
+> **What still traps at runtime:** World entity/lightning/explosion/sound/particle/chunk-buffer operations, entity/living-entity/mob resources, player inventory/item stacks, status effects, statistics, GUIs, scoreboards, boss bars, forms/dialogs, custom recipes/advancements/enchantments, i18n, `bedrock-player`, raw packet methods, and events beyond the 13 hooked above remain unimplemented and will trap if invoked. Hot reload, plugin signing/marketplace verification, native `cdylib` plugins, and WIT `v0.2` are out of scope.
 
 ### Implemented vs. Trapped Interfaces (`pumpkin:plugin@0.1.0`)
 
@@ -30,14 +31,16 @@ Derived directly from `crates/server/src/plugin/` ([details in `plugins/README.m
 | WIT Interface | Status | Supported Operations | Traps / Unsupported |
 |---|---|---|---|
 | `logging` | Live | `log`, `log-tracing` | — |
-| `context` | Live (partial events) | `register-command`, `register-permission`, `get-data-folder` (`"data"`), `get-server`, `get-marketplace-metadata` (`none`), `register-event` (`server-tick-start-event`, `server-tick-end-event`, with dynamic fallback for older `v0.1` `handle-event` ABIs) | Other event types warn and are ignored |
+| `context` | Live | `register-command`, `register-permission`, `get-data-folder` (`"data"`), `get-server`, `get-marketplace-metadata` (`none`), `register-event` for 13 events (`server-tick-start`, `server-tick-end`, `player-join`, `player-leave`, `player-chat`, `player-command-send`, `player-move`, `player-teleport`, `player-gamemode-change`, `block-break`, `block-place`, `server-command`, `server-broadcast`, with dynamic fallback for older `v0.1` ABIs) | Other event types warn and are ignored |
 | `text` | Live | Plain/translatable/keybind/selector components, legacy & JSON parsing/serialization, named/RGB colors, styles, click/hover events, NBT encoding | `rainbow` is a no-op |
 | `scheduler` | Live | `schedule-delayed-task`, `schedule-repeating-task`, `cancel-task` | — |
-| `server` | Partial | `get-sys-info`, `get-difficulty`, `get-player-count`, `get-mspt`, `get-tps`, `get-all-players`, `get-player-by-name`, `get-player-by-uuid`, `execute-command`, `broadcast`, `get-max-players`, `is-hardcore`, `is-online-mode`, `get-motd`, `has-whitelist`, `get-allow-nether`, `get-allow-end`, `get-view-distance`, `get-simulation-distance`, `get-default-gamemode`, `get-op-manager` (read-only queries) | World getters/create/unload/`save-all`, `ban-manager`, `whitelist-manager`, `op-player`, `deop-player`, `delete-message-*`, tab header/footer, server links, recipe/advancement/enchantment/datapack managers |
-| `command` | Live | Command & node builders, `consumed-args.get-value`, `command-sender` info/replies, `handle-command`, `handle-command-suggestion` | `command-sender.world` returns `none`, `require-with-handler-id` is a no-op |
-| `player` | Partial | `get-id`, `get-name`, `get-permission-level`, `get-display-name`, `send-system-message` | All mutation, movement, inventory, kick/ban, packet, `java-player`, and `bedrock-player` methods |
-| Remaining 25 WIT interfaces | Traps | None (types stubbed where needed for component instantiation) | `world`, `entity`, `inventory`, `block-entity`, `gui`, `scoreboard`, `boss-bar`, `forms`, `java-dialogs`, `status-effect`, `ipc`, `attributes`, `advancement`, `recipe`, `datapack`, `enchantments`, `damage-types`, `screens`, `statistics`, `display`, `game-rules`, `game-events`, `potions`, `entity-statuses`, `i18n` |
-| WASI Preview 2 (`wasi:*@0.2.x`) | Live (`wasmtime-wasi` P2) | `filesystem` (`preopens`/`types` sandboxed to `"data"` -> `plugins/<file-stem>/`), `io`, `clocks`, `random`, `cli` (inherited stdout/stderr) | `sockets` deny network access by default; `wasi:http` traps if called |
+| `server` | Live (managers + worlds) | `get-sys-info`, `get-difficulty`, `get-player-count`, `get-mspt`, `get-tps`, player & world lookups (`get-all-worlds`, `get-world-by-name`, `has-world`, `get-players-in-world`, `get-player-count-in-world`), `save-all`, `execute-command`, `broadcast`, `broadcast-tab-list-header-footer`, server config getters, live read/write `op-manager`, `ban-manager` (player & IP), and `whitelist-manager` | `create-world`, `unload-world`, `delete-message-*`, `set-server-links`, recipe/advancement/enchantment/datapack managers |
+| `world` | Partial | Static block/state catalog; live `get-id`/`name`/`dimension`/`sea-level`/`min-y`, `get/set-block*`, `get/set-time-of-day`, `get-world-age`, `get-spawn-location`, `get-height*`, rain/thunder, `broadcast-system-message`, light, biome, `get/set-game-rule`, `save`, `custom-data`, and `world-border` (center, size, warnings, damage, `contains`, `reset`) | Entities (`spawn-entity`, `get-entities`, ray-trace), `strike-lightning`, sounds, particles, explosions, `set-*-light`, chunk/block-entity NBT, custom chunk generators, `get-scoreboard` |
+| `player` | Partial (`player` + `java-player`) | Live state getters (position/rotation, world, latency, IP, brand, client settings, team, slot), gamemode, permission level & runtime overrides, display/tab names, tab header/footer, titles/actionbar, system messages, transient block change, hurt animation, `teleport*`, `kick*`, `ban*`, health/heal/damage/kill, food, absorption, freeze ticks, exp, abilities, `java-player.get-version` (`v-26-3`) | Inventory & item stacks, status effects, statistics, respawn, transfer, `open-gui`, `java-dialogs`, scoreboard, resource packs, camera/pose/vehicle/sound/particle/packet senders, `hide/show/can-see`, and all `bedrock-player` methods |
+| `command` | Live | Command & node builders, `consumed-args.get-value`, `command-sender` info (including `world` for players)/replies, `handle-command`, `handle-command-suggestion` | `get-locale` returns `en-us`, `require-with-handler-id` is a no-op |
+| `ipc` | Live | `send-ipc-message` synchronous dispatch to a loaded target plugin's `handle-ipc-message` export | Returns `err` if target is absent/unloaded; rejects reentrant calls/cycles |
+| Remaining WIT interfaces | Traps | None (types stubbed where needed for component instantiation) | `entity`, `inventory`, `block-entity`, `gui`, `scoreboard`, `boss-bar`, `forms`, `java-dialogs`, `status-effect`, `attributes`, `advancement`, `recipe`, `datapack`, `enchantments`, `damage-types`, `screens`, `statistics`, `display`, `game-rules`, `game-events`, `potions`, `entity-statuses`, `i18n`, `bedrock-packets`, `java-packets` |
+| WASI Preview 2 (`wasi:*@0.2.x`) | Live (`wasmtime-wasi` + `wasmtime-wasi-http` P2) | `filesystem` (`preopens`/`types` sandboxed: `"data"` read/write -> `plugins/<file-stem>/`, `"."` read-only -> `plugins/.compat/` containing only redacted `pumpkin.toml`), `io`, `clocks`, `random`, `cli` (inherited stdout/stderr; env forwarding gated by `sys.env` / `sys.env.<KEY>`), `wasi:http` (gated by `http.outbound`/`network.outbound`), permission-gated `wasi:sockets`; semver preserved across `wasi:*@0.2.x` (`0.2.9`–`0.2.12`) | `wasi:sockets` (`network.dns`, `network.tcp*`, `network.udp*`, `network.loopback`, `network.outbound`), `wasi:http`, and env vars deny by default unless permitted |
 
 ## Writing & Loading a Plugin
 
@@ -102,6 +105,24 @@ impl exports::pumpkin::plugin::metadata::Guest for MyPlugin {
 2. Drop the `.wasm` component into `plugins/` next to the server binary (`plugins/my_plugin.wasm`; the directory is created automatically on first startup).
 3. Start the server (`./calcite-server nogui`) and run `/plugin` (or `/plugins`) to verify the plugin is active. See [plugins/README.md](plugins/README.md) for directory layout and interface details.
 
+### `pumpkin.toml` Compatibility & Velocity Modern Forwarding
+
+`server.properties` remains the primary configuration source, and Magma-plugins **does not** auto-create `pumpkin.toml` in the server root.
+
+- **Read-only plugin compat view (`plugins/.compat/pumpkin.toml`):** On every startup, the server generates `plugins/.compat/pumpkin.toml` from `server.properties` (with host secrets such as RCON/management passwords and Velocity secrets redacted) and mounts `plugins/.compat/` read-only at WASI guest path `"."`. Plugins expecting to read `pumpkin.toml` see the server's configured bind address, port, MOTD, `online_mode`, difficulty, game mode, and proxy status without gaining access to the server root or secrets.
+- **Velocity forwarding (optional root `pumpkin.toml` overlay):** For plugins such as **Multiversion** or an external **Velocity** proxy, create `pumpkin.toml` next to the server binary:
+
+  ```toml
+  [networking.proxy]
+  enabled = true
+
+  [networking.proxy.velocity]
+  enabled = true
+  secret = "your-velocity-forwarding-secret"
+  ```
+
+  and set `online-mode=false` (along with the backend bind settings, e.g. `server-ip=127.0.0.1` and `server-port=25566` for Multiversion) in `server.properties`. Startup fails fast on contradictory settings (`[networking.proxy] enabled = false` with Velocity enabled), empty secrets, or `online-mode=true`. During login, the server verifies Velocity modern forwarding (`v1`–`v4`, `velocity:player_info` HMAC-SHA256) before `Event::Verified`, rejects direct unproxied connections, and applies the forwarded IP, Mojang UUID, and profile properties before whitelist and ban checks.
+
 ## Building from Source
 
 Building requires a recent stable Rust toolchain (`edition = "2024"`, and `wasmtime` 51 requires Rust >= 1.97), `curl`, `jq`, `unzip`, and an internet connection. `tools/vanilla.sh` downloads and extracts the pinned Mojang vanilla server jar into `.vanilla/` (required at build time by `crates/data/build/main.rs`).
@@ -125,7 +146,7 @@ cargo +stable-x86_64-pc-windows-gnu build --release -p calcite-server --features
 
 ## CI & Artifacts
 
-The workflow in [.github/workflows/ci.yml](.github/workflows/ci.yml) runs on pushes to `main`/`master`, pull requests, and manual `workflow_dispatch`:
+The workflow in [.github/workflows/ci.yml](.github/workflows/ci.yml) runs on pushes to `main`/`master`/`mc-26.3`, pull requests, and manual `workflow_dispatch`:
 
 - `fmt` — runs `rustfmt --edition 2024 --check` on the fork's plugin host and bridge modules.
 - `clippy` — runs `cargo clippy --no-deps -p calcite-server --all-targets -- -D warnings` (enforcing `#[deny(clippy::all)]` on the fork's plugin modules while allowing pre-existing upstream `calcite-server` lints).

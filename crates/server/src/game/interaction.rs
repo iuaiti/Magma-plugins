@@ -117,10 +117,10 @@ impl Game {
             player.set_view_pickables(pickables);
             player.set_lectern_book(lectern_book);
             player.set_store_facts(store_facts);
-            match block_used {
+            match &block_used {
                 None => player.handle_use_item_on(request, now, &mut nearby, &peer.commands, &mut self.shared, &mut scores, &mut followups),
                 Some((used, held)) => {
-                    player.continue_use_item_on(request, held.as_ref(), used, &mut nearby, &peer.commands, &mut self.shared, (&mut scores, &mut followups));
+                    player.continue_use_item_on(request, held.as_ref(), *used, &mut nearby, &peer.commands, &mut self.shared, (&mut scores, &mut followups));
                 }
             }
             player.set_store_facts(super::play::StoreFacts::default());
@@ -134,6 +134,25 @@ impl Game {
         let kicked = nearby.kicked.take();
         let (bound, tail) = (nearby.leash.bound, nearby.leash.tail);
         let placed = nearby.placing.placed.take().map(|entity| (entity, nearby.placing.hatched_at));
+        if let Some(pending) = self.player_mut(id).and_then(PlayListener::take_pending_plugin_place) {
+            if self.on_plugin_block_place(id, pending) {
+                if let Some(player) = self.player_mut(id) {
+                    player.set_approved_plugin_place(Some(pending.pos));
+                }
+                let deferred = self.use_item_on_staged(id, request, now, block_used);
+                if let Some(player) = self.player_mut(id) {
+                    player.set_approved_plugin_place(None);
+                }
+                return deferred;
+            }
+            let shared = &self.shared;
+            if let Some(peer) = self.peers.get_mut(&id)
+                && let Listener::Play(player) = &mut peer.listener
+            {
+                player.resend_block_at(&peer.commands, shared, pending.pos);
+                player.resend_used_blocks(request, &peer.commands, shared);
+            }
+        }
         if let (Some(pos), Some(tail)) = (bound, tail) {
             self.bind_to_fence(level, id, pos);
             if let Some(peer) = self.peers.get_mut(&id)

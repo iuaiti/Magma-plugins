@@ -63,6 +63,7 @@ pub fn spawn(
                     let _ = events.send(Event::Verified {
                         id: login.id,
                         profile,
+                        forwarded_ip: None,
                     });
                 }
                 Ok(None) => refuse(

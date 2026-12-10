@@ -7,8 +7,9 @@ use calcite_nbt::Tag;
 use calcite_protocol::{Reader, plain_text};
 
 use crate::game::commands::{CommandSource, Commands, finish_parsing, parse_command};
-use crate::plugin::PluginHost;
 use crate::plugin::bindings::generated::pumpkin::plugin::command::SuggestionRequest;
+use crate::plugin::bindings::generated::pumpkin::plugin::event::{EventPriority, EventType};
+use crate::plugin::bridge::{HostQuery, HostReply, PluginClient};
 use crate::plugin::host_command::{
     encode_command_tree_with_plugins, extract_consumed_args, register_spec_in_commands,
 };
@@ -16,6 +17,7 @@ use crate::plugin::host_text::PluginText;
 use crate::plugin::state::{
     HostAction, PlayerSnapshot, PluginCommandArgValue, SenderOrigin, SenderSnapshot, ServerSnapshot,
 };
+use crate::plugin::{CommandExecutionRequest, CommandSuggestionRequest, PluginEvent, PluginHost};
 
 const FIXTURE_WASM: &[u8] = include_bytes!("../../tests/fixtures/magma_test_plugin.wasm");
 
@@ -23,7 +25,6 @@ fn test_snapshot(players: Vec<PlayerSnapshot>) -> ServerSnapshot {
     ServerSnapshot {
         players,
         ops: Vec::new(),
-        tick_count: 0,
         mspt: 2.5,
         tps: 20.0,
         difficulty: 2,
@@ -76,7 +77,6 @@ fn console_sender() -> SenderSnapshot {
         should_receive_feedback: true,
         should_broadcast_console_to_ops: true,
         should_track_output: true,
-        success_count: None,
     }
 }
 
@@ -94,10 +94,10 @@ fn loads_fixture_metadata_and_lifecycle() {
         )
         .expect("load fixture plugin");
 
-    let plugin = host.plugin(id).expect("loaded plugin entry");
-    assert_eq!(plugin.name, "magma-test-plugin");
-    assert_eq!(plugin.version, "0.1.0");
-    assert_eq!(plugin.metadata.authors, vec!["Magma-plugins".to_owned()]);
+    let (name, version, metadata) = host.plugin_metadata(id).expect("loaded plugin entry");
+    assert_eq!(name, "magma-test-plugin");
+    assert_eq!(version, "0.1.0");
+    assert_eq!(metadata.authors, vec!["Magma-plugins".to_owned()]);
     assert!(
         actions
             .iter()
@@ -221,21 +221,21 @@ fn phase2_commands_registration_execution_suggestions_and_packet() {
         .clone()
         .expect("hello <name> has plugin executor");
     let ctx = chain.executable.copy_for(source);
-    let extracted = extract_consumed_args(&ctx, &snapshot.players);
+    let extracted = extract_consumed_args(&commands, &ctx, &snapshot.players);
     assert!(matches!(
         extracted.get("name"),
         Some(PluginCommandArgValue::String(val)) if val == "Alice"
     ));
 
     let (cmd_result, cmd_actions) = host
-        .execute_command(
-            binding.plugin_id,
-            binding.command_id,
-            console_sender(),
-            extracted,
-            snapshot.clone(),
-            5,
-        )
+        .execute_command(CommandExecutionRequest {
+            plugin_id: binding.plugin_id,
+            command_id: binding.command_id,
+            sender: console_sender(),
+            args: extracted,
+            snapshot: snapshot.clone(),
+            current_tick: 5,
+        })
         .expect("execute /hello Alice");
     assert_eq!(cmd_result.ok(), Some(1));
     let replies: Vec<_> = cmd_actions
@@ -266,19 +266,19 @@ fn phase2_commands_registration_execution_suggestions_and_packet() {
     reader.set_cursor(6);
     let _ = reader;
     let (suggestions, _) = host
-        .suggest_command(
-            suggester.plugin_id,
-            suggester.handler_id,
-            console_sender(),
-            SuggestionRequest {
+        .suggest_command(CommandSuggestionRequest {
+            plugin_id: suggester.plugin_id,
+            handler_id: suggester.handler_id,
+            sender: console_sender(),
+            request: SuggestionRequest {
                 input: "hello al".to_owned(),
                 cursor: 8,
                 start: 6,
                 remaining: "al".to_owned(),
             },
             snapshot,
-            5,
-        )
+            current_tick: 5,
+        })
         .expect("suggest /hello al");
     let names: Vec<_> = suggestions.values.into_iter().map(|(v, _)| v).collect();
     assert_eq!(names, vec!["Alice".to_owned(), "Alex".to_owned()]);
@@ -292,7 +292,8 @@ fn phase2_commands_registration_execution_suggestions_and_packet() {
     );
     assert!(
         decoded.contains(&"name:ask_server".to_owned()),
-        "missing ask_server on /hello <name> in wire tree: {decoded:?}"
+        "missing ask_server on /hello <name> in wire tree (suggestion types: {:?}): {decoded:?}",
+        registry("minecraft:command_suggestion_type").map(|r| r.entries)
     );
 }
 
@@ -301,7 +302,7 @@ fn unknown_import_traps_legibly_without_crashing() {
     let mut host = PluginHost::new().expect("create wasmtime engine");
     let snapshot = test_snapshot(sample_players());
     let (trapping_id, trapping_actions) = host
-        .load_bytes(
+        .load_bytes_without_ipc(
             "magma_test_plugin_trap",
             None,
             FIXTURE_WASM,
@@ -346,14 +347,14 @@ fn unknown_import_traps_legibly_without_crashing() {
         .expect("/traptest has executor");
 
     let err = host
-        .execute_command(
-            trap_binding.plugin_id,
-            trap_binding.command_id,
-            console_sender(),
-            HashMap::new(),
-            snapshot.clone(),
-            1,
-        )
+        .execute_command(CommandExecutionRequest {
+            plugin_id: trap_binding.plugin_id,
+            command_id: trap_binding.command_id,
+            sender: console_sender(),
+            args: HashMap::new(),
+            snapshot: snapshot.clone(),
+            current_tick: 1,
+        })
         .err()
         .expect("/traptest must trap on unimplemented ipc import");
     assert!(
@@ -364,14 +365,14 @@ fn unknown_import_traps_legibly_without_crashing() {
     // Wasmtime poisons a component instance once it traps, so the host disables
     // only the trapped instance cleanly without crashing or blocking sibling plugins.
     let followup_err = host
-        .execute_command(
-            trapping_id,
-            trap_binding.command_id,
-            console_sender(),
-            HashMap::new(),
-            snapshot.clone(),
-            2,
-        )
+        .execute_command(CommandExecutionRequest {
+            plugin_id: trapping_id,
+            command_id: trap_binding.command_id,
+            sender: console_sender(),
+            args: HashMap::new(),
+            snapshot: snapshot.clone(),
+            current_tick: 2,
+        })
         .err()
         .expect("re-entering a trapped plugin instance should be rejected as unloaded");
     assert!(
@@ -392,14 +393,14 @@ fn unknown_import_traps_legibly_without_crashing() {
         PluginCommandArgValue::String("Bob".to_owned()),
     );
     let (ok_res, ok_actions) = host
-        .execute_command(
-            hello_binding.plugin_id,
-            hello_binding.command_id,
-            console_sender(),
+        .execute_command(CommandExecutionRequest {
+            plugin_id: hello_binding.plugin_id,
+            command_id: hello_binding.command_id,
+            sender: console_sender(),
             args,
             snapshot,
-            2,
-        )
+            current_tick: 2,
+        })
         .expect("sibling plugin instance should still run");
     assert_eq!(ok_res.ok(), Some(1));
     assert!(ok_actions.iter().any(|action| match action {
@@ -412,6 +413,7 @@ fn decode_wire_command_tree(bytes: &[u8]) -> Vec<String> {
     let mut reader = Reader::new(bytes);
     let count = reader.varint().expect("node count") as usize;
     let arg_registry = registry("minecraft:command_argument_type").expect("argument registry");
+    let sugg_registry = registry("minecraft:command_suggestion_type").expect("suggestion registry");
     let mut summary = Vec::with_capacity(count);
     for _ in 0..count {
         let flags = reader.u8().expect("flags");
@@ -432,7 +434,7 @@ fn decode_wire_command_tree(bytes: &[u8]) -> Vec<String> {
             let parser_id = reader.varint().expect("parser id") as usize;
             let parser_name = arg_registry.name_of(parser_id).expect("valid parser id");
             match parser_name {
-                "brigadier:float" | "brigadier:integer" => {
+                "minecraft:float" | "minecraft:integer" | "minecraft:time" => {
                     let b = reader.u8().expect("bounds");
                     if b & 1 != 0 {
                         reader.i32().expect("min");
@@ -441,7 +443,7 @@ fn decode_wire_command_tree(bytes: &[u8]) -> Vec<String> {
                         reader.i32().expect("max");
                     }
                 }
-                "brigadier:double" | "brigadier:long" => {
+                "minecraft:double" | "minecraft:long" => {
                     let b = reader.u8().expect("bounds");
                     if b & 1 != 0 {
                         reader.i64().expect("min");
@@ -450,30 +452,52 @@ fn decode_wire_command_tree(bytes: &[u8]) -> Vec<String> {
                         reader.i64().expect("max");
                     }
                 }
-                "brigadier:string" => {
-                    reader.varint().expect("string kind");
-                }
-                "minecraft:entity" | "minecraft:score_holder" => {
+                "minecraft:entity"
+                | "minecraft:score_holder"
+                | "minecraft:vec2"
+                | "minecraft:vec3" => {
                     reader.u8().expect("entity flags");
                 }
-                "minecraft:time" => {
-                    reader.i32().expect("time min");
-                }
                 "minecraft:resource"
-                | "minecraft:resource_key"
                 | "minecraft:resource_or_tag"
-                | "minecraft:resource_or_tag_key"
                 | "minecraft:resource_selector" => {
                     reader.identifier().expect("registry id");
+                }
+                "minecraft:pattern" => {
+                    reader.utf(32_767).expect("pattern");
+                    if reader.bool().expect("has message") {
+                        let rest = reader.rest();
+                        let (_, length) = calcite_nbt::read_any_prefix(
+                            rest,
+                            &mut calcite_nbt::Accounter::unlimited(),
+                        )
+                        .expect("pattern message tag");
+                        reader = Reader::new(&rest[length..]);
+                    }
+                }
+                "minecraft:context_float_provider"
+                | "minecraft:context_int_provider"
+                | "minecraft:loot_modifier"
+                | "minecraft:loot_predicate"
+                | "minecraft:loot_table"
+                | "minecraft:slot_source" => {
+                    reader.varint().expect("context key set");
                 }
                 _ => {}
             }
         }
         if flags & 0x10 != 0 {
-            let sugg = reader.identifier().expect("suggestions id");
+            let sugg_id = reader.varint().expect("suggestion id") as usize;
+            let sugg = sugg_registry.name_of(sugg_id).expect("valid suggestion id");
+            if sugg == "minecraft:literal" {
+                let literal_count = reader.varint().expect("literal count");
+                for _ in 0..literal_count {
+                    reader.utf(32_767).expect("literal suggestion");
+                }
+            }
             summary.push(format!(
                 "{name}:{}",
-                sugg.strip_prefix("minecraft:").unwrap_or(&sugg)
+                sugg.strip_prefix("minecraft:").unwrap_or(sugg)
             ));
         } else {
             summary.push(name);
@@ -538,7 +562,7 @@ fn builtin_plugin_command_parses_encodes_and_excludes_trapped_plugins() {
     let mut host = PluginHost::new().expect("create wasmtime engine");
     let snapshot = test_snapshot(sample_players());
     let (trapping_id, trapping_actions) = host
-        .load_bytes("trap_plugin", None, FIXTURE_WASM, snapshot.clone(), 0, true)
+        .load_bytes_without_ipc("trap_plugin", None, FIXTURE_WASM, snapshot.clone(), 0, true)
         .expect("load first fixture");
     let (_healthy_id, _) = host
         .load_bytes(
@@ -568,14 +592,14 @@ fn builtin_plugin_command_parses_encodes_and_excludes_trapped_plugins() {
         .plugin_executor(trap_node)
         .expect("/traptest has executor");
 
-    let trapped = host.execute_command(
-        trap_binding.plugin_id,
-        trap_binding.command_id,
-        console_sender(),
-        HashMap::new(),
+    let trapped = host.execute_command(CommandExecutionRequest {
+        plugin_id: trap_binding.plugin_id,
+        command_id: trap_binding.command_id,
+        sender: console_sender(),
+        args: HashMap::new(),
         snapshot,
-        1,
-    );
+        current_tick: 1,
+    });
     assert!(trapped.is_err());
     assert_eq!(host.active_plugins().len(), 1);
 }
@@ -608,6 +632,7 @@ fn dynamic_handle_event_dispatches_tick_events() {
 fn wasi_p2_preopens_data_dir_and_context_returns_data() {
     use wasmtime_wasi::filesystem::WasiFilesystemView as _;
 
+    use crate::plugin::IpcRouter;
     use crate::plugin::bindings::generated::pumpkin::plugin::context::HostContext;
     use crate::plugin::state::{GUEST_DATA_FOLDER, PluginState};
 
@@ -623,6 +648,8 @@ fn wasi_p2_preopens_data_dir_and_context_returns_data() {
         Some(&dir),
         test_snapshot(Vec::new()),
         false,
+        IpcRouter::default(),
+        None,
     )
     .expect("create PluginState with preopened data dir");
 
@@ -646,4 +673,437 @@ fn wasi_p2_preopens_data_dir_and_context_returns_data() {
         "expected preopened 'data' directory, got: {:?}",
         preopens.iter().map(|(_, p)| p.as_str()).collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn semver_wasi_0_2_10_not_shadowed_by_unknown_import_traps() {
+    use crate::plugin::bindings::is_provided_wasi_p2;
+
+    assert!(is_provided_wasi_p2("wasi:filesystem/preopens@0.2.9"));
+    assert!(is_provided_wasi_p2("wasi:http/types@0.2.12"));
+    assert!(is_provided_wasi_p2("wasi:http/outgoing-handler@0.2.12"));
+    assert!(!is_provided_wasi_p2("wasi:filesystem/preopens@0.3.0"));
+
+    let mut patched = FIXTURE_WASM.to_vec();
+    let mut replacements = 0usize;
+    let mut idx = 0usize;
+    while idx + 7 <= patched.len() {
+        if &patched[idx..idx + 7] == b"@0.2.12" {
+            patched[idx..idx + 7].copy_from_slice(b"@0.2.10");
+            replacements += 1;
+            idx += 7;
+        } else {
+            idx += 1;
+        }
+    }
+    assert!(replacements > 0, "fixture should contain @0.2.12 imports");
+
+    let mut host = PluginHost::new().expect("create wasmtime engine");
+    let snapshot = test_snapshot(sample_players());
+    let (id, actions) = host
+        .load_bytes("magma_0_2_10", None, &patched, snapshot.clone(), 0, true)
+        .expect("load @0.2.10 fixture without unknown-import shadowing");
+
+    let (name, version, _) = host.plugin_metadata(id).expect("metadata present");
+    assert_eq!(name, "magma-test-plugin");
+    assert_eq!(version, "0.1.0");
+
+    let mut commands = Commands::load().expect("load vanilla commands");
+    for action in actions {
+        if let HostAction::RegisterCommand { spec, permission } = action {
+            register_spec_in_commands(&mut commands, id, &spec, &permission);
+        }
+    }
+    let name_node = commands
+        .tree
+        .find(&["hello", "name"])
+        .expect("/hello <name> registered");
+    let binding = commands
+        .plugin_executor(name_node)
+        .expect("executor present");
+    let mut args = HashMap::new();
+    args.insert(
+        "name".to_owned(),
+        PluginCommandArgValue::String("Alice".to_owned()),
+    );
+    let (res, _) = host
+        .execute_command(CommandExecutionRequest {
+            plugin_id: binding.plugin_id,
+            command_id: binding.command_id,
+            sender: console_sender(),
+            args,
+            snapshot,
+            current_tick: 1,
+        })
+        .expect("execute /hello Alice");
+    assert_eq!(res.ok(), Some(1));
+}
+
+#[test]
+fn wasi_http_and_network_permissions_follow_metadata() {
+    use wasmtime_wasi::filesystem::WasiFilesystemView as _;
+
+    use crate::plugin::IpcRouter;
+    use crate::plugin::state::PluginState;
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = std::env::temp_dir().join(format!(
+        "magma_wasi_http_perm_{}_{}",
+        std::process::id(),
+        nanos
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let mut state = PluginState::new(
+        "perm_test".to_owned(),
+        Some(&dir),
+        test_snapshot(Vec::new()),
+        false,
+        IpcRouter::default(),
+        None,
+    )
+    .expect("create PluginState");
+    assert!(!state.wasi_http_hooks.allow_outbound);
+
+    state
+        .apply_wasi_permissions(Some(&dir), &["http.outbound".to_owned()])
+        .expect("enable http.outbound");
+    assert!(state.wasi_http_hooks.allow_outbound);
+
+    state
+        .apply_wasi_permissions(Some(&dir), &["network.outbound".to_owned()])
+        .expect("enable network.outbound");
+    assert!(state.wasi_http_hooks.allow_outbound);
+
+    state
+        .apply_wasi_permissions(Some(&dir), &[])
+        .expect("clear permissions");
+    assert!(!state.wasi_http_hooks.allow_outbound);
+
+    let preopens = wasmtime_wasi::p2::bindings::filesystem::preopens::Host::get_directories(
+        &mut state.filesystem(),
+    )
+    .expect("preopens remain intact after permission rebuild");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(preopens.iter().any(|(_, guest)| guest == "data"));
+}
+
+#[test]
+fn ipc_send_message_handles_missing_loaded_and_reentrant_targets() {
+    use crate::plugin::bindings::generated::pumpkin::plugin::ipc;
+    use crate::plugin::state::PluginState;
+
+    let mut host = PluginHost::new().expect("create wasmtime engine");
+    let snapshot = test_snapshot(sample_players());
+    let (id, _) = host
+        .load_bytes(
+            "magma_test_plugin",
+            None,
+            FIXTURE_WASM,
+            snapshot.clone(),
+            0,
+            true,
+        )
+        .expect("load target fixture");
+
+    let mut sender = PluginState::new(
+        "sender_plugin".to_owned(),
+        None,
+        snapshot,
+        false,
+        host.ipc_router(),
+        None,
+    )
+    .expect("create sender state");
+
+    let missing = ipc::Host::send_ipc_message(&mut sender, "missing-plugin".to_owned(), vec![1])
+        .expect("ipc call succeeds cleanly");
+    assert!(matches!(missing, Err(())));
+
+    let loaded =
+        ipc::Host::send_ipc_message(&mut sender, "magma-test-plugin".to_owned(), vec![1, 2])
+            .expect("ipc call reaches loaded plugin");
+    assert_eq!(loaded, Ok(Err("ipc not implemented".to_owned())));
+
+    let held = host.shared_plugin(id).expect("shared plugin entry");
+    let _guard = held.lock().expect("lock target plugin");
+    let reentrant =
+        ipc::Host::send_ipc_message(&mut sender, "magma-test-plugin".to_owned(), vec![3])
+            .expect("reentrant call fails cleanly without deadlock");
+    assert!(
+        matches!(reentrant, Ok(Err(ref msg)) if msg.contains("reentrant IPC")),
+        "expected reentrancy guard error, got: {reentrant:?}"
+    );
+}
+
+#[test]
+fn plugin_client_worker_thread_roundtrips_queries_events_and_shutdown() {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = std::env::temp_dir().join(format!(
+        "magma_client_test_{}_{}",
+        std::process::id(),
+        nanos
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp plugin dir");
+    std::fs::write(dir.join("fixture.wasm"), FIXTURE_WASM).expect("write fixture wasm");
+
+    let snapshot = test_snapshot(sample_players());
+    let mut client = PluginClient::spawn().expect("spawn plugin worker");
+    let batches = client.load_dir(&dir, &snapshot, 0, |query| match query {
+        HostQuery::GetServerSummary => {
+            HostReply::ServerSummary(Box::new(crate::plugin::bridge::ServerSummary {
+                player_count: 3,
+                difficulty: 2,
+                whitelist: false,
+            }))
+        }
+        _ => HostReply::Unavailable,
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(client.plugin_count(), 1);
+    assert_eq!(client.active_plugins().len(), 1);
+    assert!(client.has_event(EventType::ServerTickStartEvent));
+    assert!(client.has_event(EventType::ServerTickEndEvent));
+    assert!(client.has_scheduled_tasks());
+    assert!(!batches.is_empty());
+
+    let mut tick_start = PluginEvent::ServerTickStart { tick: 1 };
+    let _ = client.dispatch_event(&mut tick_start, &snapshot, 1, |_| HostReply::Unavailable);
+
+    let due = client.drain_due_tasks(1);
+    assert_eq!(due, vec![(0, 2)]);
+    let _ = client.run_task(0, 2, &snapshot, 1, |_| HostReply::Unavailable);
+
+    let unloaded = client.shutdown(&snapshot, 2, |_| HostReply::Unavailable);
+    let _ = unloaded;
+}
+
+#[test]
+fn phase3_priority_order_and_blocking_semantics() {
+    let mut host = PluginHost::new().expect("create wasmtime engine");
+    let snapshot = test_snapshot(sample_players());
+    let (id_low, _) = host
+        .load_bytes("low_plugin", None, FIXTURE_WASM, snapshot.clone(), 0, true)
+        .expect("load low plugin");
+    let (id_high, _) = host
+        .load_bytes("high_plugin", None, FIXTURE_WASM, snapshot.clone(), 0, true)
+        .expect("load high plugin");
+
+    host.register_test_event_handler(
+        id_low,
+        99,
+        EventType::PlayerJoinEvent,
+        EventPriority::Lowest,
+        true,
+    );
+    host.register_test_event_handler(
+        id_high,
+        98,
+        EventType::PlayerJoinEvent,
+        EventPriority::Highest,
+        true,
+    );
+
+    let cache = host.client_cache();
+    assert!(
+        cache
+            .subscribed_events
+            .contains(&EventType::PlayerJoinEvent)
+    );
+
+    let mut join_event = PluginEvent::PlayerJoin {
+        player: sample_players()[0].clone(),
+        join_message: Tag::String("joined".to_owned()),
+        cancelled: false,
+    };
+    let _ = host.dispatch_event(&mut join_event, &snapshot, 1);
+    assert!(!join_event.is_cancelled());
+}
+
+#[test]
+fn wasi_compat_mount_is_read_only_redacted_isolated_and_preserves_data() {
+    use wasmtime::component::Resource;
+    use wasmtime_wasi::filesystem::WasiFilesystemView as _;
+    use wasmtime_wasi::p2::bindings::filesystem::preopens::Host as PreopensHost;
+    use wasmtime_wasi::p2::bindings::sync::filesystem::types::{
+        DescriptorFlags, HostDescriptor, OpenFlags, PathFlags,
+    };
+
+    use crate::config::Config;
+    use crate::plugin::IpcRouter;
+    use crate::plugin::pumpkin_config;
+    use crate::plugin::state::{COMPAT_DIR_NAME, PluginState};
+    use crate::properties::ServerProperties;
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let root = std::env::temp_dir().join(format!(
+        "magma_wasi_compat_isolation_{}_{}",
+        std::process::id(),
+        nanos
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let plugins_dir = root.join("plugins");
+    let data_dir = plugins_dir.join("test_plugin");
+    let other_data_dir = plugins_dir.join("other_plugin");
+    let compat_dir = plugins_dir.join(COMPAT_DIR_NAME);
+    std::fs::create_dir_all(&other_data_dir).expect("create sibling plugin data dir");
+    std::fs::write(root.join("server.properties"), "online-mode=false\n")
+        .expect("write host server.properties");
+    std::fs::write(
+        root.join("pumpkin.toml"),
+        "[networking.proxy.velocity]\nenabled = true\nsecret = \"top-secret-do-not-leak\"\n",
+    )
+    .expect("write root pumpkin.toml");
+    std::fs::write(other_data_dir.join("other_secret.txt"), "sibling-secret")
+        .expect("write sibling secret");
+
+    let config = Config::load().expect("builtin config");
+    let mut props = ServerProperties::defaults(&config.properties).expect("default properties");
+    props.online_mode = false;
+    props.server_ip = "127.0.0.1".to_owned();
+    props.server_port = 25566;
+
+    pumpkin_config::write_compat_toml(&compat_dir, &props, 25566, true)
+        .expect("write compat pumpkin.toml");
+
+    let mut state = PluginState::new_with_compat(
+        "test_plugin".to_owned(),
+        Some(&data_dir),
+        Some(&compat_dir),
+        test_snapshot(Vec::new()),
+        false,
+        IpcRouter::default(),
+        None,
+    )
+    .expect("create PluginState with compat mount");
+    state
+        .apply_wasi_permissions(
+            Some(&data_dir),
+            &["fs.read".to_owned(), "network.outbound".to_owned()],
+        )
+        .expect("apply permissions preserving mounts");
+
+    let mut fs_view = state.filesystem();
+    let preopens = PreopensHost::get_directories(&mut fs_view).expect("list preopens");
+    let data_rep = preopens
+        .iter()
+        .find_map(|(res, guest)| (guest == "data").then_some(res.rep()))
+        .expect("data preopen present");
+    let compat_rep = preopens
+        .iter()
+        .find_map(|(res, guest)| (guest == ".").then_some(res.rep()))
+        .expect("compat preopen present");
+
+    // 1. Mount data must stay ReadWrite and never be shadowed by compat ".".
+    let data_file = HostDescriptor::open_at(
+        &mut fs_view,
+        Resource::new_borrow(data_rep),
+        PathFlags::empty(),
+        "state.txt".to_owned(),
+        OpenFlags::CREATE | OpenFlags::TRUNCATE,
+        DescriptorFlags::READ | DescriptorFlags::WRITE,
+    )
+    .expect("open data/state.txt read-write");
+    let written = HostDescriptor::write(
+        &mut fs_view,
+        Resource::new_borrow(data_file.rep()),
+        b"hello-data".to_vec(),
+        0,
+    )
+    .expect("write data/state.txt");
+    assert_eq!(written, 10);
+    let (read_back, _) =
+        HostDescriptor::read(&mut fs_view, Resource::new_borrow(data_file.rep()), 64, 0)
+            .expect("read data/state.txt");
+    assert_eq!(read_back, b"hello-data");
+
+    // 2. Compat pumpkin.toml must be readable via "pumpkin.toml" & "./pumpkin.toml" and redacted.
+    for path in ["pumpkin.toml", "./pumpkin.toml"] {
+        let ro_file = HostDescriptor::open_at(
+            &mut fs_view,
+            Resource::new_borrow(compat_rep),
+            PathFlags::empty(),
+            path.to_owned(),
+            OpenFlags::empty(),
+            DescriptorFlags::READ,
+        )
+        .expect("open compat pumpkin.toml read-only");
+        let (bytes, _) =
+            HostDescriptor::read(&mut fs_view, Resource::new_borrow(ro_file.rep()), 8192, 0)
+                .expect("read compat pumpkin.toml");
+        let text = String::from_utf8(bytes).expect("utf8 compat toml");
+        assert!(text.contains("127.0.0.1:25566"));
+        assert!(text.contains("enabled = true"));
+        assert!(!text.contains("top-secret-do-not-leak"));
+    }
+
+    // 3. Compat mount must refuse writes or creating new files.
+    assert!(
+        HostDescriptor::open_at(
+            &mut fs_view,
+            Resource::new_borrow(compat_rep),
+            PathFlags::empty(),
+            "pumpkin.toml".to_owned(),
+            OpenFlags::empty(),
+            DescriptorFlags::READ | DescriptorFlags::WRITE,
+        )
+        .is_err(),
+        "opening compat pumpkin.toml for write must fail"
+    );
+    assert!(
+        HostDescriptor::open_at(
+            &mut fs_view,
+            Resource::new_borrow(compat_rep),
+            PathFlags::empty(),
+            "evil.txt".to_owned(),
+            OpenFlags::CREATE,
+            DescriptorFlags::WRITE,
+        )
+        .is_err(),
+        "creating files inside compat mount must fail"
+    );
+
+    // 4. Path traversal via ../ from either mount must fail cleanly.
+    for escape in [
+        "../pumpkin.toml",
+        "../server.properties",
+        "../../pumpkin.toml",
+        "../../server.properties",
+        "../other_plugin/other_secret.txt",
+    ] {
+        assert!(
+            HostDescriptor::open_at(
+                &mut fs_view,
+                Resource::new_borrow(compat_rep),
+                PathFlags::empty(),
+                escape.to_owned(),
+                OpenFlags::empty(),
+                DescriptorFlags::READ,
+            )
+            .is_err(),
+            "compat traversal '{escape}' must fail"
+        );
+        assert!(
+            HostDescriptor::open_at(
+                &mut fs_view,
+                Resource::new_borrow(data_rep),
+                PathFlags::empty(),
+                escape.to_owned(),
+                OpenFlags::empty(),
+                DescriptorFlags::READ,
+            )
+            .is_err(),
+            "data traversal '{escape}' must fail"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&root);
 }

@@ -1,8 +1,11 @@
+use std::net::SocketAddr;
+
 use calcite_protocol::Component;
 use calcite_protocol::crypto::{Cipher, server_hash};
 use calcite_protocol::login::{self, Serverbound};
 
 use super::authenticator::{self, Login};
+use super::velocity;
 use super::{Connection, Flow, Phase};
 use crate::log;
 use crate::messages::{Event, Profile, valid_player_name};
@@ -12,6 +15,7 @@ const PROTOCOL_ERROR: &str = "Protocol error";
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum LoginState {
     Hello,
+    VelocityQuery { transaction_id: i32 },
     Key,
     Authenticating,
     Verifying,
@@ -30,7 +34,19 @@ impl Connection<'_> {
                 self.key(&key, &challenge)
             }
             Serverbound::Key { .. } => self.fail(&illegal_state("Unexpected key packet")),
-            Serverbound::CustomQueryAnswer | Serverbound::CookieResponse => {
+            Serverbound::CustomQueryAnswer {
+                transaction_id,
+                payload,
+            } if matches!(
+                state,
+                LoginState::VelocityQuery {
+                    transaction_id: expected
+                } if expected == transaction_id
+            ) =>
+            {
+                self.velocity_answer(payload.as_deref())
+            }
+            Serverbound::CustomQueryAnswer { .. } | Serverbound::CookieResponse => {
                 let reason = unexpected_query();
                 log::info_from(
                     &log::network_thread(self.id),
@@ -70,6 +86,15 @@ impl Connection<'_> {
         {
             return Flow::Close;
         }
+        if self.state.velocity.is_some() {
+            let transaction_id = match velocity::random_transaction_id() {
+                Ok(transaction_id) => transaction_id,
+                Err(error) => return self.fail(&illegal_state(&error.to_string())),
+            };
+            self.phase = Phase::Login(LoginState::VelocityQuery { transaction_id });
+            self.send(&velocity::query_packet(transaction_id));
+            return Flow::Continue;
+        }
         if self.state.online_mode {
             getrandom::fill(&mut self.challenge).expect("the system random source works");
             self.phase = Phase::Login(LoginState::Key);
@@ -81,6 +106,31 @@ impl Connection<'_> {
         self.notify(Event::Verified {
             id: self.id,
             profile: Profile::offline(name),
+            forwarded_ip: None,
+        })
+    }
+
+    fn velocity_answer(&mut self, payload: Option<&[u8]>) -> Flow {
+        let Some(velocity) = &self.state.velocity else {
+            return self.fail(&illegal_state(PROTOCOL_ERROR));
+        };
+        let forwarded = match velocity::verify_and_decode(&velocity.secret, payload) {
+            Ok(forwarded) => forwarded,
+            Err(reason) => {
+                log::info_from(
+                    &log::network_thread(self.id),
+                    &format!("Disconnecting {}: {}", self.user_name(), reason.plain_text()),
+                );
+                return self.disconnect(&reason);
+            }
+        };
+        self.address = SocketAddr::new(forwarded.ip, 0);
+        self.requested_name = Some(forwarded.profile.name.clone());
+        self.phase = Phase::Login(LoginState::Verifying);
+        self.notify(Event::Verified {
+            id: self.id,
+            profile: forwarded.profile,
+            forwarded_ip: Some(forwarded.ip),
         })
     }
 

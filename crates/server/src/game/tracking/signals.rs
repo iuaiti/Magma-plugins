@@ -69,6 +69,9 @@ impl Game {
     }
 
     pub(in crate::game) fn flush_signals(&mut self, id: ConnectionId) {
+        if let Some(pos) = self.player_mut(id).and_then(PlayListener::take_pending_plugin_break) {
+            self.finish_plugin_block_break(id, pos);
+        }
         if let Some(player) = self.player_mut(id)
             && player.settle_if_quiet()
         {

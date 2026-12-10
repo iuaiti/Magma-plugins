@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, mc-26.3]
   pull_request:
   workflow_dispatch:
 
@@ -24,7 +24,7 @@ jobs:
           components: rustfmt
       # Upstream Calcite carries 22k+ pre-existing rustfmt diff lines across untouched crates;
       # enforce rustfmt on fork-authored Rust files here without churning upstream code.
-      - run: rustfmt --edition 2024 --check crates/server/src/plugin/*.rs crates/server/src/game/plugin_bridge.rs
+      - run: rustfmt --edition 2024 --check crates/server/src/plugin/*.rs crates/server/src/connection/velocity.rs crates/server/src/game/plugin_bridge.rs crates/server/src/game/plugin_query.rs crates/server/src/game/play/plugin_access.rs
 
   clippy:
     runs-on: ubuntu-latest
@@ -39,7 +39,7 @@ jobs:
           key: vanilla-${{ runner.os }}-${{ hashFiles('vanilla.toml') }}
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: clippy-x86-64-v2
+          shared-key: clippy-26.3-x86-64-v2
       - run: sudo apt-get update && sudo apt-get install -y jq unzip
       - run: tools/vanilla.sh
       # Scope clippy to calcite-server (--no-deps compiles all workspace dependencies) and allow
@@ -81,7 +81,7 @@ jobs:
           key: vanilla-${{ runner.os }}-${{ hashFiles('vanilla.toml') }}
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: test-x86-64-v2
+          shared-key: test-26.3-x86-64-v2
       - run: sudo apt-get update && sudo apt-get install -y jq unzip
       - run: tools/vanilla.sh
       # The 85 integration tests in crates/*/tests/ and the *_match(es)_vanilla unit tests
@@ -143,7 +143,7 @@ jobs:
           key: vanilla-${{ runner.os }}-${{ hashFiles('vanilla.toml') }}
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: build-x86-64-v2-${{ matrix.target }}
+          shared-key: build-26.3-x86-64-v2-${{ matrix.target }}
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y jq unzip

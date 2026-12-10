@@ -1,5 +1,5 @@
 use crate::outbox::Outbox;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use crate::clock::Moment;
@@ -138,6 +138,7 @@ pub enum Event {
     Verified {
         id: ConnectionId,
         profile: Profile,
+        forwarded_ip: Option<IpAddr>,
     },
     ConfigurationStarted {
         id: ConnectionId,

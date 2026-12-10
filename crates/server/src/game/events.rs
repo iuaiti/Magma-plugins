@@ -1,3 +1,5 @@
+use std::net::SocketAddr;
+
 use crate::clock::Moment;
 
 use calcite_protocol::play::Serverbound;
@@ -84,13 +86,18 @@ impl Game {
                     login.request(name);
                 }
             }
-            Event::Verified { id, profile } => {
-                if let Some(Peer {
-                    listener: Listener::Login(login),
-                    ..
-                }) = self.peers.get_mut(&id)
-                {
-                    login.verify(profile);
+            Event::Verified {
+                id,
+                profile,
+                forwarded_ip,
+            } => {
+                if let Some(peer) = self.peers.get_mut(&id) {
+                    if let Some(ip) = forwarded_ip {
+                        peer.address = SocketAddr::new(ip, 0);
+                    }
+                    if let Listener::Login(login) = &mut peer.listener {
+                        login.verify(profile);
+                    }
                 }
             }
             Event::ConfigurationStarted { id, at } => {
@@ -136,6 +143,7 @@ impl Game {
                     _ => None,
                 };
                 let store_facts = self.store_facts(id, turned, false);
+                let before_move = self.player(id).map(|player| (player.position(), player.rotation()));
                 let Some(peer) = self.peers.get_mut(&id).filter(|peer| peer.closing.is_none()) else {
                     return;
                 };
@@ -167,6 +175,13 @@ impl Game {
                 self.sync_viewed_mount(id);
                 self.sync_viewed_trader(id, trader);
                 self.broadcast_from(id, &others);
+                if matches!(handled, Handled::Moved(_))
+                    && let Some((from_pos, from_rot)) = before_move
+                    && let Some(to_pos) = self.player(id).map(PlayListener::position)
+                    && from_pos != to_pos
+                {
+                    self.on_plugin_player_move(id, from_pos, to_pos, from_rot);
+                }
                 for followup in followups {
                     if followup.is_server_task() {
                         self.submit_task(id, followup);
