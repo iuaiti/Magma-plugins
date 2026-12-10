@@ -235,7 +235,7 @@ impl Game {
             .in_game()
             .map(|(conn_id, listener)| self.player_snapshot_for(conn_id, listener))
             .collect();
-        let signature = message.signature.map(|bytes| bytes.to_vec());
+        let signature = message.signature.as_ref().map(|bytes| bytes.to_vec());
         let mut event = PluginEvent::PlayerChat {
             player,
             message: message.content.clone(),

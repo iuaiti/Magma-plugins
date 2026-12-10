@@ -778,7 +778,13 @@ impl HostWorld for PluginState {
             .ok_or_else(|| {
                 wasmtime::format_err!("unknown block '{}' (id {})", block.name, block.id)
             })?;
-        HostWorld::set_block_state(self, self_, pos, resolved.default_state().id(), update_flags)
+        HostWorld::set_block_state(
+            self,
+            self_,
+            pos,
+            resolved.default_state().id(),
+            update_flags,
+        )
     }
 
     fn set_block_by_id(
@@ -2746,7 +2752,7 @@ mod tests {
             level_index: 0,
             name: "minecraft:overworld".to_owned(),
         });
-        let borrow = Resource::new_borrow(world_res.rep());
+        let borrow: Resource<World> = Resource::new_borrow(world_res.rep());
 
         assert_eq!(
             HostWorld::get_dimension(&mut state, Resource::new_borrow(borrow.rep()))
