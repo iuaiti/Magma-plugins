@@ -5,7 +5,7 @@ mod mob_waypoints;
 mod signals;
 mod waypoints;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use calcite_java::OpenHashMap;
@@ -380,9 +380,13 @@ impl Game {
         }
     }
 
+    pub(super) fn refresh_player_visibility(&mut self, level: usize, entity: i32, viewer: ConnectionId) {
+        self.update_player(level, entity, viewer);
+    }
+
     fn update_player(&mut self, level: usize, entity: i32, viewer: ConnectionId) {
         let percentage = self.shared.properties.entity_broadcast_range_percentage;
-        let Game { sights, peers, shared, entities, .. } = self;
+        let Game { sights, peers, shared, entities, plugin_state, .. } = self;
         let Sightlines { entities: tracked_entities, seeing, .. } = &mut sights[level];
         let Some(tracked) = tracked_entities.get_mut(&entity) else {
             return;
@@ -390,17 +394,31 @@ impl Game {
         let Some(Peer { listener: Listener::Play(watching), commands, .. }) = peers.get(&viewer) else {
             return;
         };
-        let sight = Sight { viewer, watching, watcher: watching.watcher(shared.properties.view_distance), commands, percentage };
+        let sight = Sight {
+            viewer,
+            watching,
+            watcher: watching.watcher(shared.properties.view_distance),
+            commands,
+            percentage,
+            hidden: plugin_state.hidden_for(viewer),
+        };
         refresh_sight(&sight, (level, entity, tracked), seeing.entry(viewer).or_default(), peers, entities);
     }
 
     fn update_viewer(&mut self, level: usize, viewer: ConnectionId) {
         let percentage = self.shared.properties.entity_broadcast_range_percentage;
-        let Game { sights, peers, shared, entities, .. } = self;
+        let Game { sights, peers, shared, entities, plugin_state, .. } = self;
         let Some(Peer { listener: Listener::Play(watching), commands, .. }) = peers.get(&viewer) else {
             return;
         };
-        let sight = Sight { viewer, watching, watcher: watching.watcher(shared.properties.view_distance), commands, percentage };
+        let sight = Sight {
+            viewer,
+            watching,
+            watcher: watching.watcher(shared.properties.view_distance),
+            commands,
+            percentage,
+            hidden: plugin_state.hidden_for(viewer),
+        };
         let Sightlines { entities: tracked_entities, seeing, .. } = &mut sights[level];
         let seen = seeing.entry(viewer).or_default();
         for (&entity, tracked) in tracked_entities.iter_mut() {
@@ -512,6 +530,7 @@ struct Sight<'a> {
     watcher: Watcher,
     commands: &'a crate::outbox::Outbox,
     percentage: i32,
+    hidden: Option<&'a HashSet<ConnectionId>>,
 }
 
 fn refresh_sight(sight: &Sight, (level, entity, tracked): (usize, i32, &mut Tracked), seen_here: &mut PosSet<i32>, peers: &BTreeMap<ConnectionId, Peer>, entities: &[Entities]) {
@@ -544,7 +563,11 @@ fn refresh_sight(sight: &Sight, (level, entity, tracked): (usize, i32, &mut Trac
     if !near && !seen {
         return;
     }
-    let shown = match player {
+    let hidden_by_plugin = match tracked.owner {
+        Owner::Player(owner) => sight.hidden.is_some_and(|hidden| hidden.contains(&owner)),
+        Owner::Entity => false,
+    };
+    let shown = !hidden_by_plugin && match player {
         Some(player) => shown_to(&player.live(), watcher),
         None => !watcher.removed,
     };

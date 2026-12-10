@@ -1,12 +1,18 @@
 pub(crate) mod bindings;
 pub mod bridge;
 pub mod dynamic_event;
+mod host_boss_bar;
 pub mod host_command;
 mod host_context;
+pub(crate) mod host_gui;
+mod host_inventory;
 mod host_ipc;
+pub(crate) mod host_item_stack;
 mod host_logging;
+pub(crate) mod host_media;
 pub mod host_player;
 mod host_scheduler;
+mod host_scoreboard;
 pub mod host_server;
 pub mod host_text;
 pub mod host_world;
@@ -466,6 +472,11 @@ impl PluginHost {
         )?;
         host_world::register_world(&mut linker)?;
         host_player::register_player(&mut linker)?;
+        host_scoreboard::register_scoreboard(&mut linker)?;
+        host_boss_bar::register_boss_bar(&mut linker)?;
+        host_item_stack::register_item_stack(&mut linker)?;
+        host_inventory::register_inventory(&mut linker)?;
+        host_gui::register_gui(&mut linker)?;
         if opts.register_ipc {
             bindings::generated::pumpkin::plugin::ipc::add_to_linker::<_, HasSelf<_>>(
                 &mut linker,

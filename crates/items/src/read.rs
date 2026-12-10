@@ -172,7 +172,7 @@ fn component_id(reader: &mut Reader) -> Result<u16, DecodeError> {
     Ok(entry(COMPONENT_TYPES, reader.varint()?)? as u16)
 }
 
-fn component_value(id: u16, reader: &mut Reader) -> Result<Value, DecodeError> {
+pub(crate) fn component_value(id: u16, reader: &mut Reader) -> Result<Value, DecodeError> {
     let component = components::component(id);
     if component.nbt_on_wire {
         decoded(component.schema, &tag(reader)?)

@@ -299,7 +299,7 @@ impl Menus {
         self.drop_spam.tick();
     }
 
-    fn next_counter(&mut self) -> i32 {
+    pub(in crate::game::play) fn next_counter(&mut self) -> i32 {
         self.counter = self.counter % COUNTER_WRAP + 1;
         self.counter
     }

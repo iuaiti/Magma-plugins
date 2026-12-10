@@ -137,6 +137,13 @@ pub fn wire_component_bytes(id: u16, value: &Value) -> Vec<u8> {
     out
 }
 
+pub fn read_component_bytes(id: u16, bytes: &[u8]) -> Result<Value, calcite_protocol::DecodeError> {
+    let mut reader = calcite_protocol::Reader::new(bytes);
+    let value = read::component_value(id, &mut reader)?;
+    reader.finish()?;
+    Ok(value)
+}
+
 pub fn encode_component_map(map: &[(u16, Value)]) -> Tag {
     patch::to_nbt(&Patch(map.iter().map(|(id, value)| (*id, Some(value.clone()))).collect()))
 }

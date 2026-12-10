@@ -1,25 +1,42 @@
+use calcite_items::ItemStack;
 use calcite_nbt::Tag;
 use wasmtime::Store;
 use wasmtime::component::{Func, Resource, ResourceAny, Type, TypedFunc, Val};
 
 use crate::plugin::bindings::generated::pumpkin::plugin::{
-    common::{BlockPos, GameMode},
+    common::{BlockPos, ClickType, GameMode},
     event::{
-        BlockBreakEventData, BlockPlaceEventData, Event, EventPriority, EventType,
-        PlayerChatEventData, PlayerCommandSendEventData, PlayerGamemodeChangeEventData,
-        PlayerJoinEventData, PlayerLeaveEventData, PlayerMoveEventData, PlayerTeleportEventData,
+        BlockBreakEventData, BlockPlaceEventData, Event, EventPriority, EventType, InteractAction,
+        InventoryClickEventData, InventoryCloseEventData, InventoryOpenEventData,
+        PlayerChatEventData, PlayerCommandSendEventData, PlayerDropItemEventData,
+        PlayerGamemodeChangeEventData, PlayerInteractEventData, PlayerItemHeldEventData,
+        PlayerJoinEventData, PlayerLeaveEventData, PlayerMoveEventData,
+        PlayerResourcePackStatusEventData, PlayerSwapHandsEventData, PlayerTeleportEventData,
+        PlayerToggleFlightEventData, PlayerToggleSneakEventData, PlayerToggleSprintEventData,
         ServerBroadcastEventData, ServerCommandEventData, ServerTickEndEventData,
         ServerTickStartEventData,
     },
+    gui::Gui,
+    inventory::{Inventory, PlayerInventory},
+    item_stack::ItemStack as WitItemStack,
     player::Player,
     server::Server,
     text::TextComponent,
 };
+use crate::plugin::host_gui::{screen_from_id, screen_wit_name};
 use crate::plugin::host_server::{game_mode_from_u8, game_mode_to_u8};
 use crate::plugin::host_text::PluginText;
 use crate::plugin::state::{PlayerSnapshot, PluginState};
 
 pub(crate) type HandleEventTypedFunc = TypedFunc<(u32, Resource<Server>, Event), (Event,)>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InteractActionKind {
+    LeftClickBlock,
+    LeftClickAir,
+    RightClickAir,
+    RightClickBlock,
+}
 
 #[derive(Debug, Clone)]
 pub enum PluginEvent {
@@ -95,6 +112,69 @@ pub enum PluginEvent {
         sender: Tag,
         cancelled: bool,
     },
+    InventoryClick {
+        player: PlayerSnapshot,
+        window_type: Option<u8>,
+        click_type: ClickType,
+        slot: i16,
+        raw_slot: i16,
+        clicked_item: Option<ItemStack>,
+        cursor: Option<ItemStack>,
+        hotbar_button: i32,
+        cancelled: bool,
+    },
+    InventoryOpen {
+        player: PlayerSnapshot,
+        cancelled: bool,
+    },
+    InventoryClose {
+        player: PlayerSnapshot,
+        window_type: Option<u8>,
+    },
+    PlayerItemHeld {
+        player: PlayerSnapshot,
+        previous_slot: u8,
+        new_slot: u8,
+        cancelled: bool,
+    },
+    PlayerDropItem {
+        player: PlayerSnapshot,
+        item_name: String,
+        count: u8,
+        cancelled: bool,
+    },
+    PlayerSwapHands {
+        player: PlayerSnapshot,
+        cancelled: bool,
+    },
+    PlayerInteract {
+        player: PlayerSnapshot,
+        action: InteractActionKind,
+        clicked_pos: Option<[i32; 3]>,
+        block: String,
+        cancelled: bool,
+    },
+    PlayerToggleSneak {
+        player: PlayerSnapshot,
+        is_sneaking: bool,
+        cancelled: bool,
+    },
+    PlayerToggleSprint {
+        player: PlayerSnapshot,
+        is_sprinting: bool,
+        cancelled: bool,
+    },
+    PlayerToggleFlight {
+        player: PlayerSnapshot,
+        is_flying: bool,
+        cancelled: bool,
+    },
+    PlayerResourcePackStatus {
+        player: PlayerSnapshot,
+        pack_id: String,
+        status: String,
+        cancelled: bool,
+    },
 }
 
 impl PluginEvent {
@@ -113,13 +193,25 @@ impl PluginEvent {
             Self::BlockPlace { .. } => EventType::BlockPlaceEvent,
             Self::ServerCommand { .. } => EventType::ServerCommandEvent,
             Self::ServerBroadcast { .. } => EventType::ServerBroadcastEvent,
+            Self::InventoryClick { .. } => EventType::InventoryClickEvent,
+            Self::InventoryOpen { .. } => EventType::InventoryOpenEvent,
+            Self::InventoryClose { .. } => EventType::InventoryCloseEvent,
+            Self::PlayerItemHeld { .. } => EventType::PlayerItemHeldEvent,
+            Self::PlayerDropItem { .. } => EventType::PlayerDropItemEvent,
+            Self::PlayerSwapHands { .. } => EventType::PlayerSwapHandsEvent,
+            Self::PlayerInteract { .. } => EventType::PlayerInteractEvent,
+            Self::PlayerToggleSneak { .. } => EventType::PlayerToggleSneakEvent,
+            Self::PlayerToggleSprint { .. } => EventType::PlayerToggleSprintEvent,
+            Self::PlayerToggleFlight { .. } => EventType::PlayerToggleFlightEvent,
+            Self::PlayerResourcePackStatus { .. } => EventType::PlayerResourcePackStatusEvent,
         }
     }
 
-    #[cfg(test)]
     pub fn is_cancelled(&self) -> bool {
         match self {
-            Self::ServerTickStart { .. } | Self::ServerTickEnd { .. } => false,
+            Self::ServerTickStart { .. }
+            | Self::ServerTickEnd { .. }
+            | Self::InventoryClose { .. } => false,
             Self::PlayerJoin { cancelled, .. }
             | Self::PlayerLeave { cancelled, .. }
             | Self::PlayerChat { cancelled, .. }
@@ -130,7 +222,17 @@ impl PluginEvent {
             | Self::BlockBreak { cancelled, .. }
             | Self::BlockPlace { cancelled, .. }
             | Self::ServerCommand { cancelled, .. }
-            | Self::ServerBroadcast { cancelled, .. } => *cancelled,
+            | Self::ServerBroadcast { cancelled, .. }
+            | Self::InventoryClick { cancelled, .. }
+            | Self::InventoryOpen { cancelled, .. }
+            | Self::PlayerItemHeld { cancelled, .. }
+            | Self::PlayerDropItem { cancelled, .. }
+            | Self::PlayerSwapHands { cancelled, .. }
+            | Self::PlayerInteract { cancelled, .. }
+            | Self::PlayerToggleSneak { cancelled, .. }
+            | Self::PlayerToggleSprint { cancelled, .. }
+            | Self::PlayerToggleFlight { cancelled, .. }
+            | Self::PlayerResourcePackStatus { cancelled, .. } => *cancelled,
         }
     }
 
@@ -149,6 +251,17 @@ impl PluginEvent {
             Self::BlockPlace { .. } => "block-place-event",
             Self::ServerCommand { .. } => "server-command-event",
             Self::ServerBroadcast { .. } => "server-broadcast-event",
+            Self::InventoryClick { .. } => "inventory-click-event",
+            Self::InventoryOpen { .. } => "inventory-open-event",
+            Self::InventoryClose { .. } => "inventory-close-event",
+            Self::PlayerItemHeld { .. } => "player-item-held-event",
+            Self::PlayerDropItem { .. } => "player-drop-item-event",
+            Self::PlayerSwapHands { .. } => "player-swap-hands-event",
+            Self::PlayerInteract { .. } => "player-interact-event",
+            Self::PlayerToggleSneak { .. } => "player-toggle-sneak-event",
+            Self::PlayerToggleSprint { .. } => "player-toggle-sprint-event",
+            Self::PlayerToggleFlight { .. } => "player-toggle-flight-event",
+            Self::PlayerResourcePackStatus { .. } => "player-resource-pack-status-event",
         }
     }
 
@@ -291,6 +404,129 @@ impl PluginEvent {
             } => Event::ServerBroadcastEvent(ServerBroadcastEventData {
                 message: state.push_text(PluginText::from_nbt_tag(message.clone())),
                 sender: state.push_text(PluginText::from_nbt_tag(sender.clone())),
+                cancelled: *cancelled,
+            }),
+            Self::InventoryClick {
+                player,
+                window_type,
+                click_type,
+                slot,
+                raw_slot,
+                clicked_item,
+                cursor,
+                hotbar_button,
+                cancelled,
+            } => Event::InventoryClickEvent(InventoryClickEventData {
+                player: state.push_player(player.clone()),
+                window_type: window_type.map(screen_from_id),
+                click_type: *click_type,
+                slot: *slot,
+                raw_slot: *raw_slot,
+                clicked_item: clicked_item
+                    .as_ref()
+                    .filter(|s| !s.is_empty())
+                    .map(|s| state.push_item_stack(s.clone())),
+                cursor: cursor
+                    .as_ref()
+                    .filter(|s| !s.is_empty())
+                    .map(|s| state.push_item_stack(s.clone())),
+                hotbar_button: *hotbar_button,
+                cancelled: *cancelled,
+            }),
+            Self::InventoryOpen { player, cancelled } => {
+                Event::InventoryOpenEvent(InventoryOpenEventData {
+                    player: state.push_player(player.clone()),
+                    cancelled: *cancelled,
+                })
+            }
+            Self::InventoryClose {
+                player,
+                window_type,
+            } => Event::InventoryCloseEvent(InventoryCloseEventData {
+                player: state.push_player(player.clone()),
+                window_type: window_type.map(screen_from_id),
+            }),
+            Self::PlayerItemHeld {
+                player,
+                previous_slot,
+                new_slot,
+                cancelled,
+            } => Event::PlayerItemHeldEvent(PlayerItemHeldEventData {
+                player: state.push_player(player.clone()),
+                previous_slot: *previous_slot,
+                new_slot: *new_slot,
+                cancelled: *cancelled,
+            }),
+            Self::PlayerDropItem {
+                player,
+                item_name,
+                count,
+                cancelled,
+            } => Event::PlayerDropItemEvent(PlayerDropItemEventData {
+                player: state.push_player(player.clone()),
+                item_name: item_name.clone(),
+                count: *count,
+                cancelled: *cancelled,
+            }),
+            Self::PlayerSwapHands { player, cancelled } => {
+                Event::PlayerSwapHandsEvent(PlayerSwapHandsEventData {
+                    player: state.push_player(player.clone()),
+                    cancelled: *cancelled,
+                })
+            }
+            Self::PlayerInteract {
+                player,
+                action,
+                clicked_pos,
+                block,
+                cancelled,
+            } => Event::PlayerInteractEvent(PlayerInteractEventData {
+                player: state.push_player(player.clone()),
+                action: interact_action_wit(*action),
+                clicked_pos: clicked_pos.map(|p| BlockPos {
+                    x: p[0],
+                    y: p[1],
+                    z: p[2],
+                }),
+                block: block.clone(),
+                cancelled: *cancelled,
+            }),
+            Self::PlayerToggleSneak {
+                player,
+                is_sneaking,
+                cancelled,
+            } => Event::PlayerToggleSneakEvent(PlayerToggleSneakEventData {
+                player: state.push_player(player.clone()),
+                is_sneaking: *is_sneaking,
+                cancelled: *cancelled,
+            }),
+            Self::PlayerToggleSprint {
+                player,
+                is_sprinting,
+                cancelled,
+            } => Event::PlayerToggleSprintEvent(PlayerToggleSprintEventData {
+                player: state.push_player(player.clone()),
+                is_sprinting: *is_sprinting,
+                cancelled: *cancelled,
+            }),
+            Self::PlayerToggleFlight {
+                player,
+                is_flying,
+                cancelled,
+            } => Event::PlayerToggleFlightEvent(PlayerToggleFlightEventData {
+                player: state.push_player(player.clone()),
+                is_flying: *is_flying,
+                cancelled: *cancelled,
+            }),
+            Self::PlayerResourcePackStatus {
+                player,
+                pack_id,
+                status,
+                cancelled,
+            } => Event::PlayerResourcePackStatusEvent(PlayerResourcePackStatusEventData {
+                player: state.push_player(player.clone()),
+                pack_id: pack_id.clone(),
+                status: status.clone(),
                 cancelled: *cancelled,
             }),
         }
@@ -469,9 +705,137 @@ impl PluginEvent {
                     *cancelled = data.cancelled;
                 }
             }
+            (Self::InventoryClick { cancelled, .. }, Event::InventoryClickEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+                if let Some(item) = data.clicked_item {
+                    let _ = state.item_stacks.remove(item.rep());
+                }
+                if let Some(item) = data.cursor {
+                    let _ = state.item_stacks.remove(item.rep());
+                }
+                if apply_changes {
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::InventoryOpen { cancelled, .. }, Event::InventoryOpenEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+                if apply_changes {
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::InventoryClose { .. }, Event::InventoryCloseEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+            }
+            (
+                Self::PlayerItemHeld {
+                    new_slot,
+                    cancelled,
+                    ..
+                },
+                Event::PlayerItemHeldEvent(data),
+            ) => {
+                let _ = state.players.remove(data.player.rep());
+                if apply_changes {
+                    *new_slot = data.new_slot;
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::PlayerDropItem { cancelled, .. }, Event::PlayerDropItemEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+                if apply_changes {
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::PlayerSwapHands { cancelled, .. }, Event::PlayerSwapHandsEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+                if apply_changes {
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::PlayerInteract { cancelled, .. }, Event::PlayerInteractEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+                if apply_changes {
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::PlayerToggleSneak { cancelled, .. }, Event::PlayerToggleSneakEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+                if apply_changes {
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::PlayerToggleSprint { cancelled, .. }, Event::PlayerToggleSprintEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+                if apply_changes {
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::PlayerToggleFlight { cancelled, .. }, Event::PlayerToggleFlightEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+                if apply_changes {
+                    *cancelled = data.cancelled;
+                }
+            }
+            (
+                Self::PlayerResourcePackStatus { cancelled, .. },
+                Event::PlayerResourcePackStatusEvent(data),
+            ) => {
+                let _ = state.players.remove(data.player.rep());
+                if apply_changes {
+                    *cancelled = data.cancelled;
+                }
+            }
             _ => {}
         }
     }
+}
+
+fn interact_action_wit(action: InteractActionKind) -> InteractAction {
+    match action {
+        InteractActionKind::LeftClickBlock => InteractAction::LeftClickBlock,
+        InteractActionKind::LeftClickAir => InteractAction::LeftClickAir,
+        InteractActionKind::RightClickAir => InteractAction::RightClickAir,
+        InteractActionKind::RightClickBlock => InteractAction::RightClickBlock,
+    }
+}
+
+fn interact_action_name(action: InteractActionKind) -> &'static str {
+    match action {
+        InteractActionKind::LeftClickBlock => "left-click-block",
+        InteractActionKind::LeftClickAir => "left-click-air",
+        InteractActionKind::RightClickAir => "right-click-air",
+        InteractActionKind::RightClickBlock => "right-click-block",
+    }
+}
+
+fn click_type_wit_name(click: ClickType) -> &'static str {
+    match click {
+        ClickType::Left => "left",
+        ClickType::Right => "right",
+        ClickType::ShiftLeft => "shift-left",
+        ClickType::ShiftRight => "shift-right",
+        ClickType::Middle => "middle",
+        ClickType::Drop => "drop",
+        ClickType::ControlDrop => "control-drop",
+        ClickType::DoubleClick => "double-click",
+        ClickType::NumberKey => "number-key",
+        ClickType::Unknown => "unknown",
+    }
+}
+
+fn push_item_opt_val(
+    store: &mut Store<PluginState>,
+    item: Option<&ItemStack>,
+) -> wasmtime::Result<Val> {
+    let inner = match item.filter(|s| !s.is_empty()) {
+        Some(stack) => {
+            let res = store.data_mut().push_item_stack(stack.clone());
+            let any = res.try_into_resource_any(store)?;
+            Some(Box::new(Val::Resource(any)))
+        }
+        None => None,
+    };
+    Ok(Val::Option(inner))
 }
 
 pub(crate) fn is_supported_event_type(ty: EventType) -> bool {
@@ -490,6 +854,17 @@ pub(crate) fn is_supported_event_type(ty: EventType) -> bool {
             | EventType::BlockPlaceEvent
             | EventType::ServerCommandEvent
             | EventType::ServerBroadcastEvent
+            | EventType::InventoryClickEvent
+            | EventType::InventoryOpenEvent
+            | EventType::InventoryCloseEvent
+            | EventType::PlayerItemHeldEvent
+            | EventType::PlayerDropItemEvent
+            | EventType::PlayerSwapHandsEvent
+            | EventType::PlayerInteractEvent
+            | EventType::PlayerToggleSneakEvent
+            | EventType::PlayerToggleSprintEvent
+            | EventType::PlayerToggleFlightEvent
+            | EventType::PlayerResourcePackStatusEvent
     )
 }
 
@@ -739,6 +1114,140 @@ fn build_dynamic_event_val(
         } => Val::Record(vec![
             ("message".to_owned(), push_text_val(store, message)?),
             ("sender".to_owned(), push_text_val(store, sender)?),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::InventoryClick {
+            player,
+            window_type,
+            click_type,
+            slot,
+            raw_slot,
+            clicked_item,
+            cursor,
+            hotbar_button,
+            cancelled,
+        } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            (
+                "window-type".to_owned(),
+                Val::Option(
+                    window_type.map(|id| Box::new(Val::Enum(screen_wit_name(id).to_owned()))),
+                ),
+            ),
+            (
+                "click-type".to_owned(),
+                Val::Enum(click_type_wit_name(*click_type).to_owned()),
+            ),
+            ("slot".to_owned(), Val::S16(*slot)),
+            ("raw-slot".to_owned(), Val::S16(*raw_slot)),
+            (
+                "clicked-item".to_owned(),
+                push_item_opt_val(store, clicked_item.as_ref())?,
+            ),
+            (
+                "cursor".to_owned(),
+                push_item_opt_val(store, cursor.as_ref())?,
+            ),
+            ("hotbar-button".to_owned(), Val::S32(*hotbar_button)),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::InventoryOpen { player, cancelled } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::InventoryClose {
+            player,
+            window_type,
+        } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            (
+                "window-type".to_owned(),
+                Val::Option(
+                    window_type.map(|id| Box::new(Val::Enum(screen_wit_name(id).to_owned()))),
+                ),
+            ),
+        ]),
+        PluginEvent::PlayerItemHeld {
+            player,
+            previous_slot,
+            new_slot,
+            cancelled,
+        } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            ("previous-slot".to_owned(), Val::U8(*previous_slot)),
+            ("new-slot".to_owned(), Val::U8(*new_slot)),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::PlayerDropItem {
+            player,
+            item_name,
+            count,
+            cancelled,
+        } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            ("item-name".to_owned(), Val::String(item_name.clone())),
+            ("count".to_owned(), Val::U8(*count)),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::PlayerSwapHands { player, cancelled } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::PlayerInteract {
+            player,
+            action,
+            clicked_pos,
+            block,
+            cancelled,
+        } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            (
+                "action".to_owned(),
+                Val::Enum(interact_action_name(*action).to_owned()),
+            ),
+            (
+                "clicked-pos".to_owned(),
+                Val::Option(clicked_pos.map(|p| Box::new(block_pos_val(p)))),
+            ),
+            ("block".to_owned(), Val::String(block.clone())),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::PlayerToggleSneak {
+            player,
+            is_sneaking,
+            cancelled,
+        } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            ("is-sneaking".to_owned(), Val::Bool(*is_sneaking)),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::PlayerToggleSprint {
+            player,
+            is_sprinting,
+            cancelled,
+        } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            ("is-sprinting".to_owned(), Val::Bool(*is_sprinting)),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::PlayerToggleFlight {
+            player,
+            is_flying,
+            cancelled,
+        } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            ("is-flying".to_owned(), Val::Bool(*is_flying)),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::PlayerResourcePackStatus {
+            player,
+            pack_id,
+            status,
+            cancelled,
+        } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            ("pack-id".to_owned(), Val::String(pack_id.clone())),
+            ("status".to_owned(), Val::String(status.clone())),
             ("cancelled".to_owned(), Val::Bool(*cancelled)),
         ]),
     };
@@ -1087,6 +1596,36 @@ fn apply_dynamic_result(
                 }
             }
         }
+        PluginEvent::PlayerItemHeld {
+            new_slot,
+            cancelled,
+            ..
+        } => {
+            if let Some(Val::U8(s)) = find_field(&fields, "new-slot") {
+                *new_slot = *s;
+            }
+            if let Some(Val::Bool(c)) = find_field(&fields, "cancelled") {
+                *cancelled = *c;
+            }
+            drop_val_resources(Val::Record(fields), store);
+        }
+        PluginEvent::InventoryClose { .. } => {
+            drop_val_resources(Val::Record(fields), store);
+        }
+        PluginEvent::InventoryClick { cancelled, .. }
+        | PluginEvent::InventoryOpen { cancelled, .. }
+        | PluginEvent::PlayerDropItem { cancelled, .. }
+        | PluginEvent::PlayerSwapHands { cancelled, .. }
+        | PluginEvent::PlayerInteract { cancelled, .. }
+        | PluginEvent::PlayerToggleSneak { cancelled, .. }
+        | PluginEvent::PlayerToggleSprint { cancelled, .. }
+        | PluginEvent::PlayerToggleFlight { cancelled, .. }
+        | PluginEvent::PlayerResourcePackStatus { cancelled, .. } => {
+            if let Some(Val::Bool(c)) = find_field(&fields, "cancelled") {
+                *cancelled = *c;
+            }
+            drop_val_resources(Val::Record(fields), store);
+        }
     }
 }
 
@@ -1130,6 +1669,22 @@ fn drop_resource_any(res: ResourceAny, store: &mut Store<PluginState>) {
         let _ = store.data_mut().texts.remove(typed.rep());
         return;
     }
+    if let Ok(typed) = res.try_into_resource::<WitItemStack>(&mut *store) {
+        let _ = store.data_mut().item_stacks.remove(typed.rep());
+        return;
+    }
+    if let Ok(typed) = res.try_into_resource::<Inventory>(&mut *store) {
+        let _ = store.data_mut().inventories.remove(typed.rep());
+        return;
+    }
+    if let Ok(typed) = res.try_into_resource::<PlayerInventory>(&mut *store) {
+        let _ = store.data_mut().player_inventories.remove(typed.rep());
+        return;
+    }
+    if let Ok(typed) = res.try_into_resource::<Gui>(&mut *store) {
+        let _ = store.data_mut().guis.remove(typed.rep());
+        return;
+    }
     let _ = res.resource_drop(&mut *store);
 }
 
@@ -1164,6 +1719,19 @@ mod tests {
         assert!(is_supported_event_type(EventType::BlockBreakEvent));
         assert!(is_supported_event_type(EventType::BlockPlaceEvent));
         assert!(is_supported_event_type(EventType::ServerBroadcastEvent));
+        assert!(is_supported_event_type(EventType::InventoryClickEvent));
+        assert!(is_supported_event_type(EventType::InventoryOpenEvent));
+        assert!(is_supported_event_type(EventType::InventoryCloseEvent));
+        assert!(is_supported_event_type(EventType::PlayerItemHeldEvent));
+        assert!(is_supported_event_type(EventType::PlayerDropItemEvent));
+        assert!(is_supported_event_type(EventType::PlayerSwapHandsEvent));
+        assert!(is_supported_event_type(EventType::PlayerInteractEvent));
+        assert!(is_supported_event_type(EventType::PlayerToggleSneakEvent));
+        assert!(is_supported_event_type(EventType::PlayerToggleSprintEvent));
+        assert!(is_supported_event_type(EventType::PlayerToggleFlightEvent));
+        assert!(is_supported_event_type(
+            EventType::PlayerResourcePackStatusEvent
+        ));
         assert!(!is_supported_event_type(EventType::LightningStrikeEvent));
     }
 
@@ -1208,5 +1776,216 @@ mod tests {
             assert_eq!(message, "mutated");
         }
         assert!(state.players.remove(0).is_none());
+    }
+
+    #[test]
+    fn phase4_2_event_roundtrips_and_slab_cleanup() {
+        use calcite_data::registry;
+        use calcite_items::Patch;
+
+        let mut config = wasmtime::Config::new();
+        config.wasm_component_model(true);
+        let engine = wasmtime::Engine::new(&config).expect("wasmtime engine");
+        let state = PluginState::new(
+            "evt_phase4_2".to_owned(),
+            None,
+            Default::default(),
+            false,
+            IpcRouter::default(),
+            None,
+        )
+        .expect("PluginState");
+        let mut store = Store::new(&engine, state);
+
+        let diamond_id = registry("minecraft:item")
+            .and_then(|r| r.id_of("minecraft:diamond"))
+            .and_then(|id| u32::try_from(id).ok())
+            .expect("diamond item id");
+        let clicked = ItemStack::new(diamond_id, 5, Patch::default());
+        let cursor = ItemStack::new(diamond_id, 2, Patch::default());
+
+        let mut click_evt = PluginEvent::InventoryClick {
+            player: test_player("Alice"),
+            window_type: Some(2),
+            click_type: ClickType::Left,
+            slot: 3,
+            raw_slot: 3,
+            clicked_item: Some(clicked),
+            cursor: Some(cursor),
+            hotbar_button: 0,
+            cancelled: false,
+        };
+        let built_click = click_evt.build_typed(store.data_mut());
+        let Event::InventoryClickEvent(mut click_data) = built_click else {
+            panic!("expected InventoryClickEvent");
+        };
+        assert_eq!(click_data.slot, 3);
+        assert_eq!(click_data.raw_slot, 3);
+        assert!(click_data.clicked_item.is_some());
+        assert!(click_data.cursor.is_some());
+        click_data.cancelled = true;
+        click_evt.apply_typed_result(
+            store.data_mut(),
+            Event::InventoryClickEvent(click_data),
+            false,
+        );
+        assert!(!click_evt.is_cancelled());
+
+        let dyn_click = build_dynamic_event_val(&mut store, &click_evt).expect("dynamic click");
+        apply_dynamic_result(&mut click_evt, dyn_click, &mut store, false);
+        assert!(store.data_mut().item_stacks.remove(0).is_none());
+
+        let rebuilt_click = click_evt.build_typed(store.data_mut());
+        let Event::InventoryClickEvent(mut click_data2) = rebuilt_click else {
+            panic!("expected InventoryClickEvent");
+        };
+        click_data2.cancelled = true;
+        click_evt.apply_typed_result(
+            store.data_mut(),
+            Event::InventoryClickEvent(click_data2),
+            true,
+        );
+        assert!(click_evt.is_cancelled());
+
+        let mut held_evt = PluginEvent::PlayerItemHeld {
+            player: test_player("Alice"),
+            previous_slot: 0,
+            new_slot: 4,
+            cancelled: false,
+        };
+        let built_held = held_evt.build_typed(store.data_mut());
+        let Event::PlayerItemHeldEvent(mut held_data) = built_held else {
+            panic!("expected PlayerItemHeldEvent");
+        };
+        held_data.new_slot = 7;
+        held_data.cancelled = false;
+        held_evt.apply_typed_result(
+            store.data_mut(),
+            Event::PlayerItemHeldEvent(held_data),
+            true,
+        );
+        assert!(matches!(
+            held_evt,
+            PluginEvent::PlayerItemHeld {
+                new_slot: 7,
+                cancelled: false,
+                ..
+            }
+        ));
+        let dyn_held = Val::Variant(
+            "player-item-held-event".to_owned(),
+            Some(Box::new(Val::Record(vec![
+                ("new-slot".to_owned(), Val::U8(6)),
+                ("cancelled".to_owned(), Val::Bool(true)),
+            ]))),
+        );
+        apply_dynamic_result(&mut held_evt, dyn_held, &mut store, true);
+        assert!(matches!(
+            held_evt,
+            PluginEvent::PlayerItemHeld {
+                new_slot: 6,
+                cancelled: true,
+                ..
+            }
+        ));
+
+        let mut close_evt = PluginEvent::InventoryClose {
+            player: test_player("Alice"),
+            window_type: Some(2),
+        };
+        let built_close = close_evt.build_typed(store.data_mut());
+        close_evt.apply_typed_result(store.data_mut(), built_close, true);
+        assert!(!close_evt.is_cancelled());
+        let dyn_close = build_dynamic_event_val(&mut store, &close_evt).expect("dynamic close");
+        apply_dynamic_result(&mut close_evt, dyn_close, &mut store, true);
+
+        let mut cancellable = [
+            PluginEvent::InventoryOpen {
+                player: test_player("Alice"),
+                cancelled: false,
+            },
+            PluginEvent::PlayerDropItem {
+                player: test_player("Alice"),
+                item_name: "minecraft:diamond".to_owned(),
+                count: 1,
+                cancelled: false,
+            },
+            PluginEvent::PlayerSwapHands {
+                player: test_player("Alice"),
+                cancelled: false,
+            },
+            PluginEvent::PlayerInteract {
+                player: test_player("Alice"),
+                action: InteractActionKind::RightClickBlock,
+                clicked_pos: Some([1, 64, 2]),
+                block: "minecraft:chest".to_owned(),
+                cancelled: false,
+            },
+            PluginEvent::PlayerToggleSneak {
+                player: test_player("Alice"),
+                is_sneaking: true,
+                cancelled: false,
+            },
+            PluginEvent::PlayerToggleSprint {
+                player: test_player("Alice"),
+                is_sprinting: true,
+                cancelled: false,
+            },
+            PluginEvent::PlayerToggleFlight {
+                player: test_player("Alice"),
+                is_flying: true,
+                cancelled: false,
+            },
+            PluginEvent::PlayerResourcePackStatus {
+                player: test_player("Alice"),
+                pack_id: "00000000-0000-0000-0000-000000000001".to_owned(),
+                status: "accepted".to_owned(),
+                cancelled: false,
+            },
+        ];
+
+        for evt in &mut cancellable {
+            let built = evt.build_typed(store.data_mut());
+            let canceled_variant = match built {
+                Event::InventoryOpenEvent(mut d) => {
+                    d.cancelled = true;
+                    Event::InventoryOpenEvent(d)
+                }
+                Event::PlayerDropItemEvent(mut d) => {
+                    d.cancelled = true;
+                    Event::PlayerDropItemEvent(d)
+                }
+                Event::PlayerSwapHandsEvent(mut d) => {
+                    d.cancelled = true;
+                    Event::PlayerSwapHandsEvent(d)
+                }
+                Event::PlayerInteractEvent(mut d) => {
+                    d.cancelled = true;
+                    Event::PlayerInteractEvent(d)
+                }
+                Event::PlayerToggleSneakEvent(mut d) => {
+                    d.cancelled = true;
+                    Event::PlayerToggleSneakEvent(d)
+                }
+                Event::PlayerToggleSprintEvent(mut d) => {
+                    d.cancelled = true;
+                    Event::PlayerToggleSprintEvent(d)
+                }
+                Event::PlayerToggleFlightEvent(mut d) => {
+                    d.cancelled = true;
+                    Event::PlayerToggleFlightEvent(d)
+                }
+                Event::PlayerResourcePackStatusEvent(mut d) => {
+                    d.cancelled = true;
+                    Event::PlayerResourcePackStatusEvent(d)
+                }
+                other => other,
+            };
+            evt.apply_typed_result(store.data_mut(), canceled_variant, true);
+            assert!(evt.is_cancelled());
+        }
+
+        assert!(store.data_mut().players.remove(0).is_none());
+        assert!(store.data_mut().item_stacks.remove(0).is_none());
     }
 }

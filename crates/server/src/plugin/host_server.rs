@@ -9,7 +9,7 @@ use crate::plugin::bindings::generated::pumpkin::plugin::{
     datapack::DatapackManager,
     enchantments::{CustomEnchantment, EnchantmentManager},
     permission::{Permission, PermissionDefault, PermissionLevel},
-    player::{BanIpOptions, BanPlayerOptions, Player, ServerLink, ServerLinkLabel},
+    player::{BanIpOptions, BanPlayerOptions, Player, ServerLink},
     recipe::RecipeManager,
     server::{
         BanManager, BannedIpEntry, BannedPlayerEntry, CommandSender, Difficulty, Dimension, Host,
@@ -23,6 +23,7 @@ use crate::plugin::bindings::generated::pumpkin::plugin::{
 use crate::plugin::bridge::{
     BanIpRequest, BanPlayerRequest, BannedIpRecord, BannedPlayerRecord, HostQuery, HostReply,
 };
+use crate::plugin::host_media::server_links_from_wit;
 use crate::plugin::state::{HostAction, OpSnapshot, PlayerSnapshot, PluginState, WorldHandle};
 use crate::system_info;
 
@@ -122,14 +123,6 @@ pub(crate) fn eval_permission(
             PermissionDefault::Op(required) => op_level >= permission_level_to_u8(required),
         },
         None => op_level > 0,
-    }
-}
-
-pub(crate) fn drain_server_links(state: &mut PluginState, links: Vec<ServerLink>) {
-    for link in links {
-        if let ServerLinkLabel::Custom(tc) = link.label {
-            let _ = state.take_text(tc);
-        }
     }
 }
 
@@ -603,8 +596,12 @@ impl HostServer for PluginState {
         _self_: Resource<Server>,
         links: Vec<ServerLink>,
     ) -> wasmtime::Result<()> {
-        drain_server_links(self, links);
-        Err(unsupported("server.set-server-links"))
+        let converted = server_links_from_wit(self, links)?;
+        require_live_unit(
+            self,
+            "server.set-server-links",
+            HostQuery::ServerSetServerLinks(converted),
+        )
     }
 
     fn drop(&mut self, rep: Resource<Server>) -> wasmtime::Result<()> {

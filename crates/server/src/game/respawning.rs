@@ -26,11 +26,20 @@ pub(super) struct Destination {
 
 impl Game {
     pub(super) fn respawn(&mut self, id: ConnectionId, now: u64) {
+        self.perform_respawn(id, now, false);
+    }
+
+    pub(super) fn respawn_from_plugin(&mut self, id: ConnectionId, now: u64) {
+        self.perform_respawn(id, now, true);
+    }
+
+    fn perform_respawn(&mut self, id: ConnectionId, now: u64, force: bool) {
         let Some(player) = self.player(id) else {
             return;
         };
         let keep_all = player.has_won_game();
-        if !keep_all && !player.wants_respawn() {
+        let wants = player.wants_respawn();
+        if !keep_all && !force && !wants {
             return;
         }
         let size = player.standing_size(&self.shared);
@@ -43,7 +52,7 @@ impl Game {
             let level = destination.rebirth.level;
             self.shared.world.levels[level].set_block(position, state, UPDATE_ALL);
         }
-        self.remove_body(id, !keep_all);
+        self.remove_body(id, !keep_all && wants);
         destination.rebirth.restored_id = self.shared.next_entity_id();
         let mut others = Vec::new();
         let respawned = self.with_arena(id, &mut others, |player, arena| {

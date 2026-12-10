@@ -33,9 +33,11 @@ use crate::plugin::bindings::generated::pumpkin::plugin::{
     },
 };
 use crate::plugin::bridge::{
-    BorderSnapshot, GameRuleQueryValue, HostQuery, HostReply, WorldSnapshot,
+    BorderSnapshot, GameRuleQueryValue, HostQuery, HostReply, ParticleRequest, SoundRequest,
+    WorldSnapshot,
 };
-use crate::plugin::state::{PluginState, StoredNbtTag, StoredNbtTree};
+use crate::plugin::host_media::{particle_name, sound_category_id, sound_name};
+use crate::plugin::state::{PluginState, ScoreboardTarget, StoredNbtTag, StoredNbtTree};
 use crate::world::blocks;
 
 const TICKS_PER_SECOND: i32 = 20;
@@ -402,7 +404,7 @@ fn validate_and_convert_game_rule(
     Ok(query_value)
 }
 
-fn stored_nbt_from_wit(tree: NbtTree) -> wasmtime::Result<StoredNbtTree> {
+pub(crate) fn stored_nbt_from_wit(tree: NbtTree) -> wasmtime::Result<StoredNbtTree> {
     if usize::try_from(tree.root)
         .ok()
         .is_none_or(|idx| idx >= tree.tags.len())
@@ -442,7 +444,7 @@ fn stored_nbt_from_wit(tree: NbtTree) -> wasmtime::Result<StoredNbtTree> {
     })
 }
 
-fn wit_nbt_from_stored(tree: StoredNbtTree) -> NbtTree {
+pub(crate) fn wit_nbt_from_stored(tree: StoredNbtTree) -> NbtTree {
     let tags = tree
         .tags
         .into_iter()
@@ -939,58 +941,114 @@ impl HostWorld for PluginState {
         )
     }
 
-    fn get_scoreboard(
-        &mut self,
-        _self_: Resource<World>,
-    ) -> wasmtime::Result<Resource<Scoreboard>> {
-        Err(unsupported("world.get-scoreboard"))
+    fn get_scoreboard(&mut self, self_: Resource<World>) -> wasmtime::Result<Resource<Scoreboard>> {
+        let level = self.world_ref(&self_)?.level_index;
+        Ok(self.push_scoreboard(ScoreboardTarget::World(level)))
     }
 
     fn play_sound(
         &mut self,
-        _self_: Resource<World>,
-        _sound: Sound,
-        _category: SoundCategory,
-        _pos: (f64, f64, f64),
-        _volume: f32,
-        _pitch: f32,
+        self_: Resource<World>,
+        sound: Sound,
+        category: SoundCategory,
+        pos: (f64, f64, f64),
+        volume: f32,
+        pitch: f32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("world.play-sound"))
+        let level = self.world_ref(&self_)?.level_index;
+        self.require_unit(
+            "world.play-sound",
+            HostQuery::WorldPlaySound {
+                level,
+                request: Box::new(SoundRequest {
+                    sound_name: sound_name(sound),
+                    is_custom: false,
+                    category: sound_category_id(category),
+                    pos: Some([pos.0, pos.1, pos.2]),
+                    volume,
+                    pitch,
+                }),
+            },
+        )
     }
 
     fn play_custom_sound(
         &mut self,
-        _self_: Resource<World>,
-        _sound_name: String,
-        _category: SoundCategory,
-        _pos: (f64, f64, f64),
-        _volume: f32,
-        _pitch: f32,
+        self_: Resource<World>,
+        sound_name: String,
+        category: SoundCategory,
+        pos: (f64, f64, f64),
+        volume: f32,
+        pitch: f32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("world.play-custom-sound"))
+        let level = self.world_ref(&self_)?.level_index;
+        self.require_unit(
+            "world.play-custom-sound",
+            HostQuery::WorldPlaySound {
+                level,
+                request: Box::new(SoundRequest {
+                    sound_name,
+                    is_custom: true,
+                    category: sound_category_id(category),
+                    pos: Some([pos.0, pos.1, pos.2]),
+                    volume,
+                    pitch,
+                }),
+            },
+        )
     }
 
     fn spawn_particle(
         &mut self,
-        _self_: Resource<World>,
-        _particle: Particle,
-        _pos: (f64, f64, f64),
-        _offset: (f64, f64, f64),
-        _max_speed: f32,
-        _count: i32,
+        self_: Resource<World>,
+        particle: Particle,
+        pos: (f64, f64, f64),
+        offset: (f64, f64, f64),
+        max_speed: f32,
+        count: i32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("world.spawn-particle"))
+        let level = self.world_ref(&self_)?.level_index;
+        self.require_unit(
+            "world.spawn-particle",
+            HostQuery::WorldSpawnParticle {
+                level,
+                request: Box::new(ParticleRequest {
+                    particle_name: particle_name(particle),
+                    pos: [pos.0, pos.1, pos.2],
+                    offset: [offset.0 as f32, offset.1 as f32, offset.2 as f32],
+                    max_speed,
+                    count: count.max(0),
+                }),
+            },
+        )
     }
 
     fn create_explosion(
         &mut self,
-        _self_: Resource<World>,
-        _pos: (f64, f64, f64),
-        _power: f32,
-        _create_fire: bool,
-        _interaction: ExplosionInteraction,
+        self_: Resource<World>,
+        pos: (f64, f64, f64),
+        power: f32,
+        create_fire: bool,
+        interaction: ExplosionInteraction,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("world.create-explosion"))
+        let level = self.world_ref(&self_)?.level_index;
+        let interaction = match interaction {
+            ExplosionInteraction::None => 0,
+            ExplosionInteraction::Block => 1,
+            ExplosionInteraction::Mob => 2,
+            ExplosionInteraction::Tnt => 3,
+            ExplosionInteraction::Trigger => 4,
+        };
+        self.require_unit(
+            "world.create-explosion",
+            HostQuery::WorldCreateExplosion {
+                level,
+                pos: [pos.0, pos.1, pos.2],
+                power: power.max(0.0),
+                create_fire,
+                interaction,
+            },
+        )
     }
 
     fn get_sea_level(&mut self, self_: Resource<World>) -> wasmtime::Result<i32> {
@@ -1074,11 +1132,19 @@ impl HostWorld for PluginState {
 
     fn strike_lightning(
         &mut self,
-        _self_: Resource<World>,
-        _pos: (f64, f64, f64),
-        _effect_only: bool,
+        self_: Resource<World>,
+        pos: (f64, f64, f64),
+        effect_only: bool,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("world.strike-lightning"))
+        let level = self.world_ref(&self_)?.level_index;
+        self.require_unit(
+            "world.strike-lightning",
+            HostQuery::WorldStrikeLightning {
+                level,
+                pos: [pos.0, pos.1, pos.2],
+                effect_only,
+            },
+        )
     }
 
     fn ray_trace_blocks(

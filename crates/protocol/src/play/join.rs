@@ -1,19 +1,29 @@
 use calcite_data::packets::play::clientbound;
+use calcite_nbt::Tag;
 
 use super::chat::{ChatSession, write_session};
 use crate::component::Component;
+use crate::configuration::ResourcePackPush;
 use crate::profile::{Property, write_properties};
 use crate::reader::MAX_STRING;
 use crate::writer::{EncodeError, PacketWriter};
 
 const MAX_NAME: usize = 16;
+const MAX_PACK_HASH: usize = 40;
 const ALL_PLAYER_INFO_ACTIONS: u8 = 0xff;
 const INITIALIZE_CHAT: u8 = 0x02;
 const UPDATE_GAME_MODE: u8 = 0x04;
+const UPDATE_LISTED: u8 = 0x08;
 const UPDATE_LATENCY: u8 = 0x10;
 const UPDATE_DISPLAY_NAME: u8 = 0x20;
+const UPDATE_LIST_ORDER: u8 = 0x40;
 const UPDATE_HAT: u8 = 0x80;
 const HAT_PART: u8 = 0x40;
+
+pub enum ServerLinkLabel<'a> {
+    Known(i32),
+    Custom(&'a Tag),
+}
 
 pub struct SpawnInfo<'a> {
     pub dimension_type: Option<i32>,
@@ -321,4 +331,62 @@ pub fn set_experience(progress: f32, level: i32, total: i32) -> Vec<u8> {
         .varint(level)
         .varint(total)
         .finish()
+}
+
+pub fn player_info_listed(id: u128, listed: bool) -> Vec<u8> {
+    PacketWriter::new(clientbound::PLAYER_INFO_UPDATE)
+        .u8(UPDATE_LISTED)
+        .varint(1)
+        .uuid(id)
+        .bool(listed)
+        .finish()
+}
+
+pub fn player_info_list_order(id: u128, order: i32) -> Vec<u8> {
+    PacketWriter::new(clientbound::PLAYER_INFO_UPDATE)
+        .u8(UPDATE_LIST_ORDER)
+        .varint(1)
+        .uuid(id)
+        .varint(order)
+        .finish()
+}
+
+pub fn resource_pack_push(push: &ResourcePackPush) -> Result<Vec<u8>, EncodeError> {
+    let mut packet = PacketWriter::new(clientbound::RESOURCE_PACK_PUSH);
+    packet
+        .uuid(push.id)
+        .utf(push.url, MAX_STRING)?
+        .utf(push.hash, MAX_PACK_HASH)?
+        .bool(push.required)
+        .bool(push.prompt.is_some());
+    if let Some(prompt) = push.prompt {
+        packet.nbt(prompt);
+    }
+    Ok(packet.finish())
+}
+
+pub fn resource_pack_pop(id: Option<u128>) -> Vec<u8> {
+    let mut packet = PacketWriter::new(clientbound::RESOURCE_PACK_POP);
+    packet.bool(id.is_some());
+    if let Some(id) = id {
+        packet.uuid(id);
+    }
+    packet.finish()
+}
+
+pub fn server_links(links: &[(ServerLinkLabel<'_>, &str)]) -> Result<Vec<u8>, EncodeError> {
+    let mut packet = PacketWriter::new(clientbound::SERVER_LINKS);
+    packet.varint(links.len() as i32);
+    for (label, url) in links {
+        match label {
+            ServerLinkLabel::Known(kind) => {
+                packet.bool(true).varint(*kind);
+            }
+            ServerLinkLabel::Custom(tag) => {
+                packet.bool(false).nbt(tag);
+            }
+        }
+        packet.utf(url, MAX_STRING)?;
+    }
+    Ok(packet.finish())
 }
