@@ -1,0 +1,49 @@
+name = "calcite"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+routes = [{ pattern = "calcite.commonpowered.com", custom_domain = true }]
+
+[assets]
+directory = "../site"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/stats", "/stats/*", "/downloads/*", "/sponsor-logos/*", "/roadmap-icons/*", "/support", "/roadmap"]
+
+# Requests per minute from one address, counted by Cloudflare at each location.
+[[ratelimits]]
+name = "LOGIN_LIMIT"
+namespace_id = "1001"
+simple = { limit = 5, period = 60 }
+
+[[ratelimits]]
+name = "API_LIMIT"
+namespace_id = "1002"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "DOWNLOAD_LIMIT"
+namespace_id = "1003"
+simple = { limit = 20, period = 60 }
+
+[[ratelimits]]
+name = "PAGE_LIMIT"
+namespace_id = "1004"
+simple = { limit = 120, period = 60 }
+
+[[d1_databases]]
+binding = "DB"
+database_name = "calcite-stats"
+database_id = "06202c75-39d4-4c13-ae1e-e090c8cb1973"
+
+[[r2_buckets]]
+binding = "DOWNLOADS"
+bucket_name = "calcite-downloads"
+
+[triggers]
+crons = ["17 4 * * *"]
+
+[vars]
+# After changing this flag, regenerate downloads.html with python tools/downloads.py before deploying.
+DOWNLOADS_PAUSED = "false"
+KEEP_DAYS = "90"
+ACTIVE_MINUTES = "35"
+HISTORY_DAYS = "30"

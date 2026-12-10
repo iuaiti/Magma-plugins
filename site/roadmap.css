@@ -1,0 +1,44 @@
+.roadmap-section { padding-bottom: var(--section-gap); }
+.roadmap-panel { display: grid; gap: var(--space-2xl); padding: var(--space-2xl); border-radius: 20px; background: var(--color-band); box-shadow: 0 10px 24px -18px var(--color-shot-shadow); }
+.roadmap-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-lg); }
+.roadmap-number { color: var(--color-accent-text); font-family: var(--font-display); font-size: clamp(4.5rem, 11vw, 8rem); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.04em; line-height: 0.9; }
+.roadmap-number span { margin-left: 0.05em; font-size: 0.4em; letter-spacing: 0; vertical-align: top; }
+.roadmap-facts { display: flex; flex-wrap: wrap; gap: var(--space-md); margin: 0; }
+.roadmap-facts div { display: flex; flex-direction: column-reverse; gap: 2px; min-width: 170px; padding: var(--space-md) var(--space-lg); border-radius: 14px; background: var(--color-bg); }
+.roadmap-facts dt { color: var(--color-muted); font-size: var(--text-sm); }
+.roadmap-facts dd { margin: 0; font-family: var(--font-display); font-size: var(--text-lg); font-weight: 600; }
+.roadmap-bar { --icon: 40px; --lane: 50px; --stem: 22px; --track: 14px; --top: calc(var(--above-lanes, 0) * var(--lane) + var(--stem) + var(--icon) + (var(--icon-lanes) - 1) * var(--lane)); position: relative; padding-top: var(--top); padding-bottom: calc(14px + var(--label-lanes) * var(--lane)); }
+.roadmap-track { height: var(--track); overflow: clip; border-radius: 999px; background: var(--color-switch-track); }
+.roadmap-track i { display: block; width: var(--progress); height: 100%; border-radius: inherit; background: var(--color-calcite); }
+.roadmap-marks { position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; }
+.roadmap-mark { position: absolute; top: 0; bottom: 0; left: var(--at); width: 0; }
+.roadmap-mark::before { content: ""; position: absolute; top: calc(var(--top) - var(--stem) - var(--icon-lane) * var(--lane)); left: -1px; width: 2px; height: calc(var(--stem) + var(--icon-lane) * var(--lane)); background: var(--color-rule); }
+.roadmap-mark::after { content: ""; position: absolute; top: var(--top); left: -1.5px; width: 3px; height: var(--track); background: var(--color-band); }
+.roadmap-mark--reached::before { background: var(--color-calcite); }
+.roadmap-icon { position: absolute; top: calc(var(--top) - var(--stem) - var(--icon) - var(--icon-lane) * var(--lane)); left: 0; display: grid; place-items: center; width: var(--icon); height: var(--icon); overflow: clip; border-radius: 12px; background: var(--color-switch-track); transform: translateX(-50%); }
+.roadmap-icon:empty::after { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--color-muted); opacity: 0.5; }
+.roadmap-mark--reached .roadmap-icon { background: var(--color-calcite); }
+.roadmap-icon svg { width: 22px; height: 22px; fill: none; stroke: var(--color-accent-ink); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.roadmap-icon--custom, .roadmap-mark--reached .roadmap-icon--custom { background: var(--color-bg); }
+.roadmap-icon img { width: 100%; height: 100%; object-fit: cover; }
+.roadmap-icon--preset { color: var(--color-accent-ink); }
+.roadmap-mark--ahead .roadmap-icon--preset { color: var(--color-ink-2); }
+.roadmap-icon--preset svg { width: 24px; height: 24px; fill: currentColor; stroke: none; }
+.roadmap-label { position: absolute; top: calc(var(--top) + var(--track) + 12px + var(--label-lane) * var(--lane)); left: 0; display: grid; gap: 1px; white-space: nowrap; }
+.roadmap-mark--end .roadmap-label { right: 0; left: auto; text-align: right; }
+.roadmap-mark--above .roadmap-label { top: calc((var(--above-lanes) - 1 - var(--label-lane)) * var(--lane)); }
+.roadmap-label b { color: var(--color-muted); font-size: var(--text-xs); font-weight: 600; font-variant-numeric: tabular-nums; }
+.roadmap-mark--reached .roadmap-label b { color: var(--color-accent-text); }
+.roadmap-label span { color: var(--color-ink); font-size: var(--text-sm); font-weight: 500; }
+.roadmap-mark--ahead .roadmap-label span { color: var(--color-ink-2); }
+.roadmap-icon:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+@media (max-width: 52rem) {
+  .roadmap-panel { padding: var(--space-lg); }
+  .roadmap-bar { padding: 0; }
+  .roadmap-marks { position: static; display: grid; gap: var(--space-md); margin-top: var(--space-xl); }
+  .roadmap-mark { position: static; display: grid; grid-template-columns: var(--icon) minmax(0, 1fr); align-items: center; gap: var(--space-md); width: auto; }
+  .roadmap-mark::before, .roadmap-mark::after { content: none; }
+  .roadmap-icon, .roadmap-label { position: static; transform: none; }
+  .roadmap-label, .roadmap-mark--end .roadmap-label { white-space: normal; text-align: left; }
+  .roadmap-facts div { min-width: 0; flex: 1 1 140px; }
+}

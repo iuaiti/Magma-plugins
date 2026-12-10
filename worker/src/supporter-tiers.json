@@ -1,0 +1,7 @@
+[
+  { "name": "copper", "from_cents": 0 },
+  { "name": "iron", "from_cents": 500 },
+  { "name": "gold", "from_cents": 2000 },
+  { "name": "diamond", "from_cents": 5000 },
+  { "name": "amethyst", "from_cents": 10000 }
+]

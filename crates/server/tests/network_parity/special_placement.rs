@@ -11,6 +11,8 @@ use super::scenario::compare_scenarios;
 use super::waits::STEP;
 
 const UP: f32 = -60.0;
+const NEAR_THE_FAR_SIDE: &[&str] = &["tp @s 1.5 -60 3.5"];
+const BACK_AT_THE_START: &[&str] = &["tp @s 0.5 -60 0.5 0 30"];
 const CIRCUIT: &[&str] = &[
     "setblock -2 -60 3 redstone_block",
     "setblock -1 -60 3 redstone_block",
@@ -86,7 +88,9 @@ fn place_redstone(session: &mut Session, hand: &Sequence) {
     place_beside(session, hand, "tripwire_hook", [1, -60, 5], Direction::West);
     place(session, hand, "string", ground(-1, 5));
     place(session, hand, "string", ground(3, 5));
+    run(session, NEAR_THE_FAR_SIDE);
     place(session, hand, "string", ground(3, 6));
+    run(session, BACK_AT_THE_START);
 }
 
 fn use_toward(session: &mut Session, hand: &Sequence, item: &str, rotation: [f32; 2]) {
@@ -107,7 +111,9 @@ fn place_supports(session: &mut Session, hand: &Sequence) {
     sneak(session, true);
     place_beside(session, hand, "scaffolding", [2, -60, 1], Direction::West);
     sneak(session, false);
+    run(session, NEAR_THE_FAR_SIDE);
     place_beside(session, hand, "scaffolding", [3, -59, 6], Direction::West);
+    run(session, BACK_AT_THE_START);
 }
 
 fn place_natural(session: &mut Session, hand: &Sequence) {

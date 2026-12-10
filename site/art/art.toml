@@ -1,0 +1,245 @@
+# Everything the site's art generator draws: colours, icons, the mark, the island and the world map.
+# After changing it, `python site/art/art.py` rewrites the logo, the favicon and the icon SVGs, and
+# `blender -b --factory-startup -P site/art/blender.py` renders the island as WebP; add `-- --preview` for a quick
+# half-size, noisy render.
+# `python site/art/map.py <r.0.0.mca>` draws the top-down world map from a world Calcite generated; see [map].
+
+# One seed for every random choice, so the art is the same on every run.
+seed = 26
+
+[palette]
+# Block faces, before the light falls on them.
+grass = "#5f9e3a"
+grass_dark = "#4b8530"
+dirt = "#7a5638"
+dirt_dark = "#634329"
+stone = "#7d8284"
+stone_dark = "#62676a"
+ore = "#5fd06b"
+log = "#6b4a2e"
+log_dark = "#523720"
+log_core = "#a07c4f"
+leaves = "#3f7d34"
+leaves_dark = "#2f6127"
+water = "#3f74c4"
+water_light = "#5b8fdb"
+
+[island]
+# Radius in blocks of the grass top, how many layers hang below it, and how fast they narrow.
+radius = 5.4
+depth = 8
+taper = 0.82
+# How much a layer's edge may pull in at random, in blocks.
+ragged = 0.5
+# The top block, and the block in the two layers under it; stone fills the rest.
+surface = "grass"
+soil = "dirt"
+# Water blocks on the top layer, as [x, z] from the centre.
+water = [[-2, 1], [-1, 1], [-2, 2], [-1, 2], [-1, 3]]
+# How many stone blocks with a face toward the viewer become ore.
+ore = 5
+# Trees, as [x, z, trunk height].
+trees = [[2, -1, 4], [-4, -1, 3]]
+
+[render]
+# Image widths in pixels; the height follows the subject.
+island_width = 1100
+# Path-traced samples per pixel, before denoising.
+samples = 96
+# WebP quality of the saved images, from 0 to 100.
+quality = 88
+# Empty space around the subject, as a factor of its size.
+margin = 1.04
+# The camera looks down at this angle, in degrees, from the corner between the two lit sides.
+camera_elevation = 30
+# Where the sun stands, in degrees: its height, and its turn from the left side toward the right side.
+sun_elevation = 50
+sun_azimuth = 65
+sun = "#fff1d6"
+sun_strength = 1.6
+# The sun's apparent size in degrees; larger gives softer shadows.
+sun_softness = 6
+# The light from the rest of the sky, which fills the shaded sides.
+sky = "#c9dcff"
+sky_strength = 0.3
+# How rough the surfaces are, from mirror (0) to chalk (1).
+roughness = 0.85
+water_roughness = 0.12
+# How tall a water block is, as a share of a full block.
+water_height = 0.875
+
+[mark]
+# The logo, also the favicon: one rounded square, a block's top face, on a 64 by 64 grid, turned by `tilt` degrees
+# (negative turns it to the left), with a blocky C on it. `size` is its side and `corner` its corner radius.
+colour = "#4fae4a"
+sign = "#ffffff"
+size = 54
+corner = 10
+tilt = -12
+# The C on a 16 by 16 grid of the square: each bar as [x, y, width, height].
+bars = [[3.4, 3.4, 3, 9.2], [3.4, 3.4, 9.2, 3], [3.4, 9.6, 9.2, 3]]
+
+# Background patterns, each written to images/pattern-<name>.svg: blocks seen from above, their top faces left clear
+# and their two sides shaded by `left` and `right` (0 to 1). `shape` is "blocks" (whole cubes; shading only the left
+# sides reads as stairs) or "folds" (zigzag ribbons of sides, one block apart). `edge` is a block's edge in pixels. The page colours
+# them and fades them out.
+[[patterns]]
+name = "blocks"
+shape = "blocks"
+edge = 64
+left = 0.45
+right = 1
+
+[[patterns]]
+name = "folds"
+shape = "folds"
+edge = 48
+left = 0.4
+right = 1
+
+[[patterns]]
+name = "stairs"
+shape = "blocks"
+edge = 40
+left = 1
+right = 0
+
+[icons]
+# Line icons on a 24 by 24 grid, drawn with a 2 unit round stroke. Each is SVG path data; the page uses them as
+# masks and colours them itself.
+same = "M5 12.5l4.5 4.5L19 7.5"
+folder = "M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2.5h8.5A1.5 1.5 0 0 1 21 10v7.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"
+file = "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"
+cpu = "M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM10 10h4v4h-4zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"
+memory = "M3 7h18a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zM6 10v3M10 10v3M14 10v3M18 10v3M5 16v3M19 16v3"
+drive = "M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM6 9h12M6 15h.01M10 15h8"
+system = "M5 4h14a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM5 13h14a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM8 7.5h.01M8 16.5h.01M12 7.5h4M12 16.5h4"
+
+[map]
+# The top-down world map: `python site/art/map.py <r.0.0.mca>` reads one region file of a world Calcite generated
+# and colours the top block of every column. A slope facing north is lit by `relief`, one facing away is darkened
+# by it, and water darkens by `water_fade` per block of depth, down to `water_darkest`.
+relief = 0.12
+water_fade = 0.04
+water_darkest = 0.6
+# Blocks that stand in water and count as water on the map, so the depth fade goes through them.
+water_blocks = ["water", "kelp", "kelp_plant", "seagrass", "tall_seagrass", "bubble_column"]
+
+[map.colours]
+# Block colours by name. A name not listed falls back to its suffix (`_leaves`, `_log`, `_wood`, `terracotta`, `_ore`),
+# then to `other`; the script prints every name it had to guess.
+other = "#8a8a8a"
+grass_block = "#6aa84f"
+dirt = "#8a6440"
+coarse_dirt = "#7a5a3c"
+rooted_dirt = "#86603e"
+podzol = "#6b4b2a"
+mycelium = "#7b6b7a"
+moss_block = "#5c7a2c"
+mud = "#3d3a3a"
+clay = "#9fa5b2"
+sand = "#dcca8e"
+sandstone = "#d4c08a"
+red_sand = "#c06a2e"
+gravel = "#8f8a86"
+stone = "#7d7d7d"
+andesite = "#828282"
+diorite = "#bdbdbd"
+granite = "#9a6c58"
+tuff = "#6d6d63"
+calcite = "#e2e2dc"
+deepslate = "#4f4f55"
+water = "#3d6fc4"
+ice = "#a6c8f5"
+packed_ice = "#97b9ef"
+blue_ice = "#7fa8ef"
+snow = "#f2f5f8"
+snow_block = "#f2f5f8"
+powder_snow = "#f2f5f8"
+lava = "#e0661c"
+pumpkin = "#d88a1c"
+melon = "#7aa52a"
+cactus = "#4f8a2a"
+bamboo = "#6f9a2a"
+lily_pad = "#2f7a2a"
+big_dripleaf = "#5f9a34"
+big_dripleaf_stem = "#5f9a34"
+small_dripleaf = "#5f9a34"
+brown_mushroom_block = "#8f6a4a"
+red_mushroom_block = "#b03a2e"
+mossy_cobblestone = "#6f7a62"
+_leaves = "#3e7a2e"
+_log = "#6b4f2e"
+_wood = "#6b4f2e"
+terracotta = "#a0624a"
+_ore = "#7d7d7d"
+
+[scene]
+# In-game pictures of the world Calcite generated. `python site/art/scene.py <r.0.0.mca> [names]` builds each scene's
+# blocks with the game's own models and textures, read from your Minecraft client (they are never committed), and
+# `blender -b --factory-startup -P site/art/render.py -- [names]` renders them to images/scene-<name>.webp.
+client_jar = "%APPDATA%/.minecraft/versions/26.3/26.3.jar"
+# The blocks to build, as [x0, z0, x1, z1], and the lowest y. The open sea carries on past the edges for `ocean`
+# blocks, then flat to the horizon.
+area = [0, 0, 511, 511]
+floor = 40
+ocean = 192
+# How tall still water is, as a share of a full block. Water darkens by `water_fade` per block of depth, down to
+# `water_darkest`, and lets `water_clear` of the light through.
+water_surface = 0.889
+water_fade = 0.035
+water_darkest = 0.4
+water_clear = 0.15
+# Full blocks you can see through, so they never hide their neighbours. A leading _ matches the end of a name.
+see_through = ["_leaves", "glass", "_glass", "ice", "spawner", "mangrove_roots"]
+# Blocks that are water or stand in it.
+water_blocks = ["water", "kelp", "kelp_plant", "seagrass", "tall_seagrass", "bubble_column"]
+# Render settings shared by every scene.
+samples = 128
+quality = 90
+sun = "#fff4e0"
+sun_strength = 2.6
+sun_softness = 1.5
+sky_strength = 0.35
+# Blender's view transform, its look, and the exposure in stops.
+view = "Standard"
+look = "None"
+exposure = -1.2
+# Distance haze, as density per block; the game fades far chunks into the sky in the same way.
+haze = 0.0012
+haze_colour = "#b8cff0"
+
+[scene.tints]
+# Blocks coloured by the grass and foliage of their biome, like the game does. Biome colours come from
+# .vanilla/26.3/generated (temperature, downfall, effects) and the client's colormaps.
+grass = ["grass_block", "short_grass", "tall_grass", "fern", "large_fern", "sugar_cane", "bush"]
+foliage = ["vine"]
+swamp_grass = "#6a7039"
+# Blocks with one fixed tint in every biome.
+fixed = { birch_leaves = "#80a755", spruce_leaves = "#619961", lily_pad = "#208030" }
+
+# Each shot: the camera's position and the point it looks at, in Minecraft coordinates (what F3 shows), its lens
+# in mm, the sun's height and compass bearing in degrees (0 is north, 90 east), and the picture's size.
+[[shots]]
+name = "bay"
+camera = [150, 100, 330]
+target = [285, 105, 110]
+lens = 24
+sun = [24, 235]
+size = [1920, 1080]
+
+[[shots]]
+name = "island"
+camera = [140, 88, 330]
+target = [255, 85, 235]
+lens = 26
+sun = [32, 200]
+size = [1600, 1000]
+
+[[shots]]
+name = "peaks"
+camera = [330, 100, 175]
+target = [420, 130, 20]
+lens = 24
+sun = [28, 200]
+size = [1600, 1000]

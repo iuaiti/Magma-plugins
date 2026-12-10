@@ -1,4 +1,4 @@
-use calcite_data::{Block, BlockState, GameEvent, ShapeRule, TAGS};
+use calcite_data::{Block, BlockState, GameEvent, ShapeRule, tagged};
 use calcite_items::{ItemStack, Patch};
 use calcite_nbt::{Compound, Tag};
 use calcite_protocol::play::{self, EntityValue};
@@ -130,11 +130,7 @@ pub fn is_anvil(block: Block) -> bool {
 }
 
 fn in_block_tag(name: &str, block: Block) -> bool {
-    TAGS.iter()
-        .filter(|tags| tags.registry == BLOCK_REGISTRY)
-        .flat_map(|tags| tags.tags.iter())
-        .find(|tag| tag.name == name)
-        .is_some_and(|tag| tag.entries.contains(&u32::from(block.id())))
+    tagged(BLOCK_REGISTRY, name, u32::from(block.id()))
 }
 
 fn state(entity: &mut Entity) -> &mut FallingState {

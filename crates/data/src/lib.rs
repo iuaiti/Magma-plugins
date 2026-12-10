@@ -111,7 +111,7 @@ pub use spawns::{
     fortress_enemies, mob_categories, mob_category, monster_spawn_light, spawn_type, valid_spawn,
 };
 pub use sulfur_cube_archetypes::{ArchetypeExplosion, ArchetypeModifier, ArchetypeSounds, ContactDamage, SulfurCubeArchetype, install_sulfur_cube_archetypes, sulfur_cube_archetypes};
-pub use tags::{NamedTag, RegistryTagSet, TagSet, install_tags, restore_tags, tag_generation, tagged, tags};
+pub use tags::{LiveTag, NamedTag, RegistryTagSet, TagSet, install_tags, restore_tags, tag_generation, tagged, tags};
 pub use timelines::{TimeMarkerData, TimelineData, install_timelines, timelines};
 pub use translations::translation;
 

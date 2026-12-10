@@ -78,3 +78,7 @@ pub fn copied_capacity(size: usize) -> usize {
 pub fn new_set_capacity() -> usize {
     DEFAULT_CAPACITY
 }
+
+pub fn collection_set_capacity(size: usize) -> usize {
+    copied_capacity(size.max(DEFAULT_CAPACITY * 3 / 4))
+}

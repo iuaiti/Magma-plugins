@@ -1,0 +1,53 @@
+:root {
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.125rem; --text-xl: 1.375rem; --text-2xl: 1.75rem;
+  --text-hero: clamp(2.25rem, 3.6vw + 1rem, 4rem); --text-section: clamp(1.875rem, 2.2vw + 1.1rem, 3rem); --text-lead: clamp(1.0625rem, 0.5vw + 0.95rem, 1.375rem); --text-stat: clamp(2rem, 2.2vw + 1rem, 2.75rem);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
+  --container: 1248px; --topbar-height: 56px; --gutter: 48px; --gap-columns: 96px; --section-gap: 96px;
+  --edge-height: 24px; --edge-tile: 256px; --radius: 8px; --radius-tile: 12px;
+  --font-display: "Poppins", "Helvetica Neue", Arial, sans-serif; --font-body: "Poppins", "Helvetica Neue", Arial, sans-serif; --font-code: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-bg: #f7f9fb; --color-band: #ffffff; --color-surface: #ffffff; --color-shot-shadow: rgb(20 30 40 / 0.28); --color-switch-track: #e8ecef; --color-switch-thumb: #ffffff; --color-pattern: rgb(30 50 70 / 0.06);
+  --color-ink: #14171a; --color-ink-2: #2f363d; --color-muted: #5f6872; --color-rule: #dfe3e8;
+  --color-accent: #2f8a38; --color-accent-hover: #26742e; --color-accent-ink: #ffffff; --color-accent-text: #2a7f33;
+  --color-release-bg: #dcf1de; --color-beta-bg: #fbecc8; --color-beta-text: #8a5a00;
+  --color-icon-bg: #1f252b; --color-icon: #ffffff;
+  --color-tile: #ffffff; --color-tile-2: #eef1f4; --color-tile-rule: #dfe3e8; --color-tile-ink: #14171a; --color-tile-muted: #5f6872; --color-tile-accent: #2a7f33;
+  --color-term-bar: #171c21; --color-term-info: #f0c674; --color-term-done: #7fd477; --color-term-prompt: #7fb8f0;
+  --color-dot-1: #ff5f57; --color-dot-2: #febc2e; --color-dot-3: #28c840;
+  --color-calcite: #4fae4a; --color-calcite-light: #8fdc83; --color-vanilla: #6d7780; --color-vanilla-light: #8c959d; --color-block-seam: rgb(0 0 0 / 0.3);
+  --color-bar-calcite: #4fae4a; --color-bar-vanilla: #6d7780; --color-bar-paper: #5191ec; --color-bar-fabric: #753bb0;
+  --color-map-empty: #e8ecef; --color-map-grass: #5c9e3c; --color-map-forest: #3d7a30; --color-map-sand: #d9c58a; --color-map-water: #3f74c4; --color-map-snow: #e9eef2;
+  --color-footer: #eef1f4; --color-footer-ink: #14171a; --color-footer-accent: #2a7f33; --color-footer-muted: #5f6872; --color-footer-rule: #dfe3e8;
+  --color-theme-light: #f7f9fb; --color-theme-dark: #111417;
+  --color-code-bg: #1f252b; --color-code-ink: #e8ecef; --color-code-muted: #98a2ab;
+  --color-focus: #1d63d6; --color-danger: #c4352b;
+  --color-tier-copper: #b8653a; --color-tier-iron: #8f969e; --color-tier-gold: #d19a1c; --color-tier-diamond: #1fa9b8; --color-tier-amethyst: #8a5bd6;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-bg: #111417; --color-band: #171b1f; --color-surface: #1b2024;
+    --color-ink: #eef1f2; --color-ink-2: #c9d0d5; --color-muted: #939da5; --color-rule: #2a3136;
+    --color-accent: #2f8a38; --color-accent-hover: #38994a; --color-accent-ink: #ffffff; --color-accent-text: #7fd477;
+    --color-release-bg: #1f3a24; --color-beta-bg: #3d3018; --color-beta-text: #f0c674;
+    --color-icon-bg: #2a3138; --color-switch-track: #1d2227; --color-switch-thumb: #2f363d; --color-pattern: rgb(0 0 0 / 0.35);
+    --color-tile: #1d2227; --color-tile-2: #282e34; --color-tile-rule: #363e45; --color-tile-ink: #e8ecef; --color-tile-muted: #98a2ab; --color-tile-accent: #7fd477; --color-map-empty: #2a3138;
+    --color-footer: #0c0e10; --color-footer-ink: #e8ecef; --color-footer-accent: #7fd477; --color-footer-muted: #98a2ab; --color-footer-rule: #22282d;
+    --color-code-bg: #0c0e10; --color-focus: #7fb0ff; --color-danger: #ff7b72;
+    --color-tier-copper: #d9824f; --color-tier-iron: #b9c0c7; --color-tier-gold: #f2c94c; --color-tier-diamond: #4fd8e4; --color-tier-amethyst: #b48cf5;
+    --color-bar-calcite: #46a043; --color-bar-paper: #4096f2; --color-bar-fabric: #9e51ec;
+  }
+}
+:root[data-theme="dark"] {
+  --color-bg: #111417; --color-band: #171b1f; --color-surface: #1b2024;
+  --color-ink: #eef1f2; --color-ink-2: #c9d0d5; --color-muted: #939da5; --color-rule: #2a3136;
+  --color-accent: #2f8a38; --color-accent-hover: #38994a; --color-accent-ink: #ffffff; --color-accent-text: #7fd477;
+    --color-release-bg: #1f3a24; --color-beta-bg: #3d3018; --color-beta-text: #f0c674;
+  --color-icon-bg: #2a3138; --color-switch-track: #1d2227; --color-switch-thumb: #2f363d; --color-pattern: rgb(0 0 0 / 0.35);
+  --color-tile: #1d2227; --color-tile-2: #282e34; --color-tile-rule: #363e45; --color-tile-ink: #e8ecef; --color-tile-muted: #98a2ab; --color-tile-accent: #7fd477; --color-map-empty: #2a3138;
+  --color-footer: #0c0e10; --color-footer-ink: #e8ecef; --color-footer-accent: #7fd477; --color-footer-muted: #98a2ab; --color-footer-rule: #22282d;
+  --color-code-bg: #0c0e10; --color-focus: #7fb0ff; --color-danger: #ff7b72;
+  --color-tier-copper: #d9824f; --color-tier-iron: #b9c0c7; --color-tier-gold: #f2c94c; --color-tier-diamond: #4fd8e4; --color-tier-amethyst: #b48cf5;
+  --color-bar-calcite: #46a043; --color-bar-paper: #4096f2; --color-bar-fabric: #9e51ec;
+}

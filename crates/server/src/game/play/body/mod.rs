@@ -15,7 +15,6 @@ use std::cell::Cell;
 
 use calcite_data::BlockState;
 use calcite_physics::{CollisionContext, SUPPORT_OFFSET};
-use calcite_random::{LegacyRandom, RandomSource, unique_seed};
 use calcite_world::SavedPlayer;
 
 use super::relative::Relatives;
@@ -120,14 +119,10 @@ impl Body {
             .and_then(|saved| saved.motion)
             .unwrap_or_default()
             .map(|value| if value.abs() > MAX_LOADED_MOTION { 0.0 } else { value });
-        let head = match saved {
-            Some(saved) => saved.rotation.map_or(0.0, |[y_rot, _]| y_rot),
-            None => LegacyRandom::new(unique_seed()).next_float() * NEW_ENTITY_TURN,
-        };
         Body {
             position,
             rotation,
-            head,
+            head: rotation[0],
             motions: Vec::new(),
             movements: Vec::new(),
             final_movements: Vec::new(),

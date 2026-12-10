@@ -352,6 +352,7 @@ mod portal_spawns;
 mod dispensed_tools;
 mod alias_clash;
 mod infiniburn;
+mod tag_rules;
 mod forceload_now;
 mod enchantment_providers;
 mod drop_chances;
@@ -4284,6 +4285,15 @@ const GROUPS: &[Group] = &[
         run: |pair| {
             let (vanilla, ours) = pair.addresses();
             infiniburn::compare(vanilla, ours)
+        },
+    },
+    Group {
+        name: tag_rules::GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[players::OPERATOR],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            tag_rules::compare(vanilla, ours)
         },
     },
     Group {

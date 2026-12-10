@@ -505,7 +505,12 @@ impl Pair {
             if answered(&self.vanilla) && answered(&self.ours) {
                 return;
             }
-            assert!(started.elapsed() < CONSOLE_LIMIT, "{line} never answered {answer}");
+            assert!(
+                started.elapsed() < CONSOLE_LIMIT,
+                "{line} never answered {answer}; vanilla last said {:?}, ours {:?}",
+                self.vanilla.last_server_line(),
+                self.ours.last_server_line()
+            );
             thread::sleep(POLL);
         }
     }
