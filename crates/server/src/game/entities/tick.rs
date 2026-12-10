@@ -27,6 +27,10 @@ struct Ticked {
 }
 
 impl Game {
+    pub(in crate::game) fn experimental_carts(&self) -> bool {
+        self.packs.features.intersects(super::minecart::experiment())
+    }
+
     pub(in crate::game) fn tick_entities(&mut self, level: usize, runs: bool) {
         let peaceful = self.shared.difficulty() == PEACEFUL;
         self.entities[level].prune_departed();
@@ -55,10 +59,24 @@ impl Game {
             let pulse = self.players_pulse();
             let (onlookers, _) = &*sighted.get_or_insert_with(|| (Onlookers { presences: self.presences(), glimpses: self.player_glimpses(level), pushees: self.player_pushees(level), keepers: self.player_keepers(level), strays: self.player_strays(level), veils: self.player_veils(level) }, pulse));
             self.profiler.push("checkDespawn");
-            let despawns = self.entities[level]
-                .unmoved_mut(id)
-                .is_some_and(|entity| !entity.removed && (mob::check_despawn(entity, &onlookers.glimpses, peaceful) || peaceful && super::projectile::bullet::bullet_of(entity).is_some()));
+            let rest = self.rest_idle(level, id);
+            let despawns = rest.is_none()
+                && self.entities[level]
+                    .unmoved_mut(id)
+                    .is_some_and(|entity| !entity.removed && (mob::check_despawn(entity, &onlookers.glimpses, peaceful) || peaceful && super::projectile::bullet::bullet_of(entity).is_some()));
             self.profiler.pop();
+            match rest {
+                Some(Rest::Outside) => continue,
+                Some(Rest::Rested) => {
+                    self.profiler.push("tick");
+                    self.profile_entity(level, id, "tickNonPassenger");
+                    self.profiler.pop();
+                    self.apply_tracking_changes(level);
+                    self.profiler.pop();
+                    continue;
+                }
+                None => {}
+            }
             if despawns {
                 self.discard_entity(level, id);
                 continue;
@@ -87,6 +105,18 @@ impl Game {
         let store = &mut self.entities[level];
         store.forgotten.clear();
         store.drop_absent_from_order(|_| true);
+    }
+
+    fn rest_idle(&mut self, level: usize, id: i32) -> Option<Rest> {
+        let world_level = &self.shared.world.levels[level];
+        let entity = self.entities[level].unmoved_mut(id)?;
+        if !rests_in_place(entity) {
+            return None;
+        }
+        if !world_level.chunk_map.in_entity_ticking_range(chunk_of(entity.body.position)) {
+            return Some(Rest::Outside);
+        }
+        tick_idle(entity, world_level.dimension_type.min_y).then_some(Rest::Rested)
     }
 
     pub(in crate::game) fn refresh_sitting_cats(&mut self, level: usize) {
@@ -169,7 +199,7 @@ impl Game {
         let rider = self.cart_rider(level, &entity);
         let marks = if matches!(entity.behavior, Behavior::Projectile(_) | Behavior::Arrow(_) | Behavior::Hook(_)) { self.player_marks(level) } else { Vec::new() };
         let shooter = self.arrow_shooter(&entity);
-        let experimental_carts = self.packs.features.intersects(super::minecart::experiment());
+        let experimental_carts = self.experimental_carts();
         let Game { entities, shared, scoreboard, .. } = self;
         let around = Around { onlookers, marks: &marks, shooter: shooter.as_ref(), board: scoreboard, rider, experimental_carts };
         let ticked = tick_entity(&mut entity, &mut entities[level], &mut shared.world, level, &around, entity_drops);
@@ -371,11 +401,7 @@ fn tick_entity(
     entity_drops: bool,
 ) -> Ticked {
     let (players, glimpses, marks) = (&around.onlookers.presences[..], &around.onlookers.glimpses[..], around.marks);
-    if entity.invulnerable_time > 0 {
-        entity.invulnerable_time -= 1;
-    }
-    entity.old_position = Some(entity.body.position);
-    entity.tick_count += 1;
+    begin_tick(entity);
     let mut discarded = Vec::new();
     if matches!(&entity.behavior, Behavior::Item(item) if item.stack.is_empty()) {
         entity.removed = true;
@@ -452,7 +478,8 @@ fn tick_entity(
         Behavior::Minecart(_) => {
             let tnt_explodes = world.rules.boolean(TNT_EXPLODES);
             let max_minecart_speed = world.rules.int(calcite_data::game_rule_ids::MAX_MINECART_SPEED);
-            let cart = super::minecart::CartAround { world, level, rider: around.rider, tnt_explodes, experimental: around.experimental_carts, max_minecart_speed };
+            let contacts = std::cell::RefCell::new(super::minecart::Contacts { store, players: &around.onlookers.pushees, board: around.board });
+            let cart = super::minecart::CartAround { world, level, rider: around.rider, tnt_explodes, experimental: around.experimental_carts, max_minecart_speed, contacts: &contacts };
             paused = super::minecart::tick(entity, &cart, &mut effects).map(Paused::Cart);
         }
     }
@@ -497,6 +524,36 @@ fn finish_paused(entity: &mut Entity, store: &mut Entities, world: &mut World, l
         effects.extend(motion_effects(entity));
     }
     (effects, paused)
+}
+
+fn begin_tick(entity: &mut Entity) {
+    if entity.invulnerable_time > 0 {
+        entity.invulnerable_time -= 1;
+    }
+    entity.old_position = Some(entity.body.position);
+    entity.tick_count += 1;
+}
+
+enum Rest {
+    Outside,
+    Rested,
+}
+
+fn rests_in_place(entity: &Entity) -> bool {
+    let still = matches!(entity.behavior, Behavior::Cushion(_) | Behavior::Frame(_) | Behavior::Painting(_) | Behavior::Marker | Behavior::Interaction(_) | Behavior::Display(_));
+    still && !entity.removed && entity.vehicle.is_none() && entity.passengers.is_empty() && !entity.body.has_motions()
+}
+
+fn tick_idle(entity: &mut Entity, min_y: i32) -> bool {
+    let rests = match entity.behavior {
+        Behavior::Cushion(_) => super::cushion::rests(entity, min_y),
+        Behavior::Frame(_) | Behavior::Painting(_) => super::hanging::rests(entity, min_y),
+        _ => true,
+    };
+    if rests {
+        begin_tick(entity);
+    }
+    rests
 }
 
 pub fn motion_effects(entity: &mut Entity) -> Vec<Effect> {
