@@ -510,7 +510,6 @@ impl PluginState {
             .ok_or_else(|| wasmtime::format_err!("stale player handle"))
     }
 
-
     pub fn push_java_player(&mut self, player: PlayerSnapshot) -> Resource<JavaPlayer> {
         Resource::new_own(self.java_players.insert(player))
     }

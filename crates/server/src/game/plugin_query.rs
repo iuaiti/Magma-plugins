@@ -32,8 +32,8 @@ use crate::plugin::bridge::{
     BanIpRequest, BanPlayerRequest, BannedIpRecord, BannedPlayerRecord, BorderSnapshot,
     BossBarSnapshot, ExpOp, GameRuleQueryValue, HostQuery, HostReply, LivePlayerState,
     ParticleRequest, ScoreboardNumberFormatWire, ScoreboardTeamSettingsWire, ServerLinkWire,
-    ServerSummary, SoundRequest, SpawnLocationSnapshot, TitleKind,
-    WhitelistEntryRecord, WorldSnapshot,
+    ServerSummary, SoundRequest, SpawnLocationSnapshot, TitleKind, WhitelistEntryRecord,
+    WorldSnapshot,
 };
 use crate::plugin::host_media::encode_particle_wire;
 use crate::plugin::state::{OpSnapshot, PlayerSnapshot, ScoreboardTarget, StoredNbtTree};
@@ -1263,9 +1263,7 @@ impl Game {
         &mut self,
         conn_id: ConnectionId,
     ) -> Option<&mut PluginPlayerScoreboard> {
-        if self.player(conn_id).is_none() {
-            return None;
-        }
+        self.player(conn_id)?;
         if !self.plugin_state.player_scoreboards.contains_key(&conn_id) {
             if let Some(peer) = self.peers.get(&conn_id) {
                 let mut seen = Vec::new();
