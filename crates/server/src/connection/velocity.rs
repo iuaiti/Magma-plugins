@@ -1,8 +1,7 @@
 use std::net::IpAddr;
 
 use calcite_protocol::login;
-use calcite_protocol::reader::{MAX_STRING, Reader};
-use calcite_protocol::{Component, Property};
+use calcite_protocol::{Component, Property, Reader};
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 
@@ -15,6 +14,7 @@ pub const MODERN_WITH_KEY_V2: i32 = 3;
 pub const MODERN_LAZY_SESSION: i32 = 4;
 
 const SIGNATURE_LEN: usize = 32;
+const MAX_ADDRESS_LEN: usize = 32767;
 const MAX_PROPERTIES: usize = 16;
 const MAX_PROPERTY_NAME: usize = 64;
 const MAX_PROPERTY_VALUE: usize = 32767;
@@ -71,7 +71,7 @@ fn decode_verified_payload(data: &[u8]) -> Option<VelocityForwarding> {
         return None;
     }
 
-    let address_str = reader.utf(MAX_STRING).ok()?;
+    let address_str = reader.utf(MAX_ADDRESS_LEN).ok()?;
     let ip = address_str.parse::<IpAddr>().ok()?;
     let uuid = reader.uuid().ok()?;
     let username = reader.utf(16).ok()?;
@@ -498,14 +498,16 @@ mod tests {
                 .await
                 .expect("bind loopback listener");
             let addr = listener.local_addr().expect("listener addr");
+            let listener = Arc::new(listener);
 
             // Case 1: Real Velocity v4 payload succeeds and emits forwarded IP + Mojang profile.
             let (tx1, rx1) = mpsc::channel();
             let state1 = make_network_state(tx1);
+            let accept1 = Arc::clone(&listener);
             let server_task1 = tokio::spawn({
                 let state = Arc::clone(&state1);
                 async move {
-                    let (stream, peer) = listener.accept().await.expect("accept client 1");
+                    let (stream, peer) = accept1.accept().await.expect("accept client 1");
                     crate::connection::run(stream, peer, 1, state).await;
                 }
             });
@@ -566,8 +568,9 @@ mod tests {
             for case_kind in ["direct_none", "wrong_tx", "bad_hmac", "skip_query"] {
                 let (tx_neg, rx_neg) = mpsc::channel();
                 let state_neg = make_network_state(tx_neg);
+                let accept_neg = Arc::clone(&listener);
                 let server_task = tokio::spawn(async move {
-                    let (stream, peer) = listener.accept().await.expect("accept negative client");
+                    let (stream, peer) = accept_neg.accept().await.expect("accept negative client");
                     crate::connection::run(stream, peer, 2, state_neg).await;
                 });
 
