@@ -317,10 +317,10 @@ pub struct PlayListener {
     located: enchanted_location::Located,
     extra_fall_particles: bool,
     pulse: u32,
-    pending_plugin_break: Option<Pos>,
-    approved_plugin_break: Option<(Pos, bool)>,
+    pending_plugin_break: Option<crate::world::blocks::Pos>,
+    approved_plugin_break: Option<(crate::world::blocks::Pos, bool)>,
     pending_plugin_place: Option<PendingPluginPlace>,
-    approved_plugin_place: Option<Pos>,
+    approved_plugin_place: Option<crate::world::blocks::Pos>,
 }
 
 impl PlayListener {

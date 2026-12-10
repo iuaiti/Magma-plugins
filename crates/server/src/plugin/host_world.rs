@@ -1,5 +1,10 @@
-use calcite_data::{Block as DataBlock, BlockState as DataBlockState, Direction, GameRuleKind, PushReaction, game_rules, identifier};
-use calcite_physics::{BlockGetter, CollisionContext, VoxelShape, outline_shape, state_collision_shape};
+use calcite_data::{
+    Block as DataBlock, BlockState as DataBlockState, Direction, GameRuleKind, PushReaction,
+    game_rules, identifier,
+};
+use calcite_physics::{
+    BlockGetter, CollisionContext, VoxelShape, outline_shape, state_collision_shape,
+};
 use calcite_world::{ABSOLUTE_MAX_SIZE, MAX_SIZE};
 use calcite_worldgen::feature::traits::{burn_odds, can_be_replaced, ignite_odds, is_flammable};
 use wasmtime::component::{HasSelf, Linker, Resource};
@@ -190,7 +195,12 @@ fn wit_block(block: DataBlock) -> Block {
 fn wit_block_state(state: DataBlockState) -> BlockState {
     let block = state.block();
     let light = state.light();
-    let outline = outline_shape(state, &StaticBlockGetter, [0, 0, 0], &CollisionContext::empty());
+    let outline = outline_shape(
+        state,
+        &StaticBlockGetter,
+        [0, 0, 0],
+        &CollisionContext::empty(),
+    );
     BlockState {
         id: state.id(),
         block_id: block.id(),
@@ -390,7 +400,10 @@ fn validate_and_convert_game_rule(
 }
 
 fn stored_nbt_from_wit(tree: NbtTree) -> wasmtime::Result<StoredNbtTree> {
-    if usize::try_from(tree.root).ok().is_none_or(|idx| idx >= tree.tags.len()) {
+    if usize::try_from(tree.root)
+        .ok()
+        .is_none_or(|idx| idx >= tree.tags.len())
+    {
         return Err(wasmtime::format_err!(
             "invalid nbt-tree root index {} (len {})",
             tree.root,
@@ -545,10 +558,12 @@ impl Host for PluginState {
     }
 
     fn block_state_to_info(&mut self, state_id: u16) -> wasmtime::Result<Option<BlockStateInfo>> {
-        Ok(DataBlockState::from_id(state_id).map(|state| BlockStateInfo {
-            name: state.block().name().to_owned(),
-            properties: block_state_properties(state),
-        }))
+        Ok(
+            DataBlockState::from_id(state_id).map(|state| BlockStateInfo {
+                name: state.block().name().to_owned(),
+                properties: block_state_properties(state),
+            }),
+        )
     }
 
     fn get_block_by_id(&mut self, id: u16) -> wasmtime::Result<Option<Block>> {
@@ -651,7 +666,7 @@ impl Host for PluginState {
 
 impl HostWorld for PluginState {
     fn get_id(&mut self, self_: Resource<World>) -> wasmtime::Result<String> {
-        let handle = self.get_world(&self_)?.clone();
+        let handle = self.world_ref(&self_)?.clone();
         match self.query_live(HostQuery::WorldInfo(handle.level_index)) {
             Some(HostReply::World(Some(info))) => Ok(info.name),
             Some(HostReply::World(None)) => Err(wasmtime::format_err!(
@@ -670,7 +685,7 @@ impl HostWorld for PluginState {
         &mut self,
         self_: Resource<World>,
     ) -> wasmtime::Result<Resource<WorldBorder>> {
-        let level_index = self.get_world(&self_)?.level_index;
+        let level_index = self.world_ref(&self_)?.level_index;
         Ok(self.push_world_border(level_index))
     }
 
@@ -683,8 +698,12 @@ impl HostWorld for PluginState {
         Err(unsupported("world.get-chunk"))
     }
 
-    fn get_block_state_id(&mut self, self_: Resource<World>, pos: BlockPos) -> wasmtime::Result<u16> {
-        let level = self.get_world(&self_)?.level_index;
+    fn get_block_state_id(
+        &mut self,
+        self_: Resource<World>,
+        pos: BlockPos,
+    ) -> wasmtime::Result<u16> {
+        let level = self.world_ref(&self_)?.level_index;
         match self.require_live(
             "world.get-block-state-id",
             HostQuery::WorldGetBlockStateId {
@@ -702,7 +721,7 @@ impl HostWorld for PluginState {
         self_: Resource<World>,
         pos: BlockPos,
     ) -> wasmtime::Result<BlockState> {
-        let state_id = self.get_block_state_id(self_, pos)?;
+        let state_id = HostWorld::get_block_state_id(self, self_, pos)?;
         let state = DataBlockState::from_id(state_id)
             .ok_or_else(|| wasmtime::format_err!("unknown block state id {state_id}"))?;
         Ok(wit_block_state(state))
@@ -718,7 +737,7 @@ impl HostWorld for PluginState {
         if DataBlockState::from_id(state).is_none() {
             return Err(wasmtime::format_err!("unknown block state id {state}"));
         }
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         let flags = map_block_flags(update_flags);
         self.require_unit(
             "world.set-block-state",
@@ -732,14 +751,14 @@ impl HostWorld for PluginState {
     }
 
     fn get_block(&mut self, self_: Resource<World>, pos: BlockPos) -> wasmtime::Result<Block> {
-        let state_id = self.get_block_state_id(self_, pos)?;
+        let state_id = HostWorld::get_block_state_id(self, self_, pos)?;
         let state = DataBlockState::from_id(state_id)
             .ok_or_else(|| wasmtime::format_err!("unknown block state id {state_id}"))?;
         Ok(wit_block(state.block()))
     }
 
     fn get_block_id(&mut self, self_: Resource<World>, pos: BlockPos) -> wasmtime::Result<u16> {
-        let state_id = self.get_block_state_id(self_, pos)?;
+        let state_id = HostWorld::get_block_state_id(self, self_, pos)?;
         let state = DataBlockState::from_id(state_id)
             .ok_or_else(|| wasmtime::format_err!("unknown block state id {state_id}"))?;
         Ok(state.block().id())
@@ -759,7 +778,7 @@ impl HostWorld for PluginState {
             .ok_or_else(|| {
                 wasmtime::format_err!("unknown block '{}' (id {})", block.name, block.id)
             })?;
-        self.set_block_state(self_, pos, resolved.default_state().id(), update_flags)
+        HostWorld::set_block_state(self, self_, pos, resolved.default_state().id(), update_flags)
     }
 
     fn set_block_by_id(
@@ -771,7 +790,7 @@ impl HostWorld for PluginState {
     ) -> wasmtime::Result<()> {
         let block = DataBlock::from_id(block_id)
             .ok_or_else(|| wasmtime::format_err!("unknown block id {block_id}"))?;
-        self.set_block_state(self_, pos, block.default_state().id(), update_flags)
+        HostWorld::set_block_state(self, self_, pos, block.default_state().id(), update_flags)
     }
 
     fn set_block_by_name(
@@ -781,21 +800,21 @@ impl HostWorld for PluginState {
         name: String,
         update_flags: BlockFlags,
     ) -> wasmtime::Result<bool> {
-        let _ = self.get_world(&self_)?;
+        let _ = self.world_ref(&self_)?;
         let Some(block) = lookup_block_by_name(&name) else {
             return Ok(false);
         };
-        self.set_block_state(self_, pos, block.default_state().id(), update_flags)?;
+        HostWorld::set_block_state(self, self_, pos, block.default_state().id(), update_flags)?;
         Ok(true)
     }
 
     fn get_time_of_day(&mut self, self_: Resource<World>) -> wasmtime::Result<u64> {
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         self.require_u64("world.get-time-of-day", HostQuery::WorldGetTimeOfDay(level))
     }
 
     fn set_time_of_day(&mut self, self_: Resource<World>, time: u64) -> wasmtime::Result<()> {
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         self.require_unit(
             "world.set-time-of-day",
             HostQuery::WorldSetTimeOfDay { level, time },
@@ -803,20 +822,22 @@ impl HostWorld for PluginState {
     }
 
     fn get_world_age(&mut self, self_: Resource<World>) -> wasmtime::Result<u64> {
-        let _ = self.get_world(&self_)?;
+        let _ = self.world_ref(&self_)?;
         self.require_u64("world.get-world-age", HostQuery::WorldGetAge)
     }
 
     fn get_dimension(&mut self, self_: Resource<World>) -> wasmtime::Result<String> {
-        let level = self.get_world(&self_)?.level_index;
-        Ok(self.require_world_info("world.get-dimension", level)?.dimension)
+        let level = self.world_ref(&self_)?.level_index;
+        Ok(self
+            .require_world_info("world.get-dimension", level)?
+            .dimension)
     }
 
     fn get_spawn_location(
         &mut self,
         self_: Resource<World>,
     ) -> wasmtime::Result<WorldSpawnLocation> {
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         match self.require_live(
             "world.get-spawn-location",
             HostQuery::WorldGetSpawnLocation(level),
@@ -835,7 +856,7 @@ impl HostWorld for PluginState {
     }
 
     fn get_top_block_y(&mut self, self_: Resource<World>, x: i32, z: i32) -> wasmtime::Result<i32> {
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         self.require_i32(
             "world.get-top-block-y",
             HostQuery::WorldGetHeight {
@@ -853,7 +874,7 @@ impl HostWorld for PluginState {
         x: i32,
         z: i32,
     ) -> wasmtime::Result<i32> {
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         self.require_i32(
             "world.get-motion-blocking-height",
             HostQuery::WorldGetHeight {
@@ -866,12 +887,12 @@ impl HostWorld for PluginState {
     }
 
     fn is_raining(&mut self, self_: Resource<World>) -> wasmtime::Result<bool> {
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         self.require_bool("world.is-raining", HostQuery::WorldIsRaining(level))
     }
 
     fn set_raining(&mut self, self_: Resource<World>, raining: bool) -> wasmtime::Result<()> {
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         self.require_unit(
             "world.set-raining",
             HostQuery::WorldSetRaining { level, raining },
@@ -879,16 +900,12 @@ impl HostWorld for PluginState {
     }
 
     fn is_thundering(&mut self, self_: Resource<World>) -> wasmtime::Result<bool> {
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         self.require_bool("world.is-thundering", HostQuery::WorldIsThundering(level))
     }
 
-    fn set_thundering(
-        &mut self,
-        self_: Resource<World>,
-        thundering: bool,
-    ) -> wasmtime::Result<()> {
-        let level = self.get_world(&self_)?.level_index;
+    fn set_thundering(&mut self, self_: Resource<World>, thundering: bool) -> wasmtime::Result<()> {
+        let level = self.world_ref(&self_)?.level_index;
         self.require_unit(
             "world.set-thundering",
             HostQuery::WorldSetThundering { level, thundering },
@@ -901,7 +918,7 @@ impl HostWorld for PluginState {
         message: Resource<TextComponent>,
         overlay: bool,
     ) -> wasmtime::Result<()> {
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         let tag = self.take_text(message)?.to_nbt();
         self.require_unit(
             "world.broadcast-system-message",
@@ -913,7 +930,10 @@ impl HostWorld for PluginState {
         )
     }
 
-    fn get_scoreboard(&mut self, _self_: Resource<World>) -> wasmtime::Result<Resource<Scoreboard>> {
+    fn get_scoreboard(
+        &mut self,
+        _self_: Resource<World>,
+    ) -> wasmtime::Result<Resource<Scoreboard>> {
         Err(unsupported("world.get-scoreboard"))
     }
 
@@ -965,17 +985,19 @@ impl HostWorld for PluginState {
     }
 
     fn get_sea_level(&mut self, self_: Resource<World>) -> wasmtime::Result<i32> {
-        let level = self.get_world(&self_)?.level_index;
-        Ok(self.require_world_info("world.get-sea-level", level)?.sea_level)
+        let level = self.world_ref(&self_)?.level_index;
+        Ok(self
+            .require_world_info("world.get-sea-level", level)?
+            .sea_level)
     }
 
     fn get_min_y(&mut self, self_: Resource<World>) -> wasmtime::Result<i32> {
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         Ok(self.require_world_info("world.get-min-y", level)?.min_y)
     }
 
     fn get_sky_light(&mut self, self_: Resource<World>, pos: BlockPos) -> wasmtime::Result<u8> {
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         self.require_u8(
             "world.get-sky-light",
             HostQuery::WorldGetLight {
@@ -996,7 +1018,7 @@ impl HostWorld for PluginState {
     }
 
     fn get_block_light(&mut self, self_: Resource<World>, pos: BlockPos) -> wasmtime::Result<u8> {
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         self.require_u8(
             "world.get-block-light",
             HostQuery::WorldGetLight {
@@ -1017,7 +1039,7 @@ impl HostWorld for PluginState {
     }
 
     fn get_biome(&mut self, self_: Resource<World>, pos: BlockPos) -> wasmtime::Result<Biome> {
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         let name = self.require_string(
             "world.get-biome",
             HostQuery::WorldGetBiomeName {
@@ -1113,7 +1135,7 @@ impl HostWorld for PluginState {
     }
 
     fn get_name(&mut self, self_: Resource<World>) -> wasmtime::Result<String> {
-        let handle = self.get_world(&self_)?.clone();
+        let handle = self.world_ref(&self_)?.clone();
         match self.query_live(HostQuery::WorldInfo(handle.level_index)) {
             Some(HostReply::World(Some(info))) => Ok(info.name),
             Some(HostReply::World(None)) => Err(wasmtime::format_err!(
@@ -1125,7 +1147,7 @@ impl HostWorld for PluginState {
     }
 
     fn save(&mut self, self_: Resource<World>) -> wasmtime::Result<Result<(), String>> {
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         match self.require_live("world.save", HostQuery::WorldSave(level))? {
             HostReply::Result(res) => Ok(res),
             HostReply::Unit => Ok(Ok(())),
@@ -1148,7 +1170,7 @@ impl HostWorld for PluginState {
         key: String,
         value: NbtTree,
     ) -> wasmtime::Result<()> {
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         let stored = Box::new(stored_nbt_from_wit(value)?);
         self.require_unit(
             "world.set-custom-data",
@@ -1167,7 +1189,7 @@ impl HostWorld for PluginState {
         namespace: String,
         key: String,
     ) -> wasmtime::Result<Option<NbtTree>> {
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         match self.require_live(
             "world.get-custom-data",
             HostQuery::WorldCustomDataGet {
@@ -1187,7 +1209,7 @@ impl HostWorld for PluginState {
         namespace: String,
         key: String,
     ) -> wasmtime::Result<()> {
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         self.require_unit(
             "world.remove-custom-data",
             HostQuery::WorldCustomDataRemove {
@@ -1204,7 +1226,7 @@ impl HostWorld for PluginState {
         namespace: String,
         key: String,
     ) -> wasmtime::Result<bool> {
-        let level = self.get_world(&self_)?.level_index;
+        let level = self.world_ref(&self_)?.level_index;
         self.require_bool(
             "world.has-custom-data",
             HostQuery::WorldCustomDataHas {
@@ -1220,7 +1242,7 @@ impl HostWorld for PluginState {
         self_: Resource<World>,
         rule: GameRule,
     ) -> wasmtime::Result<GameRuleValue> {
-        let _ = self.get_world(&self_)?;
+        let _ = self.world_ref(&self_)?;
         let name = game_rule_name(rule).to_owned();
         match self.require_live("world.get-game-rule", HostQuery::WorldGetGameRule(name))? {
             HostReply::GameRule(GameRuleQueryValue::Bool(v)) => Ok(GameRuleValue::Bool(v)),
@@ -1235,7 +1257,7 @@ impl HostWorld for PluginState {
         rule: GameRule,
         value: GameRuleValue,
     ) -> wasmtime::Result<()> {
-        let _ = self.get_world(&self_)?;
+        let _ = self.world_ref(&self_)?;
         let name = game_rule_name(rule);
         let query_value = validate_and_convert_game_rule(name, value)?;
         self.require_unit(
@@ -1256,12 +1278,16 @@ impl HostWorld for PluginState {
 impl HostWorldBorder for PluginState {
     fn get_center_x(&mut self, self_: Resource<WorldBorder>) -> wasmtime::Result<f64> {
         let level = self.border_level(&self_)?;
-        Ok(self.require_border("world-border.get-center-x", level)?.center_x)
+        Ok(self
+            .require_border("world-border.get-center-x", level)?
+            .center_x)
     }
 
     fn get_center_z(&mut self, self_: Resource<WorldBorder>) -> wasmtime::Result<f64> {
         let level = self.border_level(&self_)?;
-        Ok(self.require_border("world-border.get-center-z", level)?.center_z)
+        Ok(self
+            .require_border("world-border.get-center-z", level)?
+            .center_z)
     }
 
     fn get_center(&mut self, self_: Resource<WorldBorder>) -> wasmtime::Result<(f64, f64, f64)> {
@@ -1270,12 +1296,7 @@ impl HostWorldBorder for PluginState {
         Ok((border.center_x, 0.0, border.center_z))
     }
 
-    fn set_center(
-        &mut self,
-        self_: Resource<WorldBorder>,
-        x: f64,
-        z: f64,
-    ) -> wasmtime::Result<()> {
+    fn set_center(&mut self, self_: Resource<WorldBorder>, x: f64, z: f64) -> wasmtime::Result<()> {
         if !x.is_finite() || !z.is_finite() {
             return Err(wasmtime::format_err!(
                 "invalid world border center ({x}, {z})"
@@ -1294,7 +1315,9 @@ impl HostWorldBorder for PluginState {
 
     fn get_diameter(&mut self, self_: Resource<WorldBorder>) -> wasmtime::Result<f64> {
         let level = self.border_level(&self_)?;
-        Ok(self.require_border("world-border.get-diameter", level)?.size)
+        Ok(self
+            .require_border("world-border.get-diameter", level)?
+            .size)
     }
 
     fn get_size(&mut self, self_: Resource<WorldBorder>) -> wasmtime::Result<f64> {
@@ -1405,7 +1428,11 @@ impl HostWorldBorder for PluginState {
         self.get_warning_delay(self_)
     }
 
-    fn set_warning_time(&mut self, self_: Resource<WorldBorder>, time: i32) -> wasmtime::Result<()> {
+    fn set_warning_time(
+        &mut self,
+        self_: Resource<WorldBorder>,
+        time: i32,
+    ) -> wasmtime::Result<()> {
         self.set_warning_delay(self_, time)
     }
 
@@ -1784,7 +1811,10 @@ impl HostEntity for PluginState {
         Err(unsupported("entity.get-nearby-entities"))
     }
 
-    fn get_vehicle(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<Option<Resource<Entity>>> {
+    fn get_vehicle(
+        &mut self,
+        _self_: Resource<Entity>,
+    ) -> wasmtime::Result<Option<Resource<Entity>>> {
         Err(unsupported("entity.get-vehicle"))
     }
 
@@ -1939,7 +1969,10 @@ impl HostLivingEntity for PluginState {
         Err(unsupported("living-entity.as-entity"))
     }
 
-    fn as_mob(&mut self, _self_: Resource<LivingEntity>) -> wasmtime::Result<Option<Resource<Mob>>> {
+    fn as_mob(
+        &mut self,
+        _self_: Resource<LivingEntity>,
+    ) -> wasmtime::Result<Option<Resource<Mob>>> {
         Err(unsupported("living-entity.as-mob"))
     }
 
@@ -2536,8 +2569,14 @@ mod tests {
             .expect("state info")
             .expect("oak_stairs info");
         assert_eq!(info.name, "minecraft:oak_stairs");
-        assert!(info.properties.contains(&("facing".to_owned(), "south".to_owned())));
-        assert!(info.properties.contains(&("half".to_owned(), "top".to_owned())));
+        assert!(
+            info.properties
+                .contains(&("facing".to_owned(), "south".to_owned()))
+        );
+        assert!(
+            info.properties
+                .contains(&("half".to_owned(), "top".to_owned()))
+        );
 
         let invalid_prop = Host::resolve_block_state(
             &mut state,
@@ -2584,13 +2623,15 @@ mod tests {
                     HostReply::Unit
                 }
                 HostQuery::WorldGetAge => HostReply::U64(12345),
-                HostQuery::WorldGetSpawnLocation(0) => HostReply::SpawnLocation(SpawnLocationSnapshot {
-                    x: 8,
-                    y: 64,
-                    z: -12,
-                    yaw: 90.0,
-                    pitch: 0.0,
-                }),
+                HostQuery::WorldGetSpawnLocation(0) => {
+                    HostReply::SpawnLocation(SpawnLocationSnapshot {
+                        x: 8,
+                        y: 64,
+                        z: -12,
+                        yaw: 90.0,
+                        pitch: 0.0,
+                    })
+                }
                 HostQuery::WorldGetHeight {
                     level: 0,
                     x,
@@ -2614,18 +2655,14 @@ mod tests {
                     HostReply::Unit
                 }
                 HostQuery::WorldBroadcastSystemMessage {
-                    level: 0,
-                    overlay,
-                    ..
+                    level: 0, overlay, ..
                 } => {
                     log.push(format!("broadcast:{overlay}"));
                     HostReply::Unit
                 }
-                HostQuery::WorldGetLight {
-                    level: 0,
-                    sky,
-                    ..
-                } => HostReply::U8(if sky { 15 } else { 7 }),
+                HostQuery::WorldGetLight { level: 0, sky, .. } => {
+                    HostReply::U8(if sky { 15 } else { 7 })
+                }
                 HostQuery::WorldGetBiomeName { level: 0, .. } => {
                     HostReply::String("minecraft:sulfur_caves".to_owned())
                 }
@@ -2752,15 +2789,13 @@ mod tests {
             .expect("block light"),
             7
         );
-        assert_eq!(
-            HostWorld::get_game_rule(
-                &mut state,
-                Resource::new_borrow(borrow.rep()),
-                GameRule::KeepInventory
-            )
-            .expect("gamerule"),
-            GameRuleValue::Bool(true)
-        );
+        let keep_inventory = HostWorld::get_game_rule(
+            &mut state,
+            Resource::new_borrow(borrow.rep()),
+            GameRule::KeepInventory,
+        )
+        .expect("gamerule");
+        assert!(matches!(keep_inventory, GameRuleValue::Bool(true)));
         assert!(
             HostWorld::set_game_rule(
                 &mut state,
@@ -2817,12 +2852,8 @@ mod tests {
                 .expect("warning delay seconds"),
             15
         );
-        HostWorldBorder::set_warning_delay(
-            &mut state,
-            Resource::new_borrow(border_res.rep()),
-            10,
-        )
-        .expect("set warning delay");
+        HostWorldBorder::set_warning_delay(&mut state, Resource::new_borrow(border_res.rep()), 10)
+            .expect("set warning delay");
         HostWorldBorder::set_size_transition(
             &mut state,
             Resource::new_borrow(border_res.rep()),
@@ -2843,7 +2874,10 @@ mod tests {
 
         let log = recorded.lock().expect("lock recorded queries");
         let expected_flags = blocks::UPDATE_NEIGHBORS | blocks::UPDATE_SUPPRESS_DROPS;
-        assert!(log.iter().any(|entry| entry.ends_with(&format!(":{expected_flags}"))));
+        assert!(
+            log.iter()
+                .any(|entry| entry.ends_with(&format!(":{expected_flags}")))
+        );
         assert!(log.iter().any(|entry| entry == "border_warn_time:200"));
         assert!(log.iter().any(|entry| entry == "border_size:200:100"));
         assert!(log.iter().any(|entry| entry == "broadcast:true"));

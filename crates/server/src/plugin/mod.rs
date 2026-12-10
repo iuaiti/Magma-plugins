@@ -1,4 +1,4 @@
-mod bindings;
+pub(crate) mod bindings;
 pub mod bridge;
 pub mod dynamic_event;
 pub mod host_command;
@@ -32,17 +32,12 @@ use bindings::generated::pumpkin::plugin::event::{Event, EventPriority, EventTyp
 use bindings::generated::pumpkin::plugin::permission::PermissionDefault;
 use bindings::generated::pumpkin::plugin::server::Server;
 use bridge::{CachedPermissionDefault, ClientCache};
-use dynamic_event::{
-    HandleEventExport, HandleEventTypedFunc, is_supported_event_type, priority_rank,
-};
+use dynamic_event::{HandleEventExport, is_supported_event_type, priority_rank};
 use host_scheduler::SchedulerTable;
 use state::{HostAction, PluginState, ServerSnapshot};
 
 pub use bindings::generated::pumpkin::plugin::command::SuggestionRequest;
-pub use bridge::{
-    CommandExecutionRequest, CommandSuggestionRequest, HostBridge, HostQuery, HostReply,
-    PluginClient,
-};
+pub use bridge::{CommandExecutionRequest, CommandSuggestionRequest, HostBridge};
 pub use dynamic_event::PluginEvent;
 pub use host_command::{
     encode_command_tree_with_plugins, extract_consumed_args, register_spec_in_commands,
@@ -632,8 +627,7 @@ impl PluginHost {
                 continue;
             };
 
-            let remaining =
-                self.consume_host_actions(handler.plugin_id, raw_actions, current_tick);
+            let remaining = self.consume_host_actions(handler.plugin_id, raw_actions, current_tick);
             if trapped {
                 self.disable_trapped_plugin(handler.plugin_id);
             }

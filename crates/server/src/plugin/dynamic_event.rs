@@ -297,11 +297,14 @@ impl PluginEvent {
 
     fn apply_typed_result(&mut self, state: &mut PluginState, updated: Event, apply_changes: bool) {
         match (self, updated) {
-            (Self::PlayerJoin {
-                join_message,
-                cancelled,
-                ..
-            }, Event::PlayerJoinEvent(data)) => {
+            (
+                Self::PlayerJoin {
+                    join_message,
+                    cancelled,
+                    ..
+                },
+                Event::PlayerJoinEvent(data),
+            ) => {
                 let _ = state.players.remove(data.player.rep());
                 let new_text = state.take_text(data.join_message).ok();
                 if apply_changes {
@@ -311,11 +314,14 @@ impl PluginEvent {
                     *cancelled = data.cancelled;
                 }
             }
-            (Self::PlayerLeave {
-                leave_message,
-                cancelled,
-                ..
-            }, Event::PlayerLeaveEvent(data)) => {
+            (
+                Self::PlayerLeave {
+                    leave_message,
+                    cancelled,
+                    ..
+                },
+                Event::PlayerLeaveEvent(data),
+            ) => {
                 let _ = state.players.remove(data.player.rep());
                 let new_text = state.take_text(data.leave_message).ok();
                 if apply_changes {
@@ -325,12 +331,15 @@ impl PluginEvent {
                     *cancelled = data.cancelled;
                 }
             }
-            (Self::PlayerChat {
-                message,
-                recipients,
-                cancelled,
-                ..
-            }, Event::PlayerChatEvent(data)) => {
+            (
+                Self::PlayerChat {
+                    message,
+                    recipients,
+                    cancelled,
+                    ..
+                },
+                Event::PlayerChatEvent(data),
+            ) => {
                 let _ = state.players.remove(data.player.rep());
                 let next_recipients: Vec<_> = data
                     .recipients
@@ -343,23 +352,27 @@ impl PluginEvent {
                     *cancelled = data.cancelled;
                 }
             }
-            (Self::PlayerCommandSend {
-                command,
-                cancelled,
-                ..
-            }, Event::PlayerCommandSendEvent(data)) => {
+            (
+                Self::PlayerCommandSend {
+                    command, cancelled, ..
+                },
+                Event::PlayerCommandSendEvent(data),
+            ) => {
                 let _ = state.players.remove(data.player.rep());
                 if apply_changes {
                     *command = data.command;
                     *cancelled = data.cancelled;
                 }
             }
-            (Self::PlayerMove {
-                from_position,
-                to_position,
-                cancelled,
-                ..
-            }, Event::PlayerMoveEvent(data)) => {
+            (
+                Self::PlayerMove {
+                    from_position,
+                    to_position,
+                    cancelled,
+                    ..
+                },
+                Event::PlayerMoveEvent(data),
+            ) => {
                 let _ = state.players.remove(data.player.rep());
                 if apply_changes {
                     *from_position = data.from_position;
@@ -367,12 +380,15 @@ impl PluginEvent {
                     *cancelled = data.cancelled;
                 }
             }
-            (Self::PlayerTeleport {
-                from_position,
-                to_position,
-                cancelled,
-                ..
-            }, Event::PlayerTeleportEvent(data)) => {
+            (
+                Self::PlayerTeleport {
+                    from_position,
+                    to_position,
+                    cancelled,
+                    ..
+                },
+                Event::PlayerTeleportEvent(data),
+            ) => {
                 let _ = state.players.remove(data.player.rep());
                 if apply_changes {
                     *from_position = data.from_position;
@@ -380,23 +396,29 @@ impl PluginEvent {
                     *cancelled = data.cancelled;
                 }
             }
-            (Self::PlayerGamemodeChange {
-                new_gamemode,
-                cancelled,
-                ..
-            }, Event::PlayerGamemodeChangeEvent(data)) => {
+            (
+                Self::PlayerGamemodeChange {
+                    new_gamemode,
+                    cancelled,
+                    ..
+                },
+                Event::PlayerGamemodeChangeEvent(data),
+            ) => {
                 let _ = state.players.remove(data.player.rep());
                 if apply_changes {
                     *new_gamemode = game_mode_to_u8(data.new_gamemode);
                     *cancelled = data.cancelled;
                 }
             }
-            (Self::BlockBreak {
-                exp,
-                should_drop,
-                cancelled,
-                ..
-            }, Event::BlockBreakEvent(data)) => {
+            (
+                Self::BlockBreak {
+                    exp,
+                    should_drop,
+                    cancelled,
+                    ..
+                },
+                Event::BlockBreakEvent(data),
+            ) => {
                 if let Some(p) = data.player {
                     let _ = state.players.remove(p.rep());
                 }
@@ -406,11 +428,14 @@ impl PluginEvent {
                     *cancelled = data.cancelled;
                 }
             }
-            (Self::BlockPlace {
-                can_build,
-                cancelled,
-                ..
-            }, Event::BlockPlaceEvent(data)) => {
+            (
+                Self::BlockPlace {
+                    can_build,
+                    cancelled,
+                    ..
+                },
+                Event::BlockPlaceEvent(data),
+            ) => {
                 let _ = state.players.remove(data.player.rep());
                 if apply_changes {
                     *can_build = data.can_build;
@@ -423,11 +448,14 @@ impl PluginEvent {
                     *cancelled = data.cancelled;
                 }
             }
-            (Self::ServerBroadcast {
-                message,
-                sender,
-                cancelled,
-            }, Event::ServerBroadcastEvent(data)) => {
+            (
+                Self::ServerBroadcast {
+                    message,
+                    sender,
+                    cancelled,
+                },
+                Event::ServerBroadcastEvent(data),
+            ) => {
                 let new_message = state.take_text(data.message).ok();
                 let new_sender = state.take_text(data.sender).ok();
                 if apply_changes {
@@ -558,7 +586,9 @@ fn build_dynamic_event_val(
 ) -> wasmtime::Result<Val> {
     let case_name = event.wit_case_name().to_owned();
     let payload = match event {
-        PluginEvent::ServerTickStart { tick } => Val::Record(vec![("tick".to_owned(), Val::S32(*tick))]),
+        PluginEvent::ServerTickStart { tick } => {
+            Val::Record(vec![("tick".to_owned(), Val::S32(*tick))])
+        }
         PluginEvent::ServerTickEnd {
             tick,
             duration_nanos,
@@ -572,7 +602,10 @@ fn build_dynamic_event_val(
             cancelled,
         } => Val::Record(vec![
             ("player".to_owned(), push_player_val(store, player)?),
-            ("join-message".to_owned(), push_text_val(store, join_message)?),
+            (
+                "join-message".to_owned(),
+                push_text_val(store, join_message)?,
+            ),
             ("cancelled".to_owned(), Val::Bool(*cancelled)),
         ]),
         PluginEvent::PlayerLeave {
@@ -581,7 +614,10 @@ fn build_dynamic_event_val(
             cancelled,
         } => Val::Record(vec![
             ("player".to_owned(), push_player_val(store, player)?),
-            ("leave-message".to_owned(), push_text_val(store, leave_message)?),
+            (
+                "leave-message".to_owned(),
+                push_text_val(store, leave_message)?,
+            ),
             ("cancelled".to_owned(), Val::Bool(*cancelled)),
         ]),
         PluginEvent::PlayerChat {
@@ -595,11 +631,10 @@ fn build_dynamic_event_val(
             for recipient in recipients {
                 recipient_vals.push(push_player_val(store, recipient)?);
             }
-            let sig_val = Val::Option(
-                signature
-                    .as_ref()
-                    .map(|bytes| Box::new(Val::List(bytes.iter().copied().map(Val::U8).collect()))),
-            );
+            let sig_val =
+                Val::Option(signature.as_ref().map(|bytes| {
+                    Box::new(Val::List(bytes.iter().copied().map(Val::U8).collect()))
+                }));
             Val::Record(vec![
                 ("player".to_owned(), push_player_val(store, player)?),
                 ("message".to_owned(), Val::String(message.clone())),
@@ -646,7 +681,10 @@ fn build_dynamic_event_val(
             cancelled,
         } => Val::Record(vec![
             ("player".to_owned(), push_player_val(store, player)?),
-            ("previous-gamemode".to_owned(), game_mode_val(*previous_gamemode)),
+            (
+                "previous-gamemode".to_owned(),
+                game_mode_val(*previous_gamemode),
+            ),
             ("new-gamemode".to_owned(), game_mode_val(*new_gamemode)),
             ("cancelled".to_owned(), Val::Bool(*cancelled)),
         ]),
@@ -782,9 +820,7 @@ fn call_dynamic_event(
 }
 
 fn find_field<'a>(fields: &'a [(String, Val)], name: &str) -> Option<&'a Val> {
-    fields
-        .iter()
-        .find_map(|(k, v)| (k == name).then_some(v))
+    fields.iter().find_map(|(k, v)| (k == name).then_some(v))
 }
 
 fn read_position(val: &Val) -> Option<(f64, f64, f64)> {
@@ -916,9 +952,7 @@ fn apply_dynamic_result(
             }
         }
         PluginEvent::PlayerCommandSend {
-            command,
-            cancelled,
-            ..
+            command, cancelled, ..
         } => {
             for (k, v) in fields {
                 match k.as_str() {

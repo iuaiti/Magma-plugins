@@ -1,5 +1,5 @@
-use calcite_data::attribute_ids::{MAX_ABSORPTION, MAX_HEALTH};
 use calcite_data::BlockState;
+use calcite_data::attribute_ids::{MAX_ABSORPTION, MAX_HEALTH};
 use calcite_protocol::configuration::ClientInformation;
 use calcite_protocol::play;
 use calcite_world::SnapshotAbilities;
@@ -24,10 +24,6 @@ impl PlayListener {
 
     pub(in crate::game) fn client_brand(&self) -> &str {
         self.debug.brand().unwrap_or("vanilla")
-    }
-
-    pub(in crate::game) fn selected_hotbar_slot(&self) -> u8 {
-        u8::try_from(self.inventory.selected_slot().clamp(0, 8)).unwrap_or(0)
     }
 
     pub(in crate::game) fn health_value(&self) -> f32 {
@@ -170,7 +166,12 @@ impl PlayListener {
         );
     }
 
-    pub(in crate::game) fn resend_block_at(&mut self, commands: &Outbox, shared: &Shared, pos: Pos) {
+    pub(in crate::game) fn resend_block_at(
+        &mut self,
+        commands: &Outbox,
+        shared: &Shared,
+        pos: Pos,
+    ) {
         let level = &shared.world.levels[self.level];
         self.resend_block(commands, level, pos);
     }

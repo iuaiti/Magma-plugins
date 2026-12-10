@@ -837,7 +837,9 @@ impl PluginClient {
                     self.cache = cache;
                     return Ok(result);
                 }
-                Err(_) => return Err("plugin worker disconnected before completing call".to_owned()),
+                Err(_) => {
+                    return Err("plugin worker disconnected before completing call".to_owned());
+                }
             }
         }
     }
@@ -892,10 +894,7 @@ fn run_worker(
             return HostReply::Unavailable;
         };
         let (reply_tx, reply_rx) = mpsc::channel();
-        if tx
-            .send(WorkerMessage::Query { query, reply_tx })
-            .is_err()
-        {
+        if tx.send(WorkerMessage::Query { query, reply_tx }).is_err() {
             return HostReply::Unavailable;
         }
         reply_rx.recv().unwrap_or(HostReply::Unavailable)

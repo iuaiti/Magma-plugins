@@ -150,7 +150,11 @@ impl Game {
         self.apply_plugin_action_batches(batches);
     }
 
-    pub(super) fn on_plugin_player_join(&mut self, id: ConnectionId, join_message: Tag) -> Option<Tag> {
+    pub(super) fn on_plugin_player_join(
+        &mut self,
+        id: ConnectionId,
+        join_message: Tag,
+    ) -> Option<Tag> {
         if !self
             .plugins
             .as_ref()
@@ -447,10 +451,12 @@ impl Game {
     }
 
     pub(super) fn finish_plugin_block_break(&mut self, id: ConnectionId, pos: Pos) {
-        let Some((player, level_index)) = self
-            .player(id)
-            .map(|listener| (self.player_snapshot_for(id, listener), listener.level_index()))
-        else {
+        let Some((player, level_index)) = self.player(id).map(|listener| {
+            (
+                self.player_snapshot_for(id, listener),
+                listener.level_index(),
+            )
+        }) else {
             return;
         };
         let Some(level) = self.shared.world.levels.get(level_index) else {

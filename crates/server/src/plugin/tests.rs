@@ -9,6 +9,7 @@ use calcite_protocol::{Reader, plain_text};
 use crate::game::commands::{CommandSource, Commands, finish_parsing, parse_command};
 use crate::plugin::bindings::generated::pumpkin::plugin::command::SuggestionRequest;
 use crate::plugin::bindings::generated::pumpkin::plugin::event::{EventPriority, EventType};
+use crate::plugin::bridge::{HostQuery, HostReply, PluginClient};
 use crate::plugin::host_command::{
     encode_command_tree_with_plugins, extract_consumed_args, register_spec_in_commands,
 };
@@ -16,10 +17,7 @@ use crate::plugin::host_text::PluginText;
 use crate::plugin::state::{
     HostAction, PlayerSnapshot, PluginCommandArgValue, SenderOrigin, SenderSnapshot, ServerSnapshot,
 };
-use crate::plugin::{
-    CommandExecutionRequest, CommandSuggestionRequest, HostQuery, HostReply, PluginClient,
-    PluginEvent, PluginHost,
-};
+use crate::plugin::{CommandExecutionRequest, CommandSuggestionRequest, PluginEvent, PluginHost};
 
 const FIXTURE_WASM: &[u8] = include_bytes!("../../tests/fixtures/magma_test_plugin.wasm");
 
@@ -845,7 +843,11 @@ fn plugin_client_worker_thread_roundtrips_queries_events_and_shutdown() {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let dir = std::env::temp_dir().join(format!("magma_client_test_{}_{}", std::process::id(), nanos));
+    let dir = std::env::temp_dir().join(format!(
+        "magma_client_test_{}_{}",
+        std::process::id(),
+        nanos
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create temp plugin dir");
     std::fs::write(dir.join("fixture.wasm"), FIXTURE_WASM).expect("write fixture wasm");
@@ -853,13 +855,13 @@ fn plugin_client_worker_thread_roundtrips_queries_events_and_shutdown() {
     let snapshot = test_snapshot(sample_players());
     let mut client = PluginClient::spawn().expect("spawn plugin worker");
     let batches = client.load_dir(&dir, &snapshot, 0, |query| match query {
-        HostQuery::GetServerSummary => HostReply::ServerSummary(Box::new(
-            crate::plugin::bridge::ServerSummary {
+        HostQuery::GetServerSummary => {
+            HostReply::ServerSummary(Box::new(crate::plugin::bridge::ServerSummary {
                 player_count: 3,
                 difficulty: 2,
                 whitelist: false,
-            },
-        )),
+            }))
+        }
         _ => HostReply::Unavailable,
     });
     let _ = std::fs::remove_dir_all(&dir);
@@ -890,21 +892,30 @@ fn phase3_priority_order_and_blocking_semantics() {
         .load_bytes("low_plugin", None, FIXTURE_WASM, snapshot.clone(), 0, true)
         .expect("load low plugin");
     let (id_high, _) = host
-        .load_bytes(
-            "high_plugin",
-            None,
-            FIXTURE_WASM,
-            snapshot.clone(),
-            0,
-            true,
-        )
+        .load_bytes("high_plugin", None, FIXTURE_WASM, snapshot.clone(), 0, true)
         .expect("load high plugin");
 
-    host.register_test_event_handler(id_low, 99, EventType::PlayerJoinEvent, EventPriority::Lowest, true);
-    host.register_test_event_handler(id_high, 98, EventType::PlayerJoinEvent, EventPriority::Highest, true);
+    host.register_test_event_handler(
+        id_low,
+        99,
+        EventType::PlayerJoinEvent,
+        EventPriority::Lowest,
+        true,
+    );
+    host.register_test_event_handler(
+        id_high,
+        98,
+        EventType::PlayerJoinEvent,
+        EventPriority::Highest,
+        true,
+    );
 
     let cache = host.client_cache();
-    assert!(cache.subscribed_events.contains(&EventType::PlayerJoinEvent));
+    assert!(
+        cache
+            .subscribed_events
+            .contains(&EventType::PlayerJoinEvent)
+    );
 
     let mut join_event = PluginEvent::PlayerJoin {
         player: sample_players()[0].clone(),

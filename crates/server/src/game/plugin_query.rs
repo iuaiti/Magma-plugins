@@ -7,10 +7,9 @@ use calcite_java::date::JavaDate;
 use calcite_lighting::LightLayer;
 use calcite_nbt::Tag;
 use calcite_protocol::{Component, plain_text, play};
-use calcite_world::{ChunkSave, HeightmapKind, MAX_SIZE, RuleValue, biome_registry};
+use calcite_world::{HeightmapKind, MAX_SIZE, RuleValue, biome_registry};
 
 use super::play::{DamageSource, PlayListener, Relatives};
-use super::text::Text;
 use super::undelivered::SystemChat;
 use super::{Game, Listener, send, translatable};
 use crate::log;
@@ -22,6 +21,7 @@ use crate::plugin::bridge::{
     SpawnLocationSnapshot, TitleKind, WhitelistEntryRecord, WorldSnapshot,
 };
 use crate::plugin::state::{OpSnapshot, PlayerSnapshot, StoredNbtTree};
+use crate::world::ChunkSave;
 
 const DEFAULT_BORDER_DAMAGE_PER_BLOCK: f64 = 0.2;
 const DEFAULT_BORDER_SAFE_ZONE: f64 = 5.0;
@@ -62,9 +62,7 @@ fn parse_expiry(expires_at_utc: Option<&str>, duration_seconds: Option<u64>) -> 
         return Some(date);
     }
     duration_seconds.map(|secs| {
-        let delta_ms = i64::try_from(secs)
-            .unwrap_or(i64::MAX)
-            .saturating_mul(1000);
+        let delta_ms = i64::try_from(secs).unwrap_or(i64::MAX).saturating_mul(1000);
         JavaDate(JavaDate::now().millis().saturating_add(delta_ms))
     })
 }
@@ -240,9 +238,10 @@ impl Game {
                     .collect();
                 HostReply::Worlds(worlds)
             }
-            HostQuery::GetWorldByName(name) => {
-                HostReply::World(self.find_level_by_name(&name).map(|i| self.world_snapshot(i)))
-            }
+            HostQuery::GetWorldByName(name) => HostReply::World(
+                self.find_level_by_name(&name)
+                    .map(|i| self.world_snapshot(i)),
+            ),
             HostQuery::HasWorld(name) => HostReply::Bool(self.find_level_by_name(&name).is_some()),
             HostQuery::GetPlayersInWorld(level) => {
                 let players = self
@@ -674,7 +673,8 @@ impl Game {
                 } else {
                     LightLayer::Block
                 };
-                let value = u8::try_from(world_level.brightness(layer, pos).clamp(0, 15)).unwrap_or(0);
+                let value =
+                    u8::try_from(world_level.brightness(layer, pos).clamp(0, 15)).unwrap_or(0);
                 HostReply::U8(value)
             }
             HostQuery::WorldGetBiomeName { level, pos } => {
@@ -1029,9 +1029,7 @@ impl Game {
                 if self.player(conn_id).is_none() {
                     return HostReply::Unavailable;
                 }
-                self.plugin_state
-                    .custom_display_names
-                    .insert(conn_id, name);
+                self.plugin_state.custom_display_names.insert(conn_id, name);
                 HostReply::Unit
             }
             HostQuery::PlayerSetTabListName { conn_id, name } => {

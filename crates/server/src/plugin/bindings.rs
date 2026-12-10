@@ -7,10 +7,19 @@ pub mod generated {
     });
 }
 
+use std::hash::{Hash, Hasher};
+use std::mem::discriminant;
+
 use wasmtime::component::types::ComponentItem;
 use wasmtime::component::{Component, Linker, ResourceType};
 
 use crate::plugin::state::PluginState;
+
+impl Hash for generated::pumpkin::plugin::event::EventType {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        discriminant(self).hash(state);
+    }
+}
 
 const WASI_P2_PREFIXES: &[&str] = &[
     "wasi:clocks/wall-clock@0.2.",

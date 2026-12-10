@@ -439,7 +439,7 @@ impl PluginState {
         Resource::new_own(self.worlds.insert(world))
     }
 
-    pub fn get_world(&self, world: &Resource<World>) -> wasmtime::Result<&WorldHandle> {
+    pub fn world_ref(&self, world: &Resource<World>) -> wasmtime::Result<&WorldHandle> {
         self.worlds
             .get(world.rep())
             .ok_or_else(|| wasmtime::format_err!("stale world handle"))

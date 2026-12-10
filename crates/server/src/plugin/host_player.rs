@@ -24,8 +24,8 @@ use crate::plugin::bindings::generated::pumpkin::plugin::{
     },
     scoreboard::{BedrockScoreboard, Scoreboard},
     sounds::{Sound, SoundCategory},
-    status_effect::{StatusEffectInstance, StatusEffectType},
     statistics::{CustomStatistic, StatisticCategory},
+    status_effect::{StatusEffectInstance, StatusEffectType},
     text::TextComponent,
     uuid::Uuid,
     world::{Entity, RayTraceBlockResult, RayTraceEntityResult, World},
@@ -178,8 +178,29 @@ fn drain_dialog_texts(state: &mut PluginState, dialog: Dialog) {
     }
 }
 
+fn skin_parts_from_u8(bits: u8) -> SkinParts {
+    let mut parts = SkinParts::empty();
+    for (mask, flag) in [
+        (0x01, SkinParts::CAPE),
+        (0x02, SkinParts::JACKET),
+        (0x04, SkinParts::LEFT_SLEEVE),
+        (0x08, SkinParts::RIGHT_SLEEVE),
+        (0x10, SkinParts::LEFT_PANTS_LEG),
+        (0x20, SkinParts::RIGHT_PANTS_LEG),
+        (0x40, SkinParts::HAT),
+    ] {
+        if bits & mask != 0 {
+            parts |= flag;
+        }
+    }
+    parts
+}
+
 impl PluginState {
-    fn player_snapshot_or_err(&self, handle: &Resource<Player>) -> wasmtime::Result<PlayerSnapshot> {
+    fn player_snapshot_or_err(
+        &self,
+        handle: &Resource<Player>,
+    ) -> wasmtime::Result<PlayerSnapshot> {
         self.get_player(handle).cloned()
     }
 
@@ -215,11 +236,7 @@ impl PluginState {
         }
     }
 
-    fn require_player_bool(
-        &self,
-        method: &str,
-        query: HostQuery,
-    ) -> wasmtime::Result<bool> {
+    fn require_player_bool(&self, method: &str, query: HostQuery) -> wasmtime::Result<bool> {
         match self.require_live(method, query)? {
             HostReply::Bool(value) => Ok(value),
             other => Err(unexpected_reply(method, other)),
@@ -902,7 +919,12 @@ impl HostPlayer for PluginState {
         self.player_ban_ip_action(self_, options)
     }
 
-    fn transfer(&mut self, _self_: Resource<Player>, _host: String, _port: u16) -> wasmtime::Result<()> {
+    fn transfer(
+        &mut self,
+        _self_: Resource<Player>,
+        _host: String,
+        _port: u16,
+    ) -> wasmtime::Result<()> {
         Err(unsupported("player.transfer"))
     }
 
@@ -1062,11 +1084,7 @@ impl HostPlayer for PluginState {
         Err(unsupported("player.start-cooldown"))
     }
 
-    fn get_cooldown(
-        &mut self,
-        _self_: Resource<Player>,
-        _group: String,
-    ) -> wasmtime::Result<f32> {
+    fn get_cooldown(&mut self, _self_: Resource<Player>, _group: String) -> wasmtime::Result<f32> {
         Err(unsupported("player.get-cooldown"))
     }
 
@@ -1379,7 +1397,11 @@ impl HostPlayer for PluginState {
             .exp_points)
     }
 
-    fn set_experience_level(&mut self, self_: Resource<Player>, level: i32) -> wasmtime::Result<()> {
+    fn set_experience_level(
+        &mut self,
+        self_: Resource<Player>,
+        level: i32,
+    ) -> wasmtime::Result<()> {
         let conn_id = self.get_player(&self_)?.conn_id;
         require_live_unit(
             self,
@@ -1537,7 +1559,7 @@ impl HostPlayer for PluginState {
         let bits = self
             .require_player_state("player.get-skin-parts", &self_)?
             .skin_parts;
-        Ok(SkinParts::from_bits_truncate(bits))
+        Ok(skin_parts_from_u8(bits))
     }
 
     fn set_skin_parts(
@@ -1859,7 +1881,7 @@ impl HostJavaPlayer for PluginState {
             view_distance: live.view_distance,
             chat_mode: chat_mode_from_i32(live.chat_mode),
             chat_colors: live.chat_colors,
-            skin_parts: SkinParts::from_bits_truncate(live.skin_parts),
+            skin_parts: skin_parts_from_u8(live.skin_parts),
             main_hand: if live.main_hand == 0 {
                 Hand::Left
             } else {
@@ -2033,11 +2055,7 @@ impl HostBedrockPlayer for PluginState {
         Err(unsupported("bedrock-player.send-packet"))
     }
 
-    fn open_form(
-        &mut self,
-        _self_: Resource<BedrockPlayer>,
-        _form: Form,
-    ) -> wasmtime::Result<u32> {
+    fn open_form(&mut self, _self_: Resource<BedrockPlayer>, _form: Form) -> wasmtime::Result<u32> {
         Err(unsupported("bedrock-player.open-form"))
     }
 
@@ -2198,8 +2216,7 @@ mod tests {
             (12.5, 64.0, -3.25)
         );
         assert_eq!(
-            HostPlayer::get_team(&mut state, Resource::new_borrow(player_res.rep()))
-                .expect("team"),
+            HostPlayer::get_team(&mut state, Resource::new_borrow(player_res.rep())).expect("team"),
             Some("blue".to_owned())
         );
         assert!(
@@ -2221,12 +2238,10 @@ mod tests {
         HostPlayer::add_experience_levels(&mut state, Resource::new_borrow(player_res.rep()), 3)
             .expect("add exp levels");
 
-        let tab_name = HostPlayer::get_tab_list_name(
-            &mut state,
-            Resource::new_borrow(player_res.rep()),
-        )
-        .expect("tab list name")
-        .expect("has custom tab list name");
+        let tab_name =
+            HostPlayer::get_tab_list_name(&mut state, Resource::new_borrow(player_res.rep()))
+                .expect("tab list name")
+                .expect("has custom tab list name");
         let _ = state.take_text(tab_name).expect("take tab text");
 
         let world = HostPlayer::get_world(&mut state, Resource::new_borrow(player_res.rep()))
@@ -2249,11 +2264,9 @@ mod tests {
                 .expect("brand"),
             "vanilla"
         );
-        let settings = HostJavaPlayer::get_settings(
-            &mut state,
-            Resource::new_borrow(java_player.rep()),
-        )
-        .expect("settings");
+        let settings =
+            HostJavaPlayer::get_settings(&mut state, Resource::new_borrow(java_player.rep()))
+                .expect("settings");
         assert_eq!(settings.view_distance, 10);
         assert_eq!(settings.main_hand, Hand::Right);
         assert_eq!(settings.chat_mode, ChatMode::Enabled);
