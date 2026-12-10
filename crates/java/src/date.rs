@@ -31,6 +31,14 @@ impl JavaDate {
     pub fn timestamp(self) -> Option<Timestamp> {
         Timestamp::from_millisecond(self.0).ok()
     }
+
+    pub fn parse_iso(text: &str) -> Option<JavaDate> {
+        text.parse::<Timestamp>().ok().map(JavaDate::of)
+    }
+
+    pub fn format_iso(self) -> String {
+        JavaInstant::of_date(self).iso()
+    }
 }
 
 pub fn date_to_string(time: &Zoned) -> String {

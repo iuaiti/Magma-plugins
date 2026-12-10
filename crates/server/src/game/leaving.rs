@@ -115,9 +115,9 @@ impl Game {
         self.filter_left(id);
         self.rebind_kill_credits(player.uuid());
         self.shared.world.loot.scores.forget_player(player.uuid());
-        let left = player.left_message(&self.scoreboard);
-        if !removed_first {
-            self.broadcast_system_message(&left);
+        let left = self.on_plugin_player_leave(id, &player, player.left_message(&self.scoreboard));
+        if !removed_first && let Some(ref message) = left {
+            self.broadcast_system_message(message);
         }
         let mut others = Vec::new();
         player.stop_sleep_in_bed(true, None, commands, &mut self.shared);
@@ -146,9 +146,12 @@ impl Game {
         let removed = play::player_info_remove(&[player.profile.id]);
         self.send_to_players(&removed);
         if removed_first {
-            self.broadcast_system_message(&left);
+            if let Some(ref message) = left {
+                self.broadcast_system_message(message);
+            }
             self.send_to_players(&removed);
         }
+        self.plugin_state.remove_player(id);
     }
 
     fn send_to_players(&self, packet: &[u8]) {
@@ -157,9 +160,12 @@ impl Game {
         }
     }
 
-    pub(super) fn broadcast_system_message(&self, message: &Tag) {
-        log::info(&format!("System chat: {}", plain_text(message)));
-        self.send_system_message(message);
+    pub(super) fn broadcast_system_message(&mut self, message: &Tag) {
+        let Some(message) = self.on_plugin_server_broadcast(message.clone()) else {
+            return;
+        };
+        log::info(&format!("System chat: {}", plain_text(&message)));
+        self.send_system_message(&message);
     }
 
     pub(super) fn send_system_message(&self, message: &Tag) {

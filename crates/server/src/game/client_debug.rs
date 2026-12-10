@@ -55,6 +55,10 @@ impl ClientDebugInfo {
         let mods = self.mod_properties.as_ref().map_or(0, |properties| properties.keys().map(|(module, _)| module).collect::<HashSet<_>>().len());
         format!("{brand}({mods} mods)")
     }
+
+    pub fn brand(&self) -> Option<&str> {
+        self.brand.as_deref()
+    }
 }
 
 pub struct PayloadFailure {

@@ -156,7 +156,9 @@ impl Game {
 
     fn handle_console_inputs(&mut self) {
         for (line, source) in std::mem::take(&mut self.console_input) {
-            self.perform_prefixed_command(Rc::new(source), &line);
+            if let Some(command) = self.on_plugin_server_command(line) {
+                self.perform_prefixed_command(Rc::new(source), &command);
+            }
         }
     }
 }

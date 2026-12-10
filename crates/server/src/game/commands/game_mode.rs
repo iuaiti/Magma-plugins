@@ -106,13 +106,21 @@ impl Game {
     }
 
     pub(in crate::game) fn set_game_mode(&mut self, id: ConnectionId, mode: u8) -> bool {
+        let Some((previous, was_spectator)) = self.player(id).map(|player| (player.game_mode, player.game_mode == SPECTATOR)) else {
+            return false;
+        };
+        if previous == mode {
+            return false;
+        }
+        let Some(mode) = self.on_plugin_gamemode_change(id, previous, mode) else {
+            return false;
+        };
         let Some(peer) = self.peers.get_mut(&id) else {
             return false;
         };
         let Listener::Play(player) = &mut peer.listener else {
             return false;
         };
-        let was_spectator = player.game_mode == SPECTATOR;
         if !player.change_game_mode(mode, &peer.commands, &self.shared) {
             return false;
         }

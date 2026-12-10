@@ -152,10 +152,15 @@ impl Game {
             return;
         };
         match task {
-            Chained::Chat(message) => {
-                if let Some(name) = self.player(id).map(|player| player.display_name(&self.scoreboard)) {
-                    self.broadcast_chat_message(&message.filter(mask), &ChatTypeBinding::bind(CHAT, name), Some(id));
-                    self.detect_spam(id, Spam::Chat);
+            Chained::Chat(mut message) => {
+                if let Some((content, recipients)) = self.on_plugin_player_chat(id, &message) {
+                    if content != message.content {
+                        message = super::chat::PlayerChatMessage::unsigned(message.sender, content);
+                    }
+                    if let Some(name) = self.player(id).map(|player| self.player_display_name_for(id, player)) {
+                        self.broadcast_chat_message_to(&message.filter(mask), &ChatTypeBinding::bind(CHAT, name), Some(id), recipients.as_deref());
+                        self.detect_spam(id, Spam::Chat);
+                    }
                 }
             }
             Chained::Deliver { source, message, delivery } => self.deliver_chat(&source, &message.filter(mask), &delivery),

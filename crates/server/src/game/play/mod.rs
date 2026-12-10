@@ -83,6 +83,8 @@ mod movement;
 mod permissions;
 mod pickup;
 mod player_facts;
+#[deny(clippy::all)]
+mod plugin_access;
 mod store_facts;
 mod placing;
 mod lodestone;
@@ -234,6 +236,7 @@ pub use sleeping::{BedRest, rest_area};
 pub use hanging::EntityPlan;
 pub use leash_bind::LeashBind;
 pub use placing::Nearby;
+pub(in crate::game) use plugin_access::PendingPluginPlace;
 
 const SURVIVAL: u8 = 0;
 const CREATIVE: u8 = 1;
@@ -314,6 +317,10 @@ pub struct PlayListener {
     located: enchanted_location::Located,
     extra_fall_particles: bool,
     pulse: u32,
+    pending_plugin_break: Option<crate::world::blocks::Pos>,
+    approved_plugin_break: Option<(crate::world::blocks::Pos, bool)>,
+    pending_plugin_place: Option<PendingPluginPlace>,
+    approved_plugin_place: Option<crate::world::blocks::Pos>,
 }
 
 impl PlayListener {

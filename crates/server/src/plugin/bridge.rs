@@ -1,0 +1,1017 @@
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
+
+use calcite_nbt::Tag;
+
+use crate::messages::ConnectionId;
+use crate::plugin::bindings::generated::pumpkin::plugin::command::SuggestionRequest;
+use crate::plugin::bindings::generated::pumpkin::plugin::event::EventType;
+use crate::plugin::dynamic_event::PluginEvent;
+use crate::plugin::state::{
+    HostAction, OpSnapshot, PlayerSnapshot, PluginCommandArgValue, SenderSnapshot, ServerSnapshot,
+    StoredNbtTree,
+};
+use crate::plugin::{PluginCommandError, PluginHost, PluginInfo, PluginSuggestionResult};
+
+const PLUGIN_WORKER_STACK: usize = 16 * 1024 * 1024;
+
+type QueryFn = dyn Fn(HostQuery) -> HostReply + Send + Sync;
+type WorkerQueryTx = mpsc::Sender<WorkerMessage>;
+
+#[derive(Clone)]
+pub struct HostBridge {
+    handler: Arc<QueryFn>,
+}
+
+impl HostBridge {
+    pub fn from_fn<F>(handler: F) -> Self
+    where
+        F: Fn(HostQuery) -> HostReply + Send + Sync + 'static,
+    {
+        Self {
+            handler: Arc::new(handler),
+        }
+    }
+
+    pub fn query(&self, query: HostQuery) -> HostReply {
+        (self.handler)(query)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ServerSummary {
+    pub player_count: u32,
+    pub difficulty: u8,
+    pub whitelist: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct WorldSnapshot {
+    pub level_index: usize,
+    pub name: String,
+    pub dimension: String,
+    pub sea_level: i32,
+    pub min_y: i32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SpawnLocationSnapshot {
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct BorderSnapshot {
+    pub center_x: f64,
+    pub center_z: f64,
+    pub size: f64,
+    pub target_size: f64,
+    pub target_speed: i64,
+    pub warning_distance: i32,
+    pub warning_time: i32,
+    pub damage_buffer: f64,
+    pub damage_amount: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameRuleQueryValue {
+    Bool(bool),
+    Int(i32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleKind {
+    Title,
+    Subtitle,
+    ActionBar,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum ExpOp {
+    SetLevel(i32),
+    SetProgress(f32),
+    SetPoints(i32),
+    AddLevels(i32),
+    AddPoints(i32),
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct AbilitiesUpdate {
+    pub invulnerable: Option<bool>,
+    pub flying: Option<bool>,
+    pub allow_flying: Option<bool>,
+    pub creative: Option<bool>,
+    pub allow_modify_world: Option<bool>,
+    pub fly_speed: Option<f32>,
+    pub walk_speed: Option<f32>,
+}
+
+#[derive(Debug, Clone)]
+pub struct BanPlayerRequest {
+    pub name: String,
+    pub uuid: u128,
+    pub reason: Option<Tag>,
+    pub source: Option<String>,
+    pub expires_at_utc: Option<String>,
+    pub duration_seconds: Option<u64>,
+    pub kick_if_online: bool,
+    pub log_to_console: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct BanIpRequest {
+    pub ip: String,
+    pub reason: Option<Tag>,
+    pub source: Option<String>,
+    pub expires_at_utc: Option<String>,
+    pub duration_seconds: Option<u64>,
+    pub kick_matching_players: bool,
+    pub log_to_console: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct BannedPlayerRecord {
+    pub uuid: u128,
+    pub name: String,
+    pub created: String,
+    pub source: String,
+    pub expires: Option<String>,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct BannedIpRecord {
+    pub ip: String,
+    pub created: String,
+    pub source: String,
+    pub expires: Option<String>,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct WhitelistEntryRecord {
+    pub uuid: u128,
+    pub name: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct LivePlayerState {
+    pub snapshot: PlayerSnapshot,
+    pub position: (f64, f64, f64),
+    pub yaw: f32,
+    pub pitch: f32,
+    pub level_index: usize,
+    pub world_name: String,
+    pub game_mode: u8,
+    pub locale: String,
+    pub ping: u32,
+    pub ip: String,
+    pub tab_list_name: Option<Tag>,
+    pub team: Option<String>,
+    pub selected_slot: u8,
+    pub health: f32,
+    pub max_health: f32,
+    pub food_level: u8,
+    pub saturation: f32,
+    pub exhaustion: f32,
+    pub absorption: f32,
+    pub freeze_ticks: i32,
+    pub exp_level: i32,
+    pub exp_progress: f32,
+    pub exp_points: i32,
+    pub invulnerable: bool,
+    pub flying: bool,
+    pub allow_flying: bool,
+    pub creative: bool,
+    pub allow_modify_world: bool,
+    pub fly_speed: f32,
+    pub walk_speed: f32,
+    pub brand: String,
+    pub view_distance: u8,
+    pub chat_mode: i32,
+    pub chat_colors: bool,
+    pub skin_parts: u8,
+    pub main_hand: i32,
+    pub text_filtering: bool,
+    pub server_listing: bool,
+}
+
+#[derive(Debug, Clone)]
+pub enum HostQuery {
+    GetServerSummary,
+    GetAllPlayers,
+    GetPlayerByName(String),
+    GetPlayerByUuid(u128),
+    GetAllWorlds,
+    GetWorldByName(String),
+    HasWorld(String),
+    GetPlayersInWorld(usize),
+    GetPlayerCountInWorld(usize),
+    SaveAll,
+    BroadcastSystemMessage(Tag),
+    BroadcastTabList {
+        header: Tag,
+        footer: Tag,
+    },
+    IsOp(u128),
+    GetOp(u128),
+    GetPermissionLevel(u128),
+    OpPlayer {
+        name: String,
+        uuid: u128,
+        level: u8,
+        bypasses_player_limit: bool,
+    },
+    DeopPlayer(u128),
+    ListOps,
+    IsPlayerBanned(u128),
+    GetPlayerBan(u128),
+    BanPlayer(Box<BanPlayerRequest>),
+    UnbanPlayer(u128),
+    ListPlayerBans,
+    IsIpBanned(String),
+    GetIpBan(String),
+    BanIp(Box<BanIpRequest>),
+    UnbanIp(String),
+    ListIpBans,
+    WhitelistIsEnabled,
+    WhitelistSetEnabled(bool),
+    IsWhitelisted(u128),
+    WhitelistAdd {
+        name: String,
+        uuid: u128,
+    },
+    WhitelistRemove(u128),
+    WhitelistList,
+    WorldInfo(usize),
+    WorldGetBlockStateId {
+        level: usize,
+        pos: [i32; 3],
+    },
+    WorldSetBlockState {
+        level: usize,
+        pos: [i32; 3],
+        state_id: u16,
+        flags: u32,
+    },
+    WorldGetTimeOfDay(usize),
+    WorldSetTimeOfDay {
+        level: usize,
+        time: u64,
+    },
+    WorldGetAge,
+    WorldGetSpawnLocation(usize),
+    WorldGetHeight {
+        level: usize,
+        x: i32,
+        z: i32,
+        motion_blocking: bool,
+    },
+    WorldIsRaining(usize),
+    WorldSetRaining {
+        level: usize,
+        raining: bool,
+    },
+    WorldIsThundering(usize),
+    WorldSetThundering {
+        level: usize,
+        thundering: bool,
+    },
+    WorldBroadcastSystemMessage {
+        level: usize,
+        message: Tag,
+        overlay: bool,
+    },
+    WorldGetLight {
+        level: usize,
+        pos: [i32; 3],
+        sky: bool,
+    },
+    WorldGetBiomeName {
+        level: usize,
+        pos: [i32; 3],
+    },
+    WorldGetGameRule(String),
+    WorldSetGameRule {
+        name: String,
+        value: GameRuleQueryValue,
+    },
+    WorldSave(usize),
+    WorldCustomDataGet {
+        level: usize,
+        namespace: String,
+        key: String,
+    },
+    WorldCustomDataSet {
+        level: usize,
+        namespace: String,
+        key: String,
+        value: Box<StoredNbtTree>,
+    },
+    WorldCustomDataRemove {
+        level: usize,
+        namespace: String,
+        key: String,
+    },
+    WorldCustomDataHas {
+        level: usize,
+        namespace: String,
+        key: String,
+    },
+    WorldBorderGet(usize),
+    WorldBorderSetCenter {
+        level: usize,
+        x: f64,
+        z: f64,
+    },
+    WorldBorderSetSize {
+        level: usize,
+        size: f64,
+        ticks: i64,
+    },
+    WorldBorderSetWarningDistance {
+        level: usize,
+        distance: i32,
+    },
+    WorldBorderSetWarningTime {
+        level: usize,
+        ticks: i32,
+    },
+    WorldBorderSetDamageBuffer {
+        level: usize,
+        buffer: f64,
+    },
+    WorldBorderSetDamageAmount {
+        level: usize,
+        damage: f64,
+    },
+    WorldBorderContains {
+        level: usize,
+        x: f64,
+        z: f64,
+    },
+    WorldBorderReset(usize),
+    PlayerGetState(ConnectionId),
+    PlayerSetGameMode {
+        conn_id: ConnectionId,
+        mode: u8,
+    },
+    PlayerSetPermissionLevel {
+        conn_id: ConnectionId,
+        level: u8,
+    },
+    PlayerSetPermission {
+        conn_id: ConnectionId,
+        node: String,
+        value: Option<bool>,
+    },
+    PlayerGetPermissionOverride {
+        conn_id: ConnectionId,
+        node: String,
+    },
+    PlayerSetDisplayName {
+        conn_id: ConnectionId,
+        name: Tag,
+    },
+    PlayerSetTabListName {
+        conn_id: ConnectionId,
+        name: Option<Tag>,
+    },
+    PlayerSendSystemMessage {
+        conn_id: ConnectionId,
+        message: Tag,
+        overlay: bool,
+    },
+    PlayerSetTabListHeaderFooter {
+        conn_id: ConnectionId,
+        header: Tag,
+        footer: Tag,
+    },
+    PlayerShowTitle {
+        conn_id: ConnectionId,
+        kind: TitleKind,
+        text: Tag,
+    },
+    PlayerSendTitleAnimation {
+        conn_id: ConnectionId,
+        fade_in: i32,
+        stay: i32,
+        fade_out: i32,
+    },
+    PlayerSendBlockChange {
+        conn_id: ConnectionId,
+        pos: [i32; 3],
+        state_id: Option<u16>,
+    },
+    PlayerSendHurtAnimation {
+        conn_id: ConnectionId,
+        yaw: f32,
+    },
+    PlayerTeleport {
+        conn_id: ConnectionId,
+        level: usize,
+        pos: [f64; 3],
+        yaw: Option<f32>,
+        pitch: Option<f32>,
+    },
+    PlayerKick {
+        conn_id: ConnectionId,
+        reason: Tag,
+        log_to_console: bool,
+    },
+    PlayerSetHealth {
+        conn_id: ConnectionId,
+        health: f32,
+    },
+    PlayerSetMaxHealth {
+        conn_id: ConnectionId,
+        max_health: f32,
+    },
+    PlayerHeal {
+        conn_id: ConnectionId,
+        amount: f32,
+    },
+    PlayerDamage {
+        conn_id: ConnectionId,
+        amount: f32,
+        damage_type: String,
+    },
+    PlayerKill(ConnectionId),
+    PlayerSetFood {
+        conn_id: ConnectionId,
+        level: Option<i32>,
+        saturation: Option<f32>,
+        exhaustion: Option<f32>,
+    },
+    PlayerSetAbsorption {
+        conn_id: ConnectionId,
+        amount: f32,
+    },
+    PlayerSetFreezeTicks {
+        conn_id: ConnectionId,
+        ticks: i32,
+    },
+    PlayerModifyExp {
+        conn_id: ConnectionId,
+        op: ExpOp,
+    },
+    PlayerSetAbilities {
+        conn_id: ConnectionId,
+        update: Box<AbilitiesUpdate>,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub enum HostReply {
+    Unavailable,
+    Unit,
+    Bool(bool),
+    OptBool(Option<bool>),
+    U8(u8),
+    U16(u16),
+    I32(i32),
+    U32(u32),
+    U64(u64),
+    String(String),
+    Result(Result<(), String>),
+    ServerSummary(Box<ServerSummary>),
+    Player(Option<PlayerSnapshot>),
+    Players(Vec<PlayerSnapshot>),
+    World(Option<WorldSnapshot>),
+    Worlds(Vec<WorldSnapshot>),
+    Op(Option<OpSnapshot>),
+    Ops(Vec<OpSnapshot>),
+    PlayerBan(Option<Box<BannedPlayerRecord>>),
+    PlayerBans(Vec<BannedPlayerRecord>),
+    IpBan(Option<Box<BannedIpRecord>>),
+    IpBans(Vec<BannedIpRecord>),
+    Whitelist(Vec<WhitelistEntryRecord>),
+    SpawnLocation(SpawnLocationSnapshot),
+    GameRule(GameRuleQueryValue),
+    CustomData(Option<Box<StoredNbtTree>>),
+    Border(Box<BorderSnapshot>),
+    PlayerState(Option<Box<LivePlayerState>>),
+}
+
+#[derive(Clone, Debug, Default)]
+pub enum CachedPermissionDefault {
+    Allow,
+    #[default]
+    Deny,
+    Op(u8),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ClientCache {
+    pub active_plugins: Vec<PluginInfo>,
+    pub plugin_count: usize,
+    pub subscribed_events: HashSet<EventType>,
+    pub has_scheduled_tasks: bool,
+    pub permissions: Vec<HashMap<String, CachedPermissionDefault>>,
+}
+
+impl ClientCache {
+    pub fn check_command_permission(&self, plugin_id: usize, node: &str, op_level: u8) -> bool {
+        if node.is_empty() {
+            return true;
+        }
+        let Some(perms) = self.permissions.get(plugin_id) else {
+            return op_level > 0;
+        };
+        match perms.get(node) {
+            Some(CachedPermissionDefault::Allow) => true,
+            Some(CachedPermissionDefault::Deny) => op_level > 0,
+            Some(CachedPermissionDefault::Op(required)) => op_level >= *required,
+            None => op_level > 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct CommandExecutionRequest {
+    pub plugin_id: usize,
+    pub command_id: u32,
+    pub sender: SenderSnapshot,
+    pub args: HashMap<String, PluginCommandArgValue>,
+    pub snapshot: ServerSnapshot,
+    pub current_tick: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct CommandSuggestionRequest {
+    pub plugin_id: usize,
+    pub handler_id: u32,
+    pub sender: SenderSnapshot,
+    pub request: SuggestionRequest,
+    pub snapshot: ServerSnapshot,
+    pub current_tick: u64,
+}
+
+enum WorkerCommand {
+    LoadDir {
+        dir: PathBuf,
+        snapshot: ServerSnapshot,
+        current_tick: u64,
+        reply_tx: mpsc::Sender<WorkerMessage>,
+    },
+    UnloadAll {
+        snapshot: ServerSnapshot,
+        current_tick: u64,
+        reply_tx: mpsc::Sender<WorkerMessage>,
+    },
+    DispatchEvent {
+        event: Box<PluginEvent>,
+        snapshot: ServerSnapshot,
+        current_tick: u64,
+        reply_tx: mpsc::Sender<WorkerMessage>,
+    },
+    DrainDueTasks {
+        current_tick: u64,
+        reply_tx: mpsc::Sender<WorkerMessage>,
+    },
+    RunTask {
+        plugin_id: usize,
+        task_id: u32,
+        snapshot: ServerSnapshot,
+        current_tick: u64,
+        reply_tx: mpsc::Sender<WorkerMessage>,
+    },
+    ExecuteCommand {
+        req: CommandExecutionRequest,
+        reply_tx: mpsc::Sender<WorkerMessage>,
+    },
+    SuggestCommand {
+        req: CommandSuggestionRequest,
+        reply_tx: mpsc::Sender<WorkerMessage>,
+    },
+    Shutdown,
+}
+
+enum WorkerMessage {
+    Query {
+        query: HostQuery,
+        reply_tx: mpsc::Sender<HostReply>,
+    },
+    Done {
+        result: WorkerResult,
+        cache: ClientCache,
+    },
+}
+
+enum WorkerResult {
+    Batches(Vec<(usize, Vec<HostAction>)>),
+    Event {
+        event: Box<PluginEvent>,
+        batches: Vec<(usize, Vec<HostAction>)>,
+    },
+    DueTasks(Vec<(usize, u32)>),
+    Actions(Vec<HostAction>),
+    CommandOutcome(Result<(Result<i32, PluginCommandError>, Vec<HostAction>), String>),
+    SuggestionOutcome(Result<(PluginSuggestionResult, Vec<HostAction>), String>),
+}
+
+/// Runs `PluginHost` on a dedicated OS thread and services synchronous `HostQuery`
+/// callbacks on the calling thread (`Game`'s server thread) without `unsafe`.
+pub struct PluginClient {
+    cmd_tx: Option<mpsc::Sender<WorkerCommand>>,
+    handle: Option<thread::JoinHandle<()>>,
+    cache: ClientCache,
+}
+
+impl PluginClient {
+    pub fn spawn() -> wasmtime::Result<Self> {
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let (init_tx, init_rx) = mpsc::channel();
+        let handle = thread::Builder::new()
+            .name("Plugin worker".to_owned())
+            .stack_size(PLUGIN_WORKER_STACK)
+            .spawn(move || run_worker(cmd_rx, init_tx))
+            .map_err(|err| wasmtime::format_err!("failed to spawn plugin worker: {err}"))?;
+        let cache = init_rx
+            .recv()
+            .map_err(|_| wasmtime::format_err!("plugin worker terminated during initialization"))?
+            .map_err(|err| wasmtime::format_err!("{err}"))?;
+        Ok(Self {
+            cmd_tx: Some(cmd_tx),
+            handle: Some(handle),
+            cache,
+        })
+    }
+
+    pub fn plugin_count(&self) -> usize {
+        self.cache.plugin_count
+    }
+
+    pub fn active_plugins(&self) -> &[PluginInfo] {
+        &self.cache.active_plugins
+    }
+
+    pub fn has_event(&self, event_type: EventType) -> bool {
+        self.cache.subscribed_events.contains(&event_type)
+    }
+
+    pub fn has_scheduled_tasks(&self) -> bool {
+        self.cache.has_scheduled_tasks
+    }
+
+    pub fn check_permission(&self, plugin_id: usize, node: &str, op_level: u8) -> bool {
+        self.cache
+            .check_command_permission(plugin_id, node, op_level)
+    }
+
+    pub fn load_dir<F>(
+        &mut self,
+        dir: &Path,
+        snapshot: &ServerSnapshot,
+        current_tick: u64,
+        handler: F,
+    ) -> Vec<(usize, Vec<HostAction>)>
+    where
+        F: FnMut(HostQuery) -> HostReply,
+    {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let cmd = WorkerCommand::LoadDir {
+            dir: dir.to_path_buf(),
+            snapshot: snapshot.clone(),
+            current_tick,
+            reply_tx,
+        };
+        match self.call(cmd, &reply_rx, handler) {
+            Ok(WorkerResult::Batches(batches)) => batches,
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn unload_all<F>(
+        &mut self,
+        snapshot: &ServerSnapshot,
+        current_tick: u64,
+        handler: F,
+    ) -> Vec<(usize, Vec<HostAction>)>
+    where
+        F: FnMut(HostQuery) -> HostReply,
+    {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let cmd = WorkerCommand::UnloadAll {
+            snapshot: snapshot.clone(),
+            current_tick,
+            reply_tx,
+        };
+        match self.call(cmd, &reply_rx, handler) {
+            Ok(WorkerResult::Batches(batches)) => batches,
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn dispatch_event<F>(
+        &mut self,
+        event: &mut PluginEvent,
+        snapshot: &ServerSnapshot,
+        current_tick: u64,
+        handler: F,
+    ) -> Vec<(usize, Vec<HostAction>)>
+    where
+        F: FnMut(HostQuery) -> HostReply,
+    {
+        if !self.has_event(event.event_type()) {
+            return Vec::new();
+        }
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let cmd = WorkerCommand::DispatchEvent {
+            event: Box::new(event.clone()),
+            snapshot: snapshot.clone(),
+            current_tick,
+            reply_tx,
+        };
+        match self.call(cmd, &reply_rx, handler) {
+            Ok(WorkerResult::Event {
+                event: updated,
+                batches,
+            }) => {
+                *event = *updated;
+                batches
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn drain_due_tasks(&mut self, current_tick: u64) -> Vec<(usize, u32)> {
+        if !self.cache.has_scheduled_tasks {
+            return Vec::new();
+        }
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let cmd = WorkerCommand::DrainDueTasks {
+            current_tick,
+            reply_tx,
+        };
+        match self.call(cmd, &reply_rx, |_| HostReply::Unavailable) {
+            Ok(WorkerResult::DueTasks(due)) => due,
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn run_task<F>(
+        &mut self,
+        plugin_id: usize,
+        task_id: u32,
+        snapshot: &ServerSnapshot,
+        current_tick: u64,
+        handler: F,
+    ) -> Vec<HostAction>
+    where
+        F: FnMut(HostQuery) -> HostReply,
+    {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let cmd = WorkerCommand::RunTask {
+            plugin_id,
+            task_id,
+            snapshot: snapshot.clone(),
+            current_tick,
+            reply_tx,
+        };
+        match self.call(cmd, &reply_rx, handler) {
+            Ok(WorkerResult::Actions(actions)) => actions,
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn execute_command<F>(
+        &mut self,
+        req: CommandExecutionRequest,
+        handler: F,
+    ) -> Result<(Result<i32, PluginCommandError>, Vec<HostAction>), String>
+    where
+        F: FnMut(HostQuery) -> HostReply,
+    {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let cmd = WorkerCommand::ExecuteCommand { req, reply_tx };
+        match self.call(cmd, &reply_rx, handler)? {
+            WorkerResult::CommandOutcome(outcome) => outcome,
+            _ => Err("unexpected plugin worker reply".to_owned()),
+        }
+    }
+
+    pub fn suggest_command<F>(
+        &mut self,
+        req: CommandSuggestionRequest,
+        handler: F,
+    ) -> Result<(PluginSuggestionResult, Vec<HostAction>), String>
+    where
+        F: FnMut(HostQuery) -> HostReply,
+    {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        let cmd = WorkerCommand::SuggestCommand { req, reply_tx };
+        match self.call(cmd, &reply_rx, handler)? {
+            WorkerResult::SuggestionOutcome(outcome) => outcome,
+            _ => Err("unexpected plugin worker reply".to_owned()),
+        }
+    }
+
+    fn call<F>(
+        &mut self,
+        cmd: WorkerCommand,
+        reply_rx: &mpsc::Receiver<WorkerMessage>,
+        mut handler: F,
+    ) -> Result<WorkerResult, String>
+    where
+        F: FnMut(HostQuery) -> HostReply,
+    {
+        let Some(cmd_tx) = self.cmd_tx.as_ref() else {
+            return Err("plugin worker is shut down".to_owned());
+        };
+        if cmd_tx.send(cmd).is_err() {
+            return Err("plugin worker channel disconnected".to_owned());
+        }
+        loop {
+            match reply_rx.recv() {
+                Ok(WorkerMessage::Query { query, reply_tx }) => {
+                    let reply = handler(query);
+                    let _ = reply_tx.send(reply);
+                }
+                Ok(WorkerMessage::Done { result, cache }) => {
+                    self.cache = cache;
+                    return Ok(result);
+                }
+                Err(_) => {
+                    return Err("plugin worker disconnected before completing call".to_owned());
+                }
+            }
+        }
+    }
+
+    pub fn shutdown<F>(
+        mut self,
+        snapshot: &ServerSnapshot,
+        current_tick: u64,
+        handler: F,
+    ) -> Vec<(usize, Vec<HostAction>)>
+    where
+        F: FnMut(HostQuery) -> HostReply,
+    {
+        let batches = self.unload_all(snapshot, current_tick, handler);
+        if let Some(cmd_tx) = self.cmd_tx.take() {
+            let _ = cmd_tx.send(WorkerCommand::Shutdown);
+        }
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+        batches
+    }
+}
+
+impl Drop for PluginClient {
+    fn drop(&mut self) {
+        if let Some(cmd_tx) = self.cmd_tx.take() {
+            let _ = cmd_tx.send(WorkerCommand::Shutdown);
+        }
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn run_worker(
+    cmd_rx: mpsc::Receiver<WorkerCommand>,
+    init_tx: mpsc::Sender<Result<ClientCache, String>>,
+) {
+    let mut host = match PluginHost::new() {
+        Ok(host) => host,
+        Err(err) => {
+            let _ = init_tx.send(Err(format!("{err:#}")));
+            return;
+        }
+    };
+    let active_tx: Arc<Mutex<Option<WorkerQueryTx>>> = Arc::new(Mutex::new(None));
+    let bridge_tx = Arc::clone(&active_tx);
+    let bridge = HostBridge::from_fn(move |query| {
+        let tx = bridge_tx.lock().ok().and_then(|guard| guard.clone());
+        let Some(tx) = tx else {
+            return HostReply::Unavailable;
+        };
+        let (reply_tx, reply_rx) = mpsc::channel();
+        if tx.send(WorkerMessage::Query { query, reply_tx }).is_err() {
+            return HostReply::Unavailable;
+        }
+        reply_rx.recv().unwrap_or(HostReply::Unavailable)
+    });
+    host.set_bridge(Some(bridge));
+
+    if init_tx.send(Ok(host.client_cache())).is_err() {
+        return;
+    }
+
+    while let Ok(cmd) = cmd_rx.recv() {
+        match cmd {
+            WorkerCommand::LoadDir {
+                dir,
+                snapshot,
+                current_tick,
+                reply_tx,
+            } => {
+                let result = with_scoped_query(&active_tx, &reply_tx, || {
+                    WorkerResult::Batches(host.load_dir(&dir, &snapshot, current_tick))
+                });
+                let _ = reply_tx.send(WorkerMessage::Done {
+                    result,
+                    cache: host.client_cache(),
+                });
+            }
+            WorkerCommand::UnloadAll {
+                snapshot,
+                current_tick,
+                reply_tx,
+            } => {
+                let result = with_scoped_query(&active_tx, &reply_tx, || {
+                    WorkerResult::Batches(host.unload_all(&snapshot, current_tick))
+                });
+                let _ = reply_tx.send(WorkerMessage::Done {
+                    result,
+                    cache: host.client_cache(),
+                });
+            }
+            WorkerCommand::DispatchEvent {
+                mut event,
+                snapshot,
+                current_tick,
+                reply_tx,
+            } => {
+                let batches = with_scoped_query(&active_tx, &reply_tx, || {
+                    host.dispatch_event(&mut event, &snapshot, current_tick)
+                });
+                let _ = reply_tx.send(WorkerMessage::Done {
+                    result: WorkerResult::Event { event, batches },
+                    cache: host.client_cache(),
+                });
+            }
+            WorkerCommand::DrainDueTasks {
+                current_tick,
+                reply_tx,
+            } => {
+                let due = host.drain_due_tasks(current_tick);
+                let _ = reply_tx.send(WorkerMessage::Done {
+                    result: WorkerResult::DueTasks(due),
+                    cache: host.client_cache(),
+                });
+            }
+            WorkerCommand::RunTask {
+                plugin_id,
+                task_id,
+                snapshot,
+                current_tick,
+                reply_tx,
+            } => {
+                let result = with_scoped_query(&active_tx, &reply_tx, || {
+                    WorkerResult::Actions(host.run_task(
+                        plugin_id,
+                        task_id,
+                        &snapshot,
+                        current_tick,
+                    ))
+                });
+                let _ = reply_tx.send(WorkerMessage::Done {
+                    result,
+                    cache: host.client_cache(),
+                });
+            }
+            WorkerCommand::ExecuteCommand { req, reply_tx } => {
+                let result = with_scoped_query(&active_tx, &reply_tx, || {
+                    WorkerResult::CommandOutcome(host.execute_command(req))
+                });
+                let _ = reply_tx.send(WorkerMessage::Done {
+                    result,
+                    cache: host.client_cache(),
+                });
+            }
+            WorkerCommand::SuggestCommand { req, reply_tx } => {
+                let result = with_scoped_query(&active_tx, &reply_tx, || {
+                    WorkerResult::SuggestionOutcome(host.suggest_command(req))
+                });
+                let _ = reply_tx.send(WorkerMessage::Done {
+                    result,
+                    cache: host.client_cache(),
+                });
+            }
+            WorkerCommand::Shutdown => break,
+        }
+    }
+}
+
+fn with_scoped_query<R>(
+    slot: &Mutex<Option<WorkerQueryTx>>,
+    reply_tx: &mpsc::Sender<WorkerMessage>,
+    f: impl FnOnce() -> R,
+) -> R {
+    if let Ok(mut guard) = slot.lock() {
+        *guard = Some(reply_tx.clone());
+    }
+    let result = f();
+    if let Ok(mut guard) = slot.lock() {
+        *guard = None;
+    }
+    result
+}

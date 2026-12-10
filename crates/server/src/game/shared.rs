@@ -92,6 +92,8 @@ pub struct Shared {
     pub crossbow_charging: CrossbowCharging,
     pub executing: bool,
     pub(crate) commands: super::commands::Commands,
+    pub(in crate::game) plugin_block_break_hook: bool,
+    pub(in crate::game) plugin_block_place_hook: bool,
 }
 
 #[derive(Default)]
@@ -131,6 +133,8 @@ impl Shared {
             crossbow_charging: CrossbowCharging::default(),
             executing: false,
             commands: super::commands::Commands::empty(),
+            plugin_block_break_hook: false,
+            plugin_block_place_hook: false,
         };
         shared.set_difficulty(difficulty);
         for level in &mut shared.world.levels {

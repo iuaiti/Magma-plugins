@@ -136,6 +136,7 @@ impl Game {
                     _ => None,
                 };
                 let store_facts = self.store_facts(id, turned, false);
+                let before_move = self.player(id).map(|player| (player.position(), player.rotation()));
                 let Some(peer) = self.peers.get_mut(&id).filter(|peer| peer.closing.is_none()) else {
                     return;
                 };
@@ -169,6 +170,13 @@ impl Game {
                 self.sync_viewed_mount(id);
                 self.sync_viewed_trader(id, trader);
                 self.broadcast_from(id, &others);
+                if matches!(handled, Handled::Moved(_))
+                    && let Some((from_pos, from_rot)) = before_move
+                    && let Some(to_pos) = self.player(id).map(PlayListener::position)
+                    && from_pos != to_pos
+                {
+                    self.on_plugin_player_move(id, from_pos, to_pos, from_rot);
+                }
                 for followup in followups {
                     if followup.is_server_task() {
                         self.submit_task(id, followup);

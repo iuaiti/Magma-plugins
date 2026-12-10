@@ -5,7 +5,7 @@ use std::path::Path;
 use std::pin::Pin;
 
 use calcite_nbt::Tag;
-use wasmtime::component::ResourceTable;
+use wasmtime::component::{Resource, ResourceTable};
 use wasmtime_wasi::sockets::SocketAddrUse;
 use wasmtime_wasi::{FsPerms, WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 use wasmtime_wasi_http::{
@@ -16,10 +16,13 @@ use crate::game::commands::arguments::Parser;
 use crate::messages::ConnectionId;
 use crate::plugin::IpcRouter;
 use crate::plugin::bindings::generated::pumpkin::plugin::{
-    command::ArgumentType,
     event::{EventPriority, EventType},
     permission::Permission,
+    player::{JavaPlayer, Player},
+    server::{BanManager, WhitelistManager},
+    world::{World, WorldBorder},
 };
+use crate::plugin::bridge::{HostBridge, HostQuery, HostReply};
 use crate::plugin::host_text::PluginText;
 
 #[derive(Debug)]
@@ -87,8 +90,6 @@ pub struct OpSnapshot {
 pub struct ServerSnapshot {
     pub players: Vec<PlayerSnapshot>,
     pub ops: Vec<OpSnapshot>,
-    #[allow(dead_code)]
-    pub tick_count: u64,
     pub mspt: f64,
     pub tps: f64,
     pub difficulty: u8,
@@ -123,19 +124,12 @@ pub struct SenderSnapshot {
     pub should_receive_feedback: bool,
     pub should_broadcast_console_to_ops: bool,
     pub should_track_output: bool,
-    #[allow(dead_code)]
-    pub success_count: Option<i32>,
 }
 
 #[derive(Debug, Clone)]
 pub enum PluginCommandNodeKind {
     Literal(String),
-    Argument {
-        name: String,
-        parser: Parser,
-        #[allow(dead_code)]
-        arg_type: ArgumentType,
-    },
+    Argument { name: String, parser: Parser },
 }
 
 #[derive(Debug, Clone)]
@@ -149,14 +143,11 @@ pub struct PluginCommandNodeSpec {
 #[derive(Debug, Clone)]
 pub struct PluginCommandSpec {
     pub names: Vec<String>,
-    #[allow(dead_code)]
-    pub description: String,
     pub children: Vec<PluginCommandNodeSpec>,
     pub execute_handler_id: Option<u32>,
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub enum PluginCommandArgValue {
     String(String),
     Message(String),
@@ -172,6 +163,34 @@ pub enum PluginCommandArgValue {
     GameMode(u8),
     Identifier(String),
     Text(Box<PluginText>),
+}
+
+#[derive(Debug, Clone)]
+pub struct WorldHandle {
+    pub level_index: usize,
+    pub name: String,
+}
+
+#[derive(Debug, Clone)]
+pub enum StoredNbtTag {
+    Byte(i8),
+    Short(i16),
+    Int(i32),
+    Long(i64),
+    Float(f32),
+    Double(f64),
+    ByteArray(Vec<i8>),
+    String(String),
+    List(Vec<u32>),
+    Compound(Vec<(String, u32)>),
+    IntArray(Vec<i32>),
+    LongArray(Vec<i64>),
+}
+
+#[derive(Debug, Clone)]
+pub struct StoredNbtTree {
+    pub root: u32,
+    pub tags: Vec<StoredNbtTag>,
 }
 
 #[derive(Debug, Clone)]
@@ -194,9 +213,7 @@ pub enum HostAction {
     RegisterEvent {
         handler_id: u32,
         event_type: EventType,
-        #[allow(dead_code)]
         priority: EventPriority,
-        #[allow(dead_code)]
         blocking: bool,
     },
     RegisterCommand {
@@ -318,15 +335,21 @@ pub struct PluginState {
     pub next_task_id: u32,
     pub permissions: HashMap<String, Permission>,
     pub ipc_router: IpcRouter,
+    pub bridge: Option<HostBridge>,
     pub contexts: Slab<()>,
     pub servers: Slab<()>,
     pub op_managers: Slab<()>,
+    pub ban_managers: Slab<()>,
+    pub whitelist_managers: Slab<()>,
     pub texts: Slab<PluginText>,
     pub commands: Slab<PluginCommandSpec>,
     pub command_nodes: Slab<PluginCommandNodeSpec>,
     pub senders: Slab<SenderSnapshot>,
     pub consumed_args: Slab<HashMap<String, PluginCommandArgValue>>,
     pub players: Slab<PlayerSnapshot>,
+    pub java_players: Slab<PlayerSnapshot>,
+    pub worlds: Slab<WorldHandle>,
+    pub world_borders: Slab<usize>,
 }
 
 impl PluginState {
@@ -336,6 +359,7 @@ impl PluginState {
         snapshot: ServerSnapshot,
         capture_logs: bool,
         ipc_router: IpcRouter,
+        bridge: Option<HostBridge>,
     ) -> wasmtime::Result<Self> {
         Ok(Self {
             plugin_name,
@@ -349,15 +373,21 @@ impl PluginState {
             next_task_id: 1,
             permissions: HashMap::new(),
             ipc_router,
+            bridge,
             contexts: Slab::default(),
             servers: Slab::default(),
             op_managers: Slab::default(),
+            ban_managers: Slab::default(),
+            whitelist_managers: Slab::default(),
             texts: Slab::default(),
             commands: Slab::default(),
             command_nodes: Slab::default(),
             senders: Slab::default(),
             consumed_args: Slab::default(),
             players: Slab::default(),
+            java_players: Slab::default(),
+            worlds: Slab::default(),
+            world_borders: Slab::default(),
         })
     }
 
@@ -382,6 +412,66 @@ impl PluginState {
         if let Some(logs) = &mut self.captured_logs {
             logs.push((level.to_owned(), message.to_owned()));
         }
+    }
+
+    pub fn query_live(&self, query: HostQuery) -> Option<HostReply> {
+        let bridge = self.bridge.as_ref()?;
+        match bridge.query(query) {
+            HostReply::Unavailable => None,
+            reply => Some(reply),
+        }
+    }
+
+    pub fn require_live(&self, method: &str, query: HostQuery) -> wasmtime::Result<HostReply> {
+        self.query_live(query)
+            .ok_or_else(|| wasmtime::format_err!("live host bridge unavailable for {method}"))
+    }
+
+    pub fn push_ban_manager(&mut self) -> Resource<BanManager> {
+        Resource::new_own(self.ban_managers.insert(()))
+    }
+
+    pub fn push_whitelist_manager(&mut self) -> Resource<WhitelistManager> {
+        Resource::new_own(self.whitelist_managers.insert(()))
+    }
+
+    pub fn push_world(&mut self, world: WorldHandle) -> Resource<World> {
+        Resource::new_own(self.worlds.insert(world))
+    }
+
+    pub fn world_ref(&self, world: &Resource<World>) -> wasmtime::Result<&WorldHandle> {
+        self.worlds
+            .get(world.rep())
+            .ok_or_else(|| wasmtime::format_err!("stale world handle"))
+    }
+
+    pub fn take_world(&mut self, world: Resource<World>) -> wasmtime::Result<WorldHandle> {
+        self.worlds
+            .remove(world.rep())
+            .ok_or_else(|| wasmtime::format_err!("stale world handle"))
+    }
+
+    pub fn push_world_border(&mut self, level_index: usize) -> Resource<WorldBorder> {
+        Resource::new_own(self.world_borders.insert(level_index))
+    }
+
+    pub fn get_player(&self, player: &Resource<Player>) -> wasmtime::Result<&PlayerSnapshot> {
+        self.players
+            .get(player.rep())
+            .ok_or_else(|| wasmtime::format_err!("stale player handle"))
+    }
+
+    pub fn push_java_player(&mut self, player: PlayerSnapshot) -> Resource<JavaPlayer> {
+        Resource::new_own(self.java_players.insert(player))
+    }
+
+    pub fn get_java_player(
+        &self,
+        player: &Resource<JavaPlayer>,
+    ) -> wasmtime::Result<&PlayerSnapshot> {
+        self.java_players
+            .get(player.rep())
+            .ok_or_else(|| wasmtime::format_err!("stale java-player handle"))
     }
 }
 
