@@ -299,6 +299,10 @@ pub fn place_new_player(
         vehicle_watch: Default::default(),
         vehicle_reset_at: 0,
         portaling: Default::default(),
+        pending_plugin_break: None,
+        approved_plugin_break: None,
+        pending_plugin_place: None,
+        approved_plugin_place: None,
     };
     Placed {
         player: listener,

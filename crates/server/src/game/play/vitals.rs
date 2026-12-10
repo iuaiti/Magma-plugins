@@ -104,6 +104,34 @@ impl Abilities {
         self.flying = flying && self.may_fly;
     }
 
+    pub fn set_invulnerable(&mut self, value: bool) {
+        self.invulnerable = value;
+    }
+
+    pub fn set_flying(&mut self, value: bool) {
+        self.flying = value;
+    }
+
+    pub fn set_may_fly(&mut self, value: bool) {
+        self.may_fly = value;
+    }
+
+    pub fn set_instabuild(&mut self, value: bool) {
+        self.instabuild = value;
+    }
+
+    pub fn set_may_build(&mut self, value: bool) {
+        self.may_build = value;
+    }
+
+    pub fn set_flying_speed(&mut self, value: f32) {
+        self.flying_speed = value;
+    }
+
+    pub fn set_walking_speed(&mut self, value: f32) {
+        self.walking_speed = value;
+    }
+
     pub fn packet(&self) -> Vec<u8> {
         let flags = [
             (self.invulnerable, INVULNERABLE),
@@ -268,6 +296,28 @@ impl Vitals {
             self.experience_level,
             self.experience_total,
         )
+    }
+
+    pub fn set_experience_progress(&mut self, progress: f32) {
+        self.experience_progress = progress.java_clamp(0.0, 1.0 - f32::EPSILON);
+        self.last_sent_experience = RESEND;
+    }
+
+    pub fn force_send_health(&mut self, commands: &Outbox, data: &EntityData, food: &Food) {
+        self.last_sent_health = NEVER_SENT_HEALTH;
+        self.send_health(commands, data, food);
+    }
+
+    pub fn force_send_experience(&mut self, commands: &Outbox) {
+        self.last_sent_experience = self.experience_total;
+        send(
+            commands,
+            play::set_experience(
+                self.experience_progress,
+                self.experience_level,
+                self.experience_total,
+            ),
+        );
     }
 
     pub fn send_health(&mut self, commands: &Outbox, data: &EntityData, food: &Food) {

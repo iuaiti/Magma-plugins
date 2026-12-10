@@ -59,7 +59,7 @@ pub(in crate::game) fn has_enchantment_tagged(tool: &ItemStack, tag: &str) -> bo
 }
 
 impl PlayListener {
-    pub(super) fn destroy_block(
+    pub(in crate::game) fn destroy_block(
         &mut self,
         pos: Pos,
         commands: &Outbox,
@@ -86,6 +86,14 @@ impl PlayListener {
         if self.block_action_restricted(&shared.world.levels[self.level], pos) {
             return false;
         }
+        let should_drop = match self.consume_approved_plugin_break(pos) {
+            Some(drop_items) => drop_items,
+            None if shared.plugin_block_break_hook => {
+                self.set_pending_plugin_break(pos);
+                return false;
+            }
+            None => true,
+        };
         if !instabuild && state.block().will_destroy_rule() == WillDestroyRule::ShulkerBox {
             let mut announcements = Vec::new();
             self.unpack_with_trigger(pos, commands, shared, &*scores.board, &mut announcements);
@@ -99,10 +107,10 @@ impl PlayListener {
             correct_tool: self.has_correct_tool_for_drops(state),
             shatters_pots: self.main_hand().is_some_and(shatters_pots),
             keeps_bees: self.main_hand().is_some_and(|tool| has_enchantment_tagged(tool, PREVENTS_BEE_SPAWNS)),
-            block_drops: shared.world.rules.boolean(BLOCK_DROPS),
+            block_drops: shared.world.rules.boolean(BLOCK_DROPS) && should_drop,
             shears: self.main_hand().is_some_and(|tool| item_name(tool.item) == SHEARS),
         };
-        if !instabuild && state.block().will_destroy_rule() == WillDestroyRule::DoublePlant {
+        if !instabuild && should_drop && state.block().will_destroy_rule() == WillDestroyRule::DoublePlant {
             self.drop_before_removal(state, pos, shared);
         }
         let level = &mut shared.world.levels[self.level];
@@ -136,7 +144,7 @@ impl PlayListener {
             let rule = state.block().player_destroy_rule();
             let hive = block_entity.is_some() && rule == PlayerDestroyRule::Beehive;
             let melts = tool.as_ref().is_none_or(|tool| !has_enchantment_tagged(tool, PREVENTS_ICE_MELTING));
-            if rule != PlayerDestroyRule::DoublePlant {
+            if rule != PlayerDestroyRule::DoublePlant && should_drop {
                 let miner = calcite_loot::EntityParams { this: self.loot_facts(shared), ..calcite_loot::EntityParams::default() };
                 self.signal(Signal::DropResources(Box::new(BlockDrop { state: adjusted, pos, tool, block_entity, breaker: miner })));
             }

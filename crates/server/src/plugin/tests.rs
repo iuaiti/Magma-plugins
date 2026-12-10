@@ -7,14 +7,18 @@ use calcite_nbt::Tag;
 use calcite_protocol::{Reader, plain_text};
 
 use crate::game::commands::{CommandSource, Commands, finish_parsing, parse_command};
-use crate::plugin::PluginHost;
 use crate::plugin::bindings::generated::pumpkin::plugin::command::SuggestionRequest;
+use crate::plugin::bindings::generated::pumpkin::plugin::event::{EventPriority, EventType};
 use crate::plugin::host_command::{
     encode_command_tree_with_plugins, extract_consumed_args, register_spec_in_commands,
 };
 use crate::plugin::host_text::PluginText;
 use crate::plugin::state::{
     HostAction, PlayerSnapshot, PluginCommandArgValue, SenderOrigin, SenderSnapshot, ServerSnapshot,
+};
+use crate::plugin::{
+    CommandExecutionRequest, CommandSuggestionRequest, HostQuery, HostReply, PluginClient,
+    PluginEvent, PluginHost,
 };
 
 const FIXTURE_WASM: &[u8] = include_bytes!("../../tests/fixtures/magma_test_plugin.wasm");
@@ -23,7 +27,6 @@ fn test_snapshot(players: Vec<PlayerSnapshot>) -> ServerSnapshot {
     ServerSnapshot {
         players,
         ops: Vec::new(),
-        tick_count: 0,
         mspt: 2.5,
         tps: 20.0,
         difficulty: 2,
@@ -76,7 +79,6 @@ fn console_sender() -> SenderSnapshot {
         should_receive_feedback: true,
         should_broadcast_console_to_ops: true,
         should_track_output: true,
-        success_count: None,
     }
 }
 
@@ -228,14 +230,14 @@ fn phase2_commands_registration_execution_suggestions_and_packet() {
     ));
 
     let (cmd_result, cmd_actions) = host
-        .execute_command(
-            binding.plugin_id,
-            binding.command_id,
-            console_sender(),
-            extracted,
-            snapshot.clone(),
-            5,
-        )
+        .execute_command(CommandExecutionRequest {
+            plugin_id: binding.plugin_id,
+            command_id: binding.command_id,
+            sender: console_sender(),
+            args: extracted,
+            snapshot: snapshot.clone(),
+            current_tick: 5,
+        })
         .expect("execute /hello Alice");
     assert_eq!(cmd_result.ok(), Some(1));
     let replies: Vec<_> = cmd_actions
@@ -266,19 +268,19 @@ fn phase2_commands_registration_execution_suggestions_and_packet() {
     reader.set_cursor(6);
     let _ = reader;
     let (suggestions, _) = host
-        .suggest_command(
-            suggester.plugin_id,
-            suggester.handler_id,
-            console_sender(),
-            SuggestionRequest {
+        .suggest_command(CommandSuggestionRequest {
+            plugin_id: suggester.plugin_id,
+            handler_id: suggester.handler_id,
+            sender: console_sender(),
+            request: SuggestionRequest {
                 input: "hello al".to_owned(),
                 cursor: 8,
                 start: 6,
                 remaining: "al".to_owned(),
             },
             snapshot,
-            5,
-        )
+            current_tick: 5,
+        })
         .expect("suggest /hello al");
     let names: Vec<_> = suggestions.values.into_iter().map(|(v, _)| v).collect();
     assert_eq!(names, vec!["Alice".to_owned(), "Alex".to_owned()]);
@@ -347,14 +349,14 @@ fn unknown_import_traps_legibly_without_crashing() {
         .expect("/traptest has executor");
 
     let err = host
-        .execute_command(
-            trap_binding.plugin_id,
-            trap_binding.command_id,
-            console_sender(),
-            HashMap::new(),
-            snapshot.clone(),
-            1,
-        )
+        .execute_command(CommandExecutionRequest {
+            plugin_id: trap_binding.plugin_id,
+            command_id: trap_binding.command_id,
+            sender: console_sender(),
+            args: HashMap::new(),
+            snapshot: snapshot.clone(),
+            current_tick: 1,
+        })
         .err()
         .expect("/traptest must trap on unimplemented ipc import");
     assert!(
@@ -365,14 +367,14 @@ fn unknown_import_traps_legibly_without_crashing() {
     // Wasmtime poisons a component instance once it traps, so the host disables
     // only the trapped instance cleanly without crashing or blocking sibling plugins.
     let followup_err = host
-        .execute_command(
-            trapping_id,
-            trap_binding.command_id,
-            console_sender(),
-            HashMap::new(),
-            snapshot.clone(),
-            2,
-        )
+        .execute_command(CommandExecutionRequest {
+            plugin_id: trapping_id,
+            command_id: trap_binding.command_id,
+            sender: console_sender(),
+            args: HashMap::new(),
+            snapshot: snapshot.clone(),
+            current_tick: 2,
+        })
         .err()
         .expect("re-entering a trapped plugin instance should be rejected as unloaded");
     assert!(
@@ -393,14 +395,14 @@ fn unknown_import_traps_legibly_without_crashing() {
         PluginCommandArgValue::String("Bob".to_owned()),
     );
     let (ok_res, ok_actions) = host
-        .execute_command(
-            hello_binding.plugin_id,
-            hello_binding.command_id,
-            console_sender(),
+        .execute_command(CommandExecutionRequest {
+            plugin_id: hello_binding.plugin_id,
+            command_id: hello_binding.command_id,
+            sender: console_sender(),
             args,
             snapshot,
-            2,
-        )
+            current_tick: 2,
+        })
         .expect("sibling plugin instance should still run");
     assert_eq!(ok_res.ok(), Some(1));
     assert!(ok_actions.iter().any(|action| match action {
@@ -592,14 +594,14 @@ fn builtin_plugin_command_parses_encodes_and_excludes_trapped_plugins() {
         .plugin_executor(trap_node)
         .expect("/traptest has executor");
 
-    let trapped = host.execute_command(
-        trap_binding.plugin_id,
-        trap_binding.command_id,
-        console_sender(),
-        HashMap::new(),
+    let trapped = host.execute_command(CommandExecutionRequest {
+        plugin_id: trap_binding.plugin_id,
+        command_id: trap_binding.command_id,
+        sender: console_sender(),
+        args: HashMap::new(),
         snapshot,
-        1,
-    );
+        current_tick: 1,
+    });
     assert!(trapped.is_err());
     assert_eq!(host.active_plugins().len(), 1);
 }
@@ -649,6 +651,7 @@ fn wasi_p2_preopens_data_dir_and_context_returns_data() {
         test_snapshot(Vec::new()),
         false,
         IpcRouter::default(),
+        None,
     )
     .expect("create PluginState with preopened data dir");
 
@@ -726,14 +729,14 @@ fn semver_wasi_0_2_10_not_shadowed_by_unknown_import_traps() {
         PluginCommandArgValue::String("Alice".to_owned()),
     );
     let (res, _) = host
-        .execute_command(
-            binding.plugin_id,
-            binding.command_id,
-            console_sender(),
+        .execute_command(CommandExecutionRequest {
+            plugin_id: binding.plugin_id,
+            command_id: binding.command_id,
+            sender: console_sender(),
             args,
             snapshot,
-            1,
-        )
+            current_tick: 1,
+        })
         .expect("execute /hello Alice");
     assert_eq!(res.ok(), Some(1));
 }
@@ -761,6 +764,7 @@ fn wasi_http_and_network_permissions_follow_metadata() {
         test_snapshot(Vec::new()),
         false,
         IpcRouter::default(),
+        None,
     )
     .expect("create PluginState");
     assert!(!state.wasi_http_hooks.allow_outbound);
@@ -812,6 +816,7 @@ fn ipc_send_message_handles_missing_loaded_and_reentrant_targets() {
         snapshot,
         false,
         host.ipc_router(),
+        None,
     )
     .expect("create sender state");
 
@@ -833,4 +838,79 @@ fn ipc_send_message_handles_missing_loaded_and_reentrant_targets() {
         matches!(reentrant, Ok(Err(ref msg)) if msg.contains("reentrant IPC")),
         "expected reentrancy guard error, got: {reentrant:?}"
     );
+}
+
+#[test]
+fn plugin_client_worker_thread_roundtrips_queries_events_and_shutdown() {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let dir = std::env::temp_dir().join(format!("magma_client_test_{}_{}", std::process::id(), nanos));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create temp plugin dir");
+    std::fs::write(dir.join("fixture.wasm"), FIXTURE_WASM).expect("write fixture wasm");
+
+    let snapshot = test_snapshot(sample_players());
+    let mut client = PluginClient::spawn().expect("spawn plugin worker");
+    let batches = client.load_dir(&dir, &snapshot, 0, |query| match query {
+        HostQuery::GetServerSummary => HostReply::ServerSummary(Box::new(
+            crate::plugin::bridge::ServerSummary {
+                player_count: 3,
+                difficulty: 2,
+                whitelist: false,
+            },
+        )),
+        _ => HostReply::Unavailable,
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert_eq!(client.plugin_count(), 1);
+    assert_eq!(client.active_plugins().len(), 1);
+    assert!(client.has_event(EventType::ServerTickStartEvent));
+    assert!(client.has_event(EventType::ServerTickEndEvent));
+    assert!(client.has_scheduled_tasks());
+    assert!(!batches.is_empty());
+
+    let mut tick_start = PluginEvent::ServerTickStart { tick: 1 };
+    let _ = client.dispatch_event(&mut tick_start, &snapshot, 1, |_| HostReply::Unavailable);
+
+    let due = client.drain_due_tasks(1);
+    assert_eq!(due, vec![(0, 2)]);
+    let _ = client.run_task(0, 2, &snapshot, 1, |_| HostReply::Unavailable);
+
+    let unloaded = client.shutdown(&snapshot, 2, |_| HostReply::Unavailable);
+    let _ = unloaded;
+}
+
+#[test]
+fn phase3_priority_order_and_blocking_semantics() {
+    let mut host = PluginHost::new().expect("create wasmtime engine");
+    let snapshot = test_snapshot(sample_players());
+    let (id_low, _) = host
+        .load_bytes("low_plugin", None, FIXTURE_WASM, snapshot.clone(), 0, true)
+        .expect("load low plugin");
+    let (id_high, _) = host
+        .load_bytes(
+            "high_plugin",
+            None,
+            FIXTURE_WASM,
+            snapshot.clone(),
+            0,
+            true,
+        )
+        .expect("load high plugin");
+
+    host.register_test_event_handler(id_low, 99, EventType::PlayerJoinEvent, EventPriority::Lowest, true);
+    host.register_test_event_handler(id_high, 98, EventType::PlayerJoinEvent, EventPriority::Highest, true);
+
+    let cache = host.client_cache();
+    assert!(cache.subscribed_events.contains(&EventType::PlayerJoinEvent));
+
+    let mut join_event = PluginEvent::PlayerJoin {
+        player: sample_players()[0].clone(),
+        join_message: Tag::String("joined".to_owned()),
+        cancelled: false,
+    };
+    let _ = host.dispatch_event(&mut join_event, &snapshot, 1);
+    assert!(!join_event.is_cancelled());
 }

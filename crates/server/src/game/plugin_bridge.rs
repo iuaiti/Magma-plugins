@@ -6,27 +6,34 @@ use calcite_data::game_rule_ids::SEND_COMMAND_FEEDBACK;
 use calcite_nbt::Tag;
 use calcite_protocol::plain_text;
 
+use super::chat::PlayerChatMessage;
 use super::commands::{
     Builder, CommandError, CommandSource, Commands, Ctx, Message, Origin, PluginCommandBinding,
     PluginSuggestionBinding,
 };
+use super::play::{PendingPluginPlace, PlayListener, Relatives, Scores};
 use super::text::Text;
-use super::{Game, SystemChat};
+use super::{Game, Listener, SystemChat};
 use crate::clock::Moment;
 use crate::log;
+use crate::messages::ConnectionId;
+use crate::plugin::bindings::generated::pumpkin::plugin::event::EventType;
+use crate::plugin::bridge::{CommandExecutionRequest, CommandSuggestionRequest, PluginClient};
+use crate::plugin::dynamic_event::PluginEvent;
 use crate::plugin::state::{
     HostAction, OpSnapshot, PlayerSnapshot, SenderOrigin, SenderSnapshot, ServerSnapshot,
 };
 use crate::plugin::{
-    PluginCommandError, PluginHost, PluginInfo, SuggestionRequest, extract_consumed_args,
+    PluginCommandError, PluginInfo, SuggestionRequest, extract_consumed_args,
     register_spec_in_commands,
 };
+use crate::world::blocks::Pos;
 use crate::world::portal_kind::{END, NETHER};
 
 impl Game {
     pub(crate) fn load_plugins(&mut self) {
-        let mut host = match PluginHost::new() {
-            Ok(host) => host,
+        let mut client = match PluginClient::spawn() {
+            Ok(client) => client,
             Err(err) => {
                 log::error(&format!("Failed to initialize WASM plugin host: {err:#}"));
                 return;
@@ -37,10 +44,13 @@ impl Game {
         let batches = if self.is_headless() && !plugins_dir.is_dir() {
             Vec::new()
         } else {
-            host.load_dir(plugins_dir, &snapshot, self.tick_count)
+            client.load_dir(plugins_dir, &snapshot, self.tick_count, |query| {
+                self.handle_plugin_query(query)
+            })
         };
-        let count = host.plugin_count();
-        self.plugins = Some(host);
+        let count = client.plugin_count();
+        self.plugins = Some(client);
+        self.sync_plugin_hooks();
         if count > 0 {
             log::info(&format!("Loaded {count} WASM plugin(s)"));
         }
@@ -48,23 +58,69 @@ impl Game {
     }
 
     pub(crate) fn unload_plugins(&mut self) {
-        let Some(mut host) = self.plugins.take() else {
+        let Some(client) = self.plugins.take() else {
             return;
         };
+        self.sync_plugin_hooks();
         let snapshot = self.plugin_snapshot();
-        let batches = host.unload_all(&snapshot, self.tick_count);
+        let batches = client.shutdown(&snapshot, self.tick_count, |query| {
+            self.handle_plugin_query(query)
+        });
         self.apply_plugin_action_batches(batches);
     }
 
+    fn sync_plugin_hooks(&mut self) {
+        self.shared.plugin_block_break_hook = self
+            .plugins
+            .as_ref()
+            .is_some_and(|client| client.has_event(EventType::BlockBreakEvent));
+        self.shared.plugin_block_place_hook = self
+            .plugins
+            .as_ref()
+            .is_some_and(|client| client.has_event(EventType::BlockPlaceEvent));
+    }
+
+    fn dispatch_plugin_event(&mut self, event: &mut PluginEvent) -> bool {
+        let Some(mut client) = self.plugins.take() else {
+            return false;
+        };
+        if !client.has_event(event.event_type()) {
+            self.plugins = Some(client);
+            return false;
+        }
+        let snapshot = self.plugin_snapshot();
+        let batches = client.dispatch_event(event, &snapshot, self.tick_count, |query| {
+            self.handle_plugin_query(query)
+        });
+        self.plugins = Some(client);
+        self.sync_plugin_hooks();
+        self.apply_plugin_action_batches(batches);
+        true
+    }
+
     pub(super) fn on_plugin_tick_start(&mut self) {
-        let Some(mut host) = self.plugins.take() else {
+        let Some(mut client) = self.plugins.take() else {
             return;
         };
-        let snapshot = self.plugin_snapshot();
-        let tick = i32::try_from(self.tick_count).unwrap_or(i32::MAX);
-        let batches = host.dispatch_tick_start(tick, &snapshot, self.tick_count);
-        let due = host.drain_due_tasks(self.tick_count);
-        self.plugins = Some(host);
+        let has_tick_start = client.has_event(EventType::ServerTickStartEvent);
+        let has_tasks = client.has_scheduled_tasks();
+        let batches = if has_tick_start {
+            let snapshot = self.plugin_snapshot();
+            let tick = i32::try_from(self.tick_count).unwrap_or(i32::MAX);
+            let mut event = PluginEvent::ServerTickStart { tick };
+            client.dispatch_event(&mut event, &snapshot, self.tick_count, |query| {
+                self.handle_plugin_query(query)
+            })
+        } else {
+            Vec::new()
+        };
+        let due = if has_tasks {
+            client.drain_due_tasks(self.tick_count)
+        } else {
+            Vec::new()
+        };
+        self.plugins = Some(client);
+        self.sync_plugin_hooks();
         for (plugin_id, task_id) in due {
             self.submit_plugin_task(plugin_id, task_id);
         }
@@ -72,24 +128,469 @@ impl Game {
     }
 
     pub(super) fn on_plugin_tick_end(&mut self, started: Moment) {
-        let Some(mut host) = self.plugins.take() else {
+        let Some(mut client) = self.plugins.take() else {
             return;
         };
+        if !client.has_event(EventType::ServerTickEndEvent) {
+            self.plugins = Some(client);
+            return;
+        }
         let snapshot = self.plugin_snapshot();
         let tick = i32::try_from(self.tick_count).unwrap_or(i32::MAX);
         let duration_nanos = i64::try_from(started.elapsed().as_nanos()).unwrap_or(i64::MAX);
-        let batches = host.dispatch_tick_end(tick, duration_nanos, &snapshot, self.tick_count);
-        self.plugins = Some(host);
+        let mut event = PluginEvent::ServerTickEnd {
+            tick,
+            duration_nanos,
+        };
+        let batches = client.dispatch_event(&mut event, &snapshot, self.tick_count, |query| {
+            self.handle_plugin_query(query)
+        });
+        self.plugins = Some(client);
+        self.sync_plugin_hooks();
         self.apply_plugin_action_batches(batches);
     }
 
+    pub(super) fn on_plugin_player_join(&mut self, id: ConnectionId, join_message: Tag) -> Option<Tag> {
+        if !self
+            .plugins
+            .as_ref()
+            .is_some_and(|client| client.has_event(EventType::PlayerJoinEvent))
+        {
+            return Some(join_message);
+        }
+        let Some(player) = self
+            .player(id)
+            .map(|listener| self.player_snapshot_for(id, listener))
+        else {
+            return Some(join_message);
+        };
+        let mut event = PluginEvent::PlayerJoin {
+            player,
+            join_message,
+            cancelled: false,
+        };
+        self.dispatch_plugin_event(&mut event);
+        match event {
+            PluginEvent::PlayerJoin {
+                join_message,
+                cancelled,
+                ..
+            } if !cancelled => Some(join_message),
+            _ => None,
+        }
+    }
+
+    pub(super) fn on_plugin_player_leave(
+        &mut self,
+        id: ConnectionId,
+        player: &PlayListener,
+        leave_message: Tag,
+    ) -> Option<Tag> {
+        if !self
+            .plugins
+            .as_ref()
+            .is_some_and(|client| client.has_event(EventType::PlayerLeaveEvent))
+        {
+            return Some(leave_message);
+        }
+        let mut event = PluginEvent::PlayerLeave {
+            player: self.player_snapshot_for(id, player),
+            leave_message,
+            cancelled: false,
+        };
+        self.dispatch_plugin_event(&mut event);
+        match event {
+            PluginEvent::PlayerLeave {
+                leave_message,
+                cancelled,
+                ..
+            } if !cancelled => Some(leave_message),
+            _ => None,
+        }
+    }
+
+    pub(super) fn on_plugin_player_chat(
+        &mut self,
+        id: ConnectionId,
+        message: &PlayerChatMessage,
+    ) -> Option<(String, Option<Vec<ConnectionId>>)> {
+        if !self
+            .plugins
+            .as_ref()
+            .is_some_and(|client| client.has_event(EventType::PlayerChatEvent))
+        {
+            return Some((message.content.clone(), None));
+        }
+        let Some(player) = self
+            .player(id)
+            .map(|listener| self.player_snapshot_for(id, listener))
+        else {
+            return Some((message.content.clone(), None));
+        };
+        let recipients: Vec<PlayerSnapshot> = self
+            .in_game()
+            .map(|(conn_id, listener)| self.player_snapshot_for(conn_id, listener))
+            .collect();
+        let signature = message.signature.map(|bytes| bytes.to_vec());
+        let mut event = PluginEvent::PlayerChat {
+            player,
+            message: message.content.clone(),
+            recipients,
+            signature,
+            cancelled: false,
+        };
+        self.dispatch_plugin_event(&mut event);
+        match event {
+            PluginEvent::PlayerChat {
+                message,
+                recipients,
+                cancelled,
+                ..
+            } if !cancelled => {
+                let ids = recipients.into_iter().map(|entry| entry.conn_id).collect();
+                Some((message, Some(ids)))
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn on_plugin_player_command_send(
+        &mut self,
+        id: ConnectionId,
+        command: String,
+    ) -> Option<String> {
+        if !self
+            .plugins
+            .as_ref()
+            .is_some_and(|client| client.has_event(EventType::PlayerCommandSendEvent))
+        {
+            return Some(command);
+        }
+        let Some(player) = self
+            .player(id)
+            .map(|listener| self.player_snapshot_for(id, listener))
+        else {
+            return Some(command);
+        };
+        let mut event = PluginEvent::PlayerCommandSend {
+            player,
+            command,
+            cancelled: false,
+        };
+        self.dispatch_plugin_event(&mut event);
+        match event {
+            PluginEvent::PlayerCommandSend {
+                command, cancelled, ..
+            } if !cancelled => Some(command),
+            _ => None,
+        }
+    }
+
+    pub(super) fn on_plugin_server_command(&mut self, command: String) -> Option<String> {
+        if !self
+            .plugins
+            .as_ref()
+            .is_some_and(|client| client.has_event(EventType::ServerCommandEvent))
+        {
+            return Some(command);
+        }
+        let mut event = PluginEvent::ServerCommand {
+            command,
+            cancelled: false,
+        };
+        self.dispatch_plugin_event(&mut event);
+        match event {
+            PluginEvent::ServerCommand {
+                command, cancelled, ..
+            } if !cancelled => Some(command),
+            _ => None,
+        }
+    }
+
+    pub(super) fn on_plugin_server_broadcast(&mut self, message: Tag) -> Option<Tag> {
+        if !self
+            .plugins
+            .as_ref()
+            .is_some_and(|client| client.has_event(EventType::ServerBroadcastEvent))
+        {
+            return Some(message);
+        }
+        let mut event = PluginEvent::ServerBroadcast {
+            message,
+            sender: Tag::String(String::new()),
+            cancelled: false,
+        };
+        self.dispatch_plugin_event(&mut event);
+        match event {
+            PluginEvent::ServerBroadcast {
+                message, cancelled, ..
+            } if !cancelled => Some(message),
+            _ => None,
+        }
+    }
+
+    pub(super) fn on_plugin_gamemode_change(
+        &mut self,
+        id: ConnectionId,
+        previous_gamemode: u8,
+        new_gamemode: u8,
+    ) -> Option<u8> {
+        if !self
+            .plugins
+            .as_ref()
+            .is_some_and(|client| client.has_event(EventType::PlayerGamemodeChangeEvent))
+        {
+            return Some(new_gamemode);
+        }
+        let Some(player) = self
+            .player(id)
+            .map(|listener| self.player_snapshot_for(id, listener))
+        else {
+            return Some(new_gamemode);
+        };
+        let mut event = PluginEvent::PlayerGamemodeChange {
+            player,
+            previous_gamemode,
+            new_gamemode,
+            cancelled: false,
+        };
+        self.dispatch_plugin_event(&mut event);
+        match event {
+            PluginEvent::PlayerGamemodeChange {
+                new_gamemode,
+                cancelled,
+                ..
+            } if !cancelled => Some(new_gamemode),
+            _ => None,
+        }
+    }
+
+    pub(super) fn on_plugin_player_move(
+        &mut self,
+        id: ConnectionId,
+        from: [f64; 3],
+        to: [f64; 3],
+        from_rot: [f32; 2],
+    ) {
+        if !self
+            .plugins
+            .as_ref()
+            .is_some_and(|client| client.has_event(EventType::PlayerMoveEvent))
+        {
+            return;
+        }
+        let Some((player, to_rot)) = self
+            .player(id)
+            .map(|listener| (self.player_snapshot_for(id, listener), listener.rotation()))
+        else {
+            return;
+        };
+        let mut event = PluginEvent::PlayerMove {
+            player,
+            from_position: (from[0], from[1], from[2]),
+            to_position: (to[0], to[1], to[2]),
+            cancelled: false,
+        };
+        self.dispatch_plugin_event(&mut event);
+        if let PluginEvent::PlayerMove {
+            to_position,
+            cancelled,
+            ..
+        } = event
+        {
+            if cancelled {
+                self.teleport_player_in_current_level(id, from, from_rot);
+            } else if to_position != (to[0], to[1], to[2]) {
+                self.teleport_player_in_current_level(
+                    id,
+                    [to_position.0, to_position.1, to_position.2],
+                    to_rot,
+                );
+            }
+        }
+    }
+
+    pub(super) fn on_plugin_player_teleport(
+        &mut self,
+        id: ConnectionId,
+        from: [f64; 3],
+        to: [f64; 3],
+    ) -> Option<[f64; 3]> {
+        if !self
+            .plugins
+            .as_ref()
+            .is_some_and(|client| client.has_event(EventType::PlayerTeleportEvent))
+        {
+            return Some(to);
+        }
+        let Some(player) = self
+            .player(id)
+            .map(|listener| self.player_snapshot_for(id, listener))
+        else {
+            return Some(to);
+        };
+        let mut event = PluginEvent::PlayerTeleport {
+            player,
+            from_position: (from[0], from[1], from[2]),
+            to_position: (to[0], to[1], to[2]),
+            cancelled: false,
+        };
+        self.dispatch_plugin_event(&mut event);
+        match event {
+            PluginEvent::PlayerTeleport {
+                to_position,
+                cancelled,
+                ..
+            } if !cancelled => Some([to_position.0, to_position.1, to_position.2]),
+            _ => None,
+        }
+    }
+
+    pub(super) fn finish_plugin_block_break(&mut self, id: ConnectionId, pos: Pos) {
+        let Some((player, level_index)) = self
+            .player(id)
+            .map(|listener| (self.player_snapshot_for(id, listener), listener.level_index()))
+        else {
+            return;
+        };
+        let Some(level) = self.shared.world.levels.get(level_index) else {
+            return;
+        };
+        let block = level.block(pos).block().name().to_owned();
+        let mut event = PluginEvent::BlockBreak {
+            player: Some(player),
+            block,
+            block_pos: pos,
+            exp: 0,
+            should_drop: true,
+            cancelled: false,
+        };
+        self.dispatch_plugin_event(&mut event);
+        let PluginEvent::BlockBreak {
+            exp,
+            should_drop,
+            cancelled,
+            ..
+        } = event
+        else {
+            return;
+        };
+        if cancelled {
+            if let Some(peer) = self.peers.get_mut(&id)
+                && let Listener::Play(player) = &mut peer.listener
+            {
+                player.resend_block_at(&peer.commands, &self.shared, pos);
+            }
+            return;
+        }
+        let mut others = Vec::new();
+        let mut broken = false;
+        let mut level_up = None;
+        let mut sound_pos = None;
+        if let Some(peer) = self.peers.get_mut(&id)
+            && let Listener::Play(player) = &mut peer.listener
+        {
+            player.set_approved_plugin_break(pos, should_drop);
+            let mut scores = Scores {
+                board: &mut self.scoreboard,
+                to_others: &mut others,
+            };
+            broken = player.destroy_block(pos, &peer.commands, &mut self.shared, &mut scores);
+            player.clear_approved_plugin_break();
+            if broken {
+                if exp > 0 {
+                    let points = i32::try_from(exp).unwrap_or(i32::MAX);
+                    if let Some(vol) = player.give_experience_points(points) {
+                        level_up = Some(vol);
+                        sound_pos = Some((player.level_index(), player.position()));
+                    }
+                    player.force_sync_experience(&peer.commands);
+                }
+            } else {
+                player.resend_block_at(&peer.commands, &self.shared, pos);
+            }
+        }
+        if let (Some(volume), Some((level_idx, sound_at))) = (level_up, sound_pos) {
+            self.play_sound(
+                level_idx,
+                &super::sounds::LEVEL_UP,
+                sound_at,
+                volume,
+                super::sounds::LEVEL_UP_PITCH,
+            );
+        }
+        if broken {
+            self.broadcast_from(id, &others);
+            self.flush_signals(id);
+        }
+    }
+
+    pub(super) fn on_plugin_block_place(
+        &mut self,
+        id: ConnectionId,
+        pending: PendingPluginPlace,
+    ) -> bool {
+        if !self
+            .plugins
+            .as_ref()
+            .is_some_and(|client| client.has_event(EventType::BlockPlaceEvent))
+        {
+            return true;
+        }
+        let Some(player) = self
+            .player(id)
+            .map(|listener| self.player_snapshot_for(id, listener))
+        else {
+            return true;
+        };
+        let mut event = PluginEvent::BlockPlace {
+            player,
+            block_placed: pending.block_placed.to_owned(),
+            block_placed_against: pending.block_placed_against.to_owned(),
+            block_pos: pending.pos,
+            can_build: true,
+            cancelled: false,
+        };
+        self.dispatch_plugin_event(&mut event);
+        match event {
+            PluginEvent::BlockPlace {
+                can_build,
+                cancelled,
+                ..
+            } => !cancelled && can_build,
+            _ => false,
+        }
+    }
+
+    fn teleport_player_in_current_level(
+        &mut self,
+        id: ConnectionId,
+        pos: [f64; 3],
+        rotation: [f32; 2],
+    ) {
+        let Some(peer) = self.peers.get_mut(&id) else {
+            return;
+        };
+        let Listener::Play(player) = &mut peer.listener else {
+            return;
+        };
+        let level = player.level_index();
+        player.teleport(&self.shared, &peer.commands, pos, rotation, Relatives::NONE);
+        let (entity, placed) = (player.entity_id(), player.position());
+        self.entities[level].move_player(entity, placed);
+        self.flush_signals(id);
+    }
+
     pub(super) fn run_plugin_task(&mut self, plugin_id: usize, task_id: u32) {
-        let Some(mut host) = self.plugins.take() else {
+        let Some(mut client) = self.plugins.take() else {
             return;
         };
         let snapshot = self.plugin_snapshot();
-        let actions = host.run_task(plugin_id, task_id, &snapshot, self.tick_count);
-        self.plugins = Some(host);
+        let actions = client.run_task(plugin_id, task_id, &snapshot, self.tick_count, |query| {
+            self.handle_plugin_query(query)
+        });
+        self.plugins = Some(client);
+        self.sync_plugin_hooks();
         if self.apply_plugin_actions(plugin_id, actions) {
             self.broadcast_command_trees();
         }
@@ -100,17 +601,28 @@ impl Game {
         binding: &PluginCommandBinding,
         context: &Ctx,
     ) -> Result<i32, CommandError> {
-        let Some(mut host) = self.plugins.take() else {
+        let permission_override = match context.source.origin {
+            Origin::Player(conn_id) => self
+                .plugin_state
+                .permission_overrides
+                .get(&(conn_id, binding.permission.clone()))
+                .copied(),
+            _ => None,
+        };
+        let Some(mut client) = self.plugins.take() else {
             return Err(SyntaxError::new(Message::plain(Tag::String(
                 "Plugin host is unavailable".to_owned(),
             ))));
         };
-        if !host.check_permission(
-            binding.plugin_id,
-            &binding.permission,
-            context.source.permission,
-        ) {
-            self.plugins = Some(host);
+        let allowed = permission_override.unwrap_or_else(|| {
+            client.check_permission(
+                binding.plugin_id,
+                &binding.permission,
+                context.source.permission,
+            )
+        });
+        if !allowed {
+            self.plugins = Some(client);
             return Err(SyntaxError::new(Message::plain(Tag::String(
                 "You do not have permission to execute this command".to_owned(),
             ))));
@@ -119,15 +631,17 @@ impl Game {
         let snapshot = self.plugin_snapshot();
         let sender = self.sender_snapshot(&context.source);
         let args = extract_consumed_args(context, &snapshot.players);
-        let outcome = host.execute_command(
-            binding.plugin_id,
-            binding.command_id,
+        let req = CommandExecutionRequest {
+            plugin_id: binding.plugin_id,
+            command_id: binding.command_id,
             sender,
             args,
             snapshot,
-            self.tick_count,
-        );
-        self.plugins = Some(host);
+            current_tick: self.tick_count,
+        };
+        let outcome = client.execute_command(req, |query| self.handle_plugin_query(query));
+        self.plugins = Some(client);
+        self.sync_plugin_hooks();
 
         let (result, actions) = match outcome {
             Ok(pair) => pair,
@@ -164,7 +678,7 @@ impl Game {
         context: &Ctx,
         builder: Builder<'_>,
     ) -> Suggestions<Message> {
-        let Some(mut host) = self.plugins.take() else {
+        let Some(mut client) = self.plugins.take() else {
             return Suggestions::empty();
         };
         let input = builder.input();
@@ -176,15 +690,17 @@ impl Game {
         };
         let snapshot = self.plugin_snapshot();
         let sender = self.sender_snapshot(&context.source);
-        let outcome = host.suggest_command(
-            binding.plugin_id,
-            binding.handler_id,
+        let req = CommandSuggestionRequest {
+            plugin_id: binding.plugin_id,
+            handler_id: binding.handler_id,
             sender,
             request,
             snapshot,
-            self.tick_count,
-        );
-        self.plugins = Some(host);
+            current_tick: self.tick_count,
+        };
+        let outcome = client.suggest_command(req, |query| self.handle_plugin_query(query));
+        self.plugins = Some(client);
+        self.sync_plugin_hooks();
 
         let (result, actions) = match outcome {
             Ok(pair) => pair,
@@ -216,13 +732,7 @@ impl Game {
     fn plugin_snapshot(&self) -> ServerSnapshot {
         let players = self
             .in_game()
-            .map(|(conn_id, player)| PlayerSnapshot {
-                conn_id,
-                uuid: player.profile.id,
-                name: player.profile.name.clone(),
-                op_level: self.shared.players.op_level(player.profile.id),
-                display_name: player.display_name(&self.scoreboard),
-            })
+            .map(|(conn_id, player)| self.player_snapshot_for(conn_id, player))
             .collect();
         let ops = self
             .shared
@@ -247,7 +757,6 @@ impl Game {
         ServerSnapshot {
             players,
             ops,
-            tick_count: self.tick_count,
             mspt,
             tps,
             difficulty: self.shared.difficulty(),
@@ -283,14 +792,8 @@ impl Game {
             Origin::Tracer | Origin::Null => SenderOrigin::Other,
         };
         let player = self.source_player(source).and_then(|conn_id| {
-            let player = self.player(conn_id)?;
-            Some(PlayerSnapshot {
-                conn_id,
-                uuid: player.profile.id,
-                name: player.profile.name.clone(),
-                op_level: self.shared.players.op_level(player.profile.id),
-                display_name: player.display_name(&self.scoreboard),
-            })
+            let listener = self.player(conn_id)?;
+            Some(self.player_snapshot_for(conn_id, listener))
         });
         let should_receive_feedback = match source.origin {
             Origin::Console | Origin::Tracer | Origin::Rcon => !source.silent,
@@ -308,7 +811,6 @@ impl Game {
             should_receive_feedback,
             should_broadcast_console_to_ops: self.shared.properties.broadcast_console_to_ops,
             should_track_output: !source.silent,
-            success_count: None,
         }
     }
 
@@ -423,7 +925,7 @@ fn list_plugins_command(game: &mut Game, context: &Ctx) -> Result<i32, CommandEr
     let active = game
         .plugins
         .as_ref()
-        .map_or_else(Vec::new, PluginHost::active_plugins);
+        .map_or_else(Vec::new, |client| client.active_plugins().to_vec());
     let count = i32::try_from(active.len()).unwrap_or(i32::MAX);
     game.send_success(
         &context.source,

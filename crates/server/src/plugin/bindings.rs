@@ -59,6 +59,8 @@ fn is_fully_implemented_pumpkin(name: &str, skip_ipc: bool) -> bool {
             | "pumpkin:plugin/text@0.1.0"
             | "pumpkin:plugin/scheduler@0.1.0"
             | "pumpkin:plugin/command@0.1.0"
+            | "pumpkin:plugin/world@0.1.0"
+            | "pumpkin:plugin/player@0.1.0"
     ) || (!skip_ipc && name == "pumpkin:plugin/ipc@0.1.0")
 }
 
@@ -99,7 +101,7 @@ fn record_instance_resources(
 }
 
 /// Defines any unimplemented component imports as traps while preserving linked
-/// WASI P2 and implemented Pumpkin interfaces and any pre-registered stubs.
+/// WASI P2 and implemented Pumpkin interfaces and any pre-registered resource types.
 pub fn define_unknown_imports_as_traps_preserving_wasi(
     linker: &mut Linker<PluginState>,
     engine: &wasmtime::Engine,
@@ -182,23 +184,12 @@ macro_rules! trap_resources {
     }};
 }
 
-/// Registers host resource types for WIT interfaces whose methods are left
-/// unimplemented so `define_unknown_imports_as_traps` traps method calls
+/// Registers host resource types for remaining WIT interfaces whose methods are
+/// left unimplemented so `define_unknown_imports_as_traps` traps method calls
 /// cleanly without failing component instantiation on mismatched resource types.
 pub fn register_trapped_resource_types(linker: &mut Linker<PluginState>) -> wasmtime::Result<()> {
     use generated::pumpkin::plugin as wit;
 
-    trap_resources!(
-        linker,
-        "pumpkin:plugin/world@0.1.0",
-        ("entity", wit::world::Entity),
-        ("living-entity", wit::world::LivingEntity),
-        ("mob", wit::world::Mob),
-        ("chunk", wit::world::Chunk),
-        ("world-border", wit::world::WorldBorder),
-        ("world", wit::world::World),
-        ("chunk-buffer", wit::world::ChunkBuffer),
-    );
     trap_resources!(
         linker,
         "pumpkin:plugin/item-stack@0.1.0",

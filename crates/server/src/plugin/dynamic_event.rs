@@ -1,0 +1,1177 @@
+use calcite_nbt::Tag;
+use wasmtime::Store;
+use wasmtime::component::{Func, Resource, ResourceAny, Type, TypedFunc, Val};
+
+use crate::plugin::bindings::generated::pumpkin::plugin::{
+    common::{BlockPos, GameMode},
+    event::{
+        BlockBreakEventData, BlockPlaceEventData, Event, EventPriority, EventType,
+        PlayerChatEventData, PlayerCommandSendEventData, PlayerGamemodeChangeEventData,
+        PlayerJoinEventData, PlayerLeaveEventData, PlayerMoveEventData, PlayerTeleportEventData,
+        ServerBroadcastEventData, ServerCommandEventData, ServerTickEndEventData,
+        ServerTickStartEventData,
+    },
+    player::Player,
+    server::Server,
+    text::TextComponent,
+};
+use crate::plugin::host_server::{game_mode_from_u8, game_mode_to_u8};
+use crate::plugin::host_text::PluginText;
+use crate::plugin::state::{PlayerSnapshot, PluginState};
+
+pub(crate) type HandleEventTypedFunc = TypedFunc<(u32, Resource<Server>, Event), (Event,)>;
+
+#[derive(Debug, Clone)]
+pub enum PluginEvent {
+    ServerTickStart {
+        tick: i32,
+    },
+    ServerTickEnd {
+        tick: i32,
+        duration_nanos: i64,
+    },
+    PlayerJoin {
+        player: PlayerSnapshot,
+        join_message: Tag,
+        cancelled: bool,
+    },
+    PlayerLeave {
+        player: PlayerSnapshot,
+        leave_message: Tag,
+        cancelled: bool,
+    },
+    PlayerChat {
+        player: PlayerSnapshot,
+        message: String,
+        recipients: Vec<PlayerSnapshot>,
+        signature: Option<Vec<u8>>,
+        cancelled: bool,
+    },
+    PlayerCommandSend {
+        player: PlayerSnapshot,
+        command: String,
+        cancelled: bool,
+    },
+    PlayerMove {
+        player: PlayerSnapshot,
+        from_position: (f64, f64, f64),
+        to_position: (f64, f64, f64),
+        cancelled: bool,
+    },
+    PlayerTeleport {
+        player: PlayerSnapshot,
+        from_position: (f64, f64, f64),
+        to_position: (f64, f64, f64),
+        cancelled: bool,
+    },
+    PlayerGamemodeChange {
+        player: PlayerSnapshot,
+        previous_gamemode: u8,
+        new_gamemode: u8,
+        cancelled: bool,
+    },
+    BlockBreak {
+        player: Option<PlayerSnapshot>,
+        block: String,
+        block_pos: [i32; 3],
+        exp: u32,
+        should_drop: bool,
+        cancelled: bool,
+    },
+    BlockPlace {
+        player: PlayerSnapshot,
+        block_placed: String,
+        block_placed_against: String,
+        block_pos: [i32; 3],
+        can_build: bool,
+        cancelled: bool,
+    },
+    ServerCommand {
+        command: String,
+        cancelled: bool,
+    },
+    ServerBroadcast {
+        message: Tag,
+        sender: Tag,
+        cancelled: bool,
+    },
+}
+
+impl PluginEvent {
+    pub fn event_type(&self) -> EventType {
+        match self {
+            Self::ServerTickStart { .. } => EventType::ServerTickStartEvent,
+            Self::ServerTickEnd { .. } => EventType::ServerTickEndEvent,
+            Self::PlayerJoin { .. } => EventType::PlayerJoinEvent,
+            Self::PlayerLeave { .. } => EventType::PlayerLeaveEvent,
+            Self::PlayerChat { .. } => EventType::PlayerChatEvent,
+            Self::PlayerCommandSend { .. } => EventType::PlayerCommandSendEvent,
+            Self::PlayerMove { .. } => EventType::PlayerMoveEvent,
+            Self::PlayerTeleport { .. } => EventType::PlayerTeleportEvent,
+            Self::PlayerGamemodeChange { .. } => EventType::PlayerGamemodeChangeEvent,
+            Self::BlockBreak { .. } => EventType::BlockBreakEvent,
+            Self::BlockPlace { .. } => EventType::BlockPlaceEvent,
+            Self::ServerCommand { .. } => EventType::ServerCommandEvent,
+            Self::ServerBroadcast { .. } => EventType::ServerBroadcastEvent,
+        }
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        match self {
+            Self::ServerTickStart { .. } | Self::ServerTickEnd { .. } => false,
+            Self::PlayerJoin { cancelled, .. }
+            | Self::PlayerLeave { cancelled, .. }
+            | Self::PlayerChat { cancelled, .. }
+            | Self::PlayerCommandSend { cancelled, .. }
+            | Self::PlayerMove { cancelled, .. }
+            | Self::PlayerTeleport { cancelled, .. }
+            | Self::PlayerGamemodeChange { cancelled, .. }
+            | Self::BlockBreak { cancelled, .. }
+            | Self::BlockPlace { cancelled, .. }
+            | Self::ServerCommand { cancelled, .. }
+            | Self::ServerBroadcast { cancelled, .. } => *cancelled,
+        }
+    }
+
+    fn wit_case_name(&self) -> &'static str {
+        match self {
+            Self::ServerTickStart { .. } => "server-tick-start-event",
+            Self::ServerTickEnd { .. } => "server-tick-end-event",
+            Self::PlayerJoin { .. } => "player-join-event",
+            Self::PlayerLeave { .. } => "player-leave-event",
+            Self::PlayerChat { .. } => "player-chat-event",
+            Self::PlayerCommandSend { .. } => "player-command-send-event",
+            Self::PlayerMove { .. } => "player-move-event",
+            Self::PlayerTeleport { .. } => "player-teleport-event",
+            Self::PlayerGamemodeChange { .. } => "player-gamemode-change-event",
+            Self::BlockBreak { .. } => "block-break-event",
+            Self::BlockPlace { .. } => "block-place-event",
+            Self::ServerCommand { .. } => "server-command-event",
+            Self::ServerBroadcast { .. } => "server-broadcast-event",
+        }
+    }
+
+    fn build_typed(&self, state: &mut PluginState) -> Event {
+        match self {
+            Self::ServerTickStart { tick } => {
+                Event::ServerTickStartEvent(ServerTickStartEventData { tick: *tick })
+            }
+            Self::ServerTickEnd {
+                tick,
+                duration_nanos,
+            } => Event::ServerTickEndEvent(ServerTickEndEventData {
+                tick: *tick,
+                duration_nanos: *duration_nanos,
+            }),
+            Self::PlayerJoin {
+                player,
+                join_message,
+                cancelled,
+            } => Event::PlayerJoinEvent(PlayerJoinEventData {
+                player: state.push_player(player.clone()),
+                join_message: state.push_text(PluginText::from_nbt_tag(join_message.clone())),
+                cancelled: *cancelled,
+            }),
+            Self::PlayerLeave {
+                player,
+                leave_message,
+                cancelled,
+            } => Event::PlayerLeaveEvent(PlayerLeaveEventData {
+                player: state.push_player(player.clone()),
+                leave_message: state.push_text(PluginText::from_nbt_tag(leave_message.clone())),
+                cancelled: *cancelled,
+            }),
+            Self::PlayerChat {
+                player,
+                message,
+                recipients,
+                signature,
+                cancelled,
+            } => Event::PlayerChatEvent(PlayerChatEventData {
+                player: state.push_player(player.clone()),
+                message: message.clone(),
+                recipients: recipients
+                    .iter()
+                    .map(|r| state.push_player(r.clone()))
+                    .collect(),
+                signature: signature.clone(),
+                cancelled: *cancelled,
+            }),
+            Self::PlayerCommandSend {
+                player,
+                command,
+                cancelled,
+            } => Event::PlayerCommandSendEvent(PlayerCommandSendEventData {
+                player: state.push_player(player.clone()),
+                command: command.clone(),
+                cancelled: *cancelled,
+            }),
+            Self::PlayerMove {
+                player,
+                from_position,
+                to_position,
+                cancelled,
+            } => Event::PlayerMoveEvent(PlayerMoveEventData {
+                player: state.push_player(player.clone()),
+                from_position: *from_position,
+                to_position: *to_position,
+                cancelled: *cancelled,
+            }),
+            Self::PlayerTeleport {
+                player,
+                from_position,
+                to_position,
+                cancelled,
+            } => Event::PlayerTeleportEvent(PlayerTeleportEventData {
+                player: state.push_player(player.clone()),
+                from_position: *from_position,
+                to_position: *to_position,
+                cancelled: *cancelled,
+            }),
+            Self::PlayerGamemodeChange {
+                player,
+                previous_gamemode,
+                new_gamemode,
+                cancelled,
+            } => Event::PlayerGamemodeChangeEvent(PlayerGamemodeChangeEventData {
+                player: state.push_player(player.clone()),
+                previous_gamemode: game_mode_from_u8(*previous_gamemode),
+                new_gamemode: game_mode_from_u8(*new_gamemode),
+                cancelled: *cancelled,
+            }),
+            Self::BlockBreak {
+                player,
+                block,
+                block_pos,
+                exp,
+                should_drop,
+                cancelled,
+            } => Event::BlockBreakEvent(BlockBreakEventData {
+                player: player.as_ref().map(|p| state.push_player(p.clone())),
+                block: block.clone(),
+                block_pos: BlockPos {
+                    x: block_pos[0],
+                    y: block_pos[1],
+                    z: block_pos[2],
+                },
+                exp: *exp,
+                should_drop: *should_drop,
+                cancelled: *cancelled,
+            }),
+            Self::BlockPlace {
+                player,
+                block_placed,
+                block_placed_against,
+                block_pos,
+                can_build,
+                cancelled,
+            } => Event::BlockPlaceEvent(BlockPlaceEventData {
+                player: state.push_player(player.clone()),
+                block_placed: block_placed.clone(),
+                block_placed_against: block_placed_against.clone(),
+                block_pos: BlockPos {
+                    x: block_pos[0],
+                    y: block_pos[1],
+                    z: block_pos[2],
+                },
+                can_build: *can_build,
+                cancelled: *cancelled,
+            }),
+            Self::ServerCommand { command, cancelled } => {
+                Event::ServerCommandEvent(ServerCommandEventData {
+                    command: command.clone(),
+                    cancelled: *cancelled,
+                })
+            }
+            Self::ServerBroadcast {
+                message,
+                sender,
+                cancelled,
+            } => Event::ServerBroadcastEvent(ServerBroadcastEventData {
+                message: state.push_text(PluginText::from_nbt_tag(message.clone())),
+                sender: state.push_text(PluginText::from_nbt_tag(sender.clone())),
+                cancelled: *cancelled,
+            }),
+        }
+    }
+
+    fn apply_typed_result(&mut self, state: &mut PluginState, updated: Event, apply_changes: bool) {
+        match (self, updated) {
+            (Self::PlayerJoin {
+                join_message,
+                cancelled,
+                ..
+            }, Event::PlayerJoinEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+                let new_text = state.take_text(data.join_message).ok();
+                if apply_changes {
+                    if let Some(tc) = new_text {
+                        *join_message = tc.to_nbt();
+                    }
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::PlayerLeave {
+                leave_message,
+                cancelled,
+                ..
+            }, Event::PlayerLeaveEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+                let new_text = state.take_text(data.leave_message).ok();
+                if apply_changes {
+                    if let Some(tc) = new_text {
+                        *leave_message = tc.to_nbt();
+                    }
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::PlayerChat {
+                message,
+                recipients,
+                cancelled,
+                ..
+            }, Event::PlayerChatEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+                let next_recipients: Vec<_> = data
+                    .recipients
+                    .into_iter()
+                    .filter_map(|handle| state.players.remove(handle.rep()))
+                    .collect();
+                if apply_changes {
+                    *message = data.message;
+                    *recipients = next_recipients;
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::PlayerCommandSend {
+                command,
+                cancelled,
+                ..
+            }, Event::PlayerCommandSendEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+                if apply_changes {
+                    *command = data.command;
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::PlayerMove {
+                from_position,
+                to_position,
+                cancelled,
+                ..
+            }, Event::PlayerMoveEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+                if apply_changes {
+                    *from_position = data.from_position;
+                    *to_position = data.to_position;
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::PlayerTeleport {
+                from_position,
+                to_position,
+                cancelled,
+                ..
+            }, Event::PlayerTeleportEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+                if apply_changes {
+                    *from_position = data.from_position;
+                    *to_position = data.to_position;
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::PlayerGamemodeChange {
+                new_gamemode,
+                cancelled,
+                ..
+            }, Event::PlayerGamemodeChangeEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+                if apply_changes {
+                    *new_gamemode = game_mode_to_u8(data.new_gamemode);
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::BlockBreak {
+                exp,
+                should_drop,
+                cancelled,
+                ..
+            }, Event::BlockBreakEvent(data)) => {
+                if let Some(p) = data.player {
+                    let _ = state.players.remove(p.rep());
+                }
+                if apply_changes {
+                    *exp = data.exp;
+                    *should_drop = data.should_drop;
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::BlockPlace {
+                can_build,
+                cancelled,
+                ..
+            }, Event::BlockPlaceEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+                if apply_changes {
+                    *can_build = data.can_build;
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::ServerCommand { command, cancelled }, Event::ServerCommandEvent(data)) => {
+                if apply_changes {
+                    *command = data.command;
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::ServerBroadcast {
+                message,
+                sender,
+                cancelled,
+            }, Event::ServerBroadcastEvent(data)) => {
+                let new_message = state.take_text(data.message).ok();
+                let new_sender = state.take_text(data.sender).ok();
+                if apply_changes {
+                    if let Some(tc) = new_message {
+                        *message = tc.to_nbt();
+                    }
+                    if let Some(tc) = new_sender {
+                        *sender = tc.to_nbt();
+                    }
+                    *cancelled = data.cancelled;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+pub(crate) fn is_supported_event_type(ty: EventType) -> bool {
+    matches!(
+        ty,
+        EventType::ServerTickStartEvent
+            | EventType::ServerTickEndEvent
+            | EventType::PlayerJoinEvent
+            | EventType::PlayerLeaveEvent
+            | EventType::PlayerChatEvent
+            | EventType::PlayerCommandSendEvent
+            | EventType::PlayerMoveEvent
+            | EventType::PlayerTeleportEvent
+            | EventType::PlayerGamemodeChangeEvent
+            | EventType::BlockBreakEvent
+            | EventType::BlockPlaceEvent
+            | EventType::ServerCommandEvent
+            | EventType::ServerBroadcastEvent
+    )
+}
+
+pub(crate) fn priority_rank(priority: EventPriority) -> u8 {
+    match priority {
+        EventPriority::Highest => 0,
+        EventPriority::High => 1,
+        EventPriority::Normal => 2,
+        EventPriority::Low => 3,
+        EventPriority::Lowest => 4,
+    }
+}
+
+pub(crate) enum HandleEventExport {
+    Typed(HandleEventTypedFunc),
+    Dynamic(Func),
+}
+
+impl HandleEventExport {
+    pub(crate) fn call_event(
+        &self,
+        store: &mut Store<PluginState>,
+        handler_id: u32,
+        server: Resource<Server>,
+        event: &mut PluginEvent,
+        apply_changes: bool,
+        plugin_label: &str,
+    ) -> wasmtime::Result<()> {
+        match self {
+            Self::Typed(func) => {
+                let wit_event = event.build_typed(store.data_mut());
+                let (updated,) = func.call(&mut *store, (handler_id, server, wit_event))?;
+                event.apply_typed_result(store.data_mut(), updated, apply_changes);
+                Ok(())
+            }
+            Self::Dynamic(func) => call_dynamic_event(
+                func,
+                store,
+                handler_id,
+                server,
+                event,
+                apply_changes,
+                plugin_label,
+            ),
+        }
+    }
+}
+
+fn push_player_val(
+    store: &mut Store<PluginState>,
+    player: &PlayerSnapshot,
+) -> wasmtime::Result<Val> {
+    let res = store.data_mut().push_player(player.clone());
+    let any = res.try_into_resource_any(store)?;
+    Ok(Val::Resource(any))
+}
+
+fn push_text_val(store: &mut Store<PluginState>, tag: &Tag) -> wasmtime::Result<Val> {
+    let res = store
+        .data_mut()
+        .push_text(PluginText::from_nbt_tag(tag.clone()));
+    let any = res.try_into_resource_any(store)?;
+    Ok(Val::Resource(any))
+}
+
+fn position_val(pos: (f64, f64, f64)) -> Val {
+    Val::Tuple(vec![
+        Val::Float64(pos.0),
+        Val::Float64(pos.1),
+        Val::Float64(pos.2),
+    ])
+}
+
+fn block_pos_val(pos: [i32; 3]) -> Val {
+    Val::Record(vec![
+        ("x".to_owned(), Val::S32(pos[0])),
+        ("y".to_owned(), Val::S32(pos[1])),
+        ("z".to_owned(), Val::S32(pos[2])),
+    ])
+}
+
+fn game_mode_val(mode: u8) -> Val {
+    let name = match game_mode_from_u8(mode) {
+        GameMode::Survival => "survival",
+        GameMode::Creative => "creative",
+        GameMode::Adventure => "adventure",
+        GameMode::Spectator => "spectator",
+    };
+    Val::Enum(name.to_owned())
+}
+
+fn build_dynamic_event_val(
+    store: &mut Store<PluginState>,
+    event: &PluginEvent,
+) -> wasmtime::Result<Val> {
+    let case_name = event.wit_case_name().to_owned();
+    let payload = match event {
+        PluginEvent::ServerTickStart { tick } => Val::Record(vec![("tick".to_owned(), Val::S32(*tick))]),
+        PluginEvent::ServerTickEnd {
+            tick,
+            duration_nanos,
+        } => Val::Record(vec![
+            ("tick".to_owned(), Val::S32(*tick)),
+            ("duration-nanos".to_owned(), Val::S64(*duration_nanos)),
+        ]),
+        PluginEvent::PlayerJoin {
+            player,
+            join_message,
+            cancelled,
+        } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            ("join-message".to_owned(), push_text_val(store, join_message)?),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::PlayerLeave {
+            player,
+            leave_message,
+            cancelled,
+        } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            ("leave-message".to_owned(), push_text_val(store, leave_message)?),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::PlayerChat {
+            player,
+            message,
+            recipients,
+            signature,
+            cancelled,
+        } => {
+            let mut recipient_vals = Vec::with_capacity(recipients.len());
+            for recipient in recipients {
+                recipient_vals.push(push_player_val(store, recipient)?);
+            }
+            let sig_val = Val::Option(
+                signature
+                    .as_ref()
+                    .map(|bytes| Box::new(Val::List(bytes.iter().copied().map(Val::U8).collect()))),
+            );
+            Val::Record(vec![
+                ("player".to_owned(), push_player_val(store, player)?),
+                ("message".to_owned(), Val::String(message.clone())),
+                ("recipients".to_owned(), Val::List(recipient_vals)),
+                ("signature".to_owned(), sig_val),
+                ("cancelled".to_owned(), Val::Bool(*cancelled)),
+            ])
+        }
+        PluginEvent::PlayerCommandSend {
+            player,
+            command,
+            cancelled,
+        } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            ("command".to_owned(), Val::String(command.clone())),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::PlayerMove {
+            player,
+            from_position,
+            to_position,
+            cancelled,
+        } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            ("from-position".to_owned(), position_val(*from_position)),
+            ("to-position".to_owned(), position_val(*to_position)),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::PlayerTeleport {
+            player,
+            from_position,
+            to_position,
+            cancelled,
+        } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            ("from-position".to_owned(), position_val(*from_position)),
+            ("to-position".to_owned(), position_val(*to_position)),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::PlayerGamemodeChange {
+            player,
+            previous_gamemode,
+            new_gamemode,
+            cancelled,
+        } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            ("previous-gamemode".to_owned(), game_mode_val(*previous_gamemode)),
+            ("new-gamemode".to_owned(), game_mode_val(*new_gamemode)),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::BlockBreak {
+            player,
+            block,
+            block_pos,
+            exp,
+            should_drop,
+            cancelled,
+        } => {
+            let player_opt = match player {
+                Some(p) => Some(Box::new(push_player_val(store, p)?)),
+                None => None,
+            };
+            Val::Record(vec![
+                ("player".to_owned(), Val::Option(player_opt)),
+                ("block".to_owned(), Val::String(block.clone())),
+                ("block-pos".to_owned(), block_pos_val(*block_pos)),
+                ("exp".to_owned(), Val::U32(*exp)),
+                ("should-drop".to_owned(), Val::Bool(*should_drop)),
+                ("cancelled".to_owned(), Val::Bool(*cancelled)),
+            ])
+        }
+        PluginEvent::BlockPlace {
+            player,
+            block_placed,
+            block_placed_against,
+            block_pos,
+            can_build,
+            cancelled,
+        } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            ("block-placed".to_owned(), Val::String(block_placed.clone())),
+            (
+                "block-placed-against".to_owned(),
+                Val::String(block_placed_against.clone()),
+            ),
+            ("block-pos".to_owned(), block_pos_val(*block_pos)),
+            ("can-build".to_owned(), Val::Bool(*can_build)),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::ServerCommand { command, cancelled } => Val::Record(vec![
+            ("command".to_owned(), Val::String(command.clone())),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::ServerBroadcast {
+            message,
+            sender,
+            cancelled,
+        } => Val::Record(vec![
+            ("message".to_owned(), push_text_val(store, message)?),
+            ("sender".to_owned(), push_text_val(store, sender)?),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+    };
+    Ok(Val::Variant(case_name, Some(Box::new(payload))))
+}
+
+fn guest_supports_dynamic_case(
+    func: &Func,
+    store: &Store<PluginState>,
+    case_name: &str,
+    payload: &Val,
+) -> bool {
+    let Some((_, Type::Variant(variant_ty))) = func.ty(store).params().nth(2) else {
+        return false;
+    };
+    let Some(case_ty) = variant_ty.cases().find(|case| case.name == case_name) else {
+        return false;
+    };
+    match (case_ty.ty, payload) {
+        (Some(Type::Record(rec_ty)), Val::Record(fields)) => {
+            let expected: Vec<&str> = rec_ty.fields().map(|f| f.name).collect();
+            expected.len() == fields.len()
+                && expected
+                    .iter()
+                    .zip(fields.iter())
+                    .all(|(lhs, (rhs, _))| lhs == rhs)
+        }
+        _ => false,
+    }
+}
+
+fn call_dynamic_event(
+    func: &Func,
+    store: &mut Store<PluginState>,
+    handler_id: u32,
+    server: Resource<Server>,
+    event: &mut PluginEvent,
+    apply_changes: bool,
+    plugin_label: &str,
+) -> wasmtime::Result<()> {
+    let case_name = event.wit_case_name();
+    let server_is_borrow = matches!(
+        func.ty(&*store).params().nth(1).map(|(_, ty)| ty),
+        Some(Type::Borrow(_))
+    );
+    let server_any = server.try_into_resource_any(&mut *store)?;
+    let event_val = match build_dynamic_event_val(&mut *store, event) {
+        Ok(val) => val,
+        Err(err) => {
+            let _ = server_any.resource_drop(&mut *store);
+            return Err(err);
+        }
+    };
+    if let Val::Variant(_, Some(payload)) = &event_val
+        && !guest_supports_dynamic_case(func, &*store, case_name, payload)
+    {
+        crate::log::warn(&format!(
+            "[plugin:{plugin_label}] skipping dynamic event `{case_name}`: guest event record schema differs"
+        ));
+        let _ = server_any.resource_drop(&mut *store);
+        drop_val_resources(event_val, &mut *store);
+        return Ok(());
+    }
+
+    let mut results = [Val::Bool(false)];
+    let call_res = func.call(
+        &mut *store,
+        &[Val::U32(handler_id), Val::Resource(server_any), event_val],
+        &mut results,
+    );
+    if server_is_borrow {
+        let _ = server_any.resource_drop(&mut *store);
+    }
+    call_res?;
+
+    for val in results {
+        apply_dynamic_result(event, val, &mut *store, apply_changes);
+    }
+    Ok(())
+}
+
+fn find_field<'a>(fields: &'a [(String, Val)], name: &str) -> Option<&'a Val> {
+    fields
+        .iter()
+        .find_map(|(k, v)| (k == name).then_some(v))
+}
+
+fn read_position(val: &Val) -> Option<(f64, f64, f64)> {
+    let Val::Tuple(items) = val else {
+        return None;
+    };
+    match items.as_slice() {
+        [Val::Float64(x), Val::Float64(y), Val::Float64(z)] => Some((*x, *y, *z)),
+        _ => None,
+    }
+}
+
+fn take_text_from_val(val: Val, store: &mut Store<PluginState>) -> Option<Tag> {
+    if let Val::Resource(res) = val
+        && let Ok(typed) = res.try_into_resource::<TextComponent>(&mut *store)
+    {
+        return store.data_mut().take_text(typed).ok().map(|t| t.to_nbt());
+    }
+    drop_val_resources(val, store);
+    None
+}
+
+fn take_player_from_val(val: Val, store: &mut Store<PluginState>) -> Option<PlayerSnapshot> {
+    if let Val::Resource(res) = val
+        && let Ok(typed) = res.try_into_resource::<Player>(&mut *store)
+    {
+        return store.data_mut().take_player(typed).ok();
+    }
+    drop_val_resources(val, store);
+    None
+}
+
+fn apply_dynamic_result(
+    event: &mut PluginEvent,
+    val: Val,
+    store: &mut Store<PluginState>,
+    apply_changes: bool,
+) {
+    let Val::Variant(case_name, Some(inner)) = val else {
+        drop_val_resources(val, store);
+        return;
+    };
+    let Val::Record(fields) = *inner else {
+        drop_val_resources(Val::Variant(case_name, Some(inner)), store);
+        return;
+    };
+
+    if !apply_changes || case_name != event.wit_case_name() {
+        drop_val_resources(Val::Record(fields), store);
+        return;
+    }
+
+    match event {
+        PluginEvent::ServerTickStart { .. } | PluginEvent::ServerTickEnd { .. } => {
+            drop_val_resources(Val::Record(fields), store);
+        }
+        PluginEvent::PlayerJoin {
+            join_message,
+            cancelled,
+            ..
+        } => {
+            for (k, v) in fields {
+                match k.as_str() {
+                    "join-message" => {
+                        if let Some(tag) = take_text_from_val(v, store) {
+                            *join_message = tag;
+                        }
+                    }
+                    "cancelled" => {
+                        if let Val::Bool(c) = v {
+                            *cancelled = c;
+                        }
+                    }
+                    _ => drop_val_resources(v, store),
+                }
+            }
+        }
+        PluginEvent::PlayerLeave {
+            leave_message,
+            cancelled,
+            ..
+        } => {
+            for (k, v) in fields {
+                match k.as_str() {
+                    "leave-message" => {
+                        if let Some(tag) = take_text_from_val(v, store) {
+                            *leave_message = tag;
+                        }
+                    }
+                    "cancelled" => {
+                        if let Val::Bool(c) = v {
+                            *cancelled = c;
+                        }
+                    }
+                    _ => drop_val_resources(v, store),
+                }
+            }
+        }
+        PluginEvent::PlayerChat {
+            message,
+            recipients,
+            cancelled,
+            ..
+        } => {
+            for (k, v) in fields {
+                match k.as_str() {
+                    "message" => {
+                        if let Val::String(s) = v {
+                            *message = s;
+                        }
+                    }
+                    "recipients" => {
+                        if let Val::List(items) = v {
+                            *recipients = items
+                                .into_iter()
+                                .filter_map(|item| take_player_from_val(item, store))
+                                .collect();
+                        } else {
+                            drop_val_resources(v, store);
+                        }
+                    }
+                    "cancelled" => {
+                        if let Val::Bool(c) = v {
+                            *cancelled = c;
+                        }
+                    }
+                    _ => drop_val_resources(v, store),
+                }
+            }
+        }
+        PluginEvent::PlayerCommandSend {
+            command,
+            cancelled,
+            ..
+        } => {
+            for (k, v) in fields {
+                match k.as_str() {
+                    "command" => {
+                        if let Val::String(cmd) = v {
+                            *command = cmd;
+                        }
+                    }
+                    "cancelled" => {
+                        if let Val::Bool(c) = v {
+                            *cancelled = c;
+                        }
+                    }
+                    _ => drop_val_resources(v, store),
+                }
+            }
+        }
+        PluginEvent::PlayerMove {
+            from_position,
+            to_position,
+            cancelled,
+            ..
+        }
+        | PluginEvent::PlayerTeleport {
+            from_position,
+            to_position,
+            cancelled,
+            ..
+        } => {
+            for (k, v) in fields {
+                match k.as_str() {
+                    "from-position" => {
+                        if let Some(pos) = read_position(&v) {
+                            *from_position = pos;
+                        }
+                    }
+                    "to-position" => {
+                        if let Some(pos) = read_position(&v) {
+                            *to_position = pos;
+                        }
+                    }
+                    "cancelled" => {
+                        if let Val::Bool(c) = v {
+                            *cancelled = c;
+                        }
+                    }
+                    _ => drop_val_resources(v, store),
+                }
+            }
+        }
+        PluginEvent::PlayerGamemodeChange {
+            new_gamemode,
+            cancelled,
+            ..
+        } => {
+            if let Some(Val::Enum(mode)) = find_field(&fields, "new-gamemode") {
+                *new_gamemode = match mode.as_str() {
+                    "creative" => 1,
+                    "adventure" => 2,
+                    "spectator" => 3,
+                    _ => 0,
+                };
+            }
+            if let Some(Val::Bool(c)) = find_field(&fields, "cancelled") {
+                *cancelled = *c;
+            }
+            drop_val_resources(Val::Record(fields), store);
+        }
+        PluginEvent::BlockBreak {
+            exp,
+            should_drop,
+            cancelled,
+            ..
+        } => {
+            if let Some(Val::U32(val)) = find_field(&fields, "exp") {
+                *exp = *val;
+            }
+            if let Some(Val::Bool(val)) = find_field(&fields, "should-drop") {
+                *should_drop = *val;
+            }
+            if let Some(Val::Bool(c)) = find_field(&fields, "cancelled") {
+                *cancelled = *c;
+            }
+            drop_val_resources(Val::Record(fields), store);
+        }
+        PluginEvent::BlockPlace {
+            can_build,
+            cancelled,
+            ..
+        } => {
+            if let Some(Val::Bool(val)) = find_field(&fields, "can-build") {
+                *can_build = *val;
+            }
+            if let Some(Val::Bool(c)) = find_field(&fields, "cancelled") {
+                *cancelled = *c;
+            }
+            drop_val_resources(Val::Record(fields), store);
+        }
+        PluginEvent::ServerCommand { command, cancelled } => {
+            if let Some(Val::String(cmd)) = find_field(&fields, "command") {
+                command.clone_from(cmd);
+            }
+            if let Some(Val::Bool(c)) = find_field(&fields, "cancelled") {
+                *cancelled = *c;
+            }
+            drop_val_resources(Val::Record(fields), store);
+        }
+        PluginEvent::ServerBroadcast {
+            message,
+            sender,
+            cancelled,
+        } => {
+            for (k, v) in fields {
+                match k.as_str() {
+                    "message" => {
+                        if let Some(tag) = take_text_from_val(v, store) {
+                            *message = tag;
+                        }
+                    }
+                    "sender" => {
+                        if let Some(tag) = take_text_from_val(v, store) {
+                            *sender = tag;
+                        }
+                    }
+                    "cancelled" => {
+                        if let Val::Bool(c) = v {
+                            *cancelled = c;
+                        }
+                    }
+                    _ => drop_val_resources(v, store),
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn drop_val_resources(val: Val, store: &mut Store<PluginState>) {
+    match val {
+        Val::Resource(res) => {
+            drop_resource_any(res, store);
+        }
+        Val::List(items) | Val::Tuple(items) | Val::FixedLengthList(items) => {
+            for item in items {
+                drop_val_resources(item, store);
+            }
+        }
+        Val::Map(entries) => {
+            for (key, value) in entries {
+                drop_val_resources(key, store);
+                drop_val_resources(value, store);
+            }
+        }
+        Val::Record(fields) => {
+            for (_, value) in fields {
+                drop_val_resources(value, store);
+            }
+        }
+        Val::Variant(_, Some(inner)) | Val::Option(Some(inner)) => {
+            drop_val_resources(*inner, store);
+        }
+        Val::Result(Ok(Some(inner)) | Err(Some(inner))) => {
+            drop_val_resources(*inner, store);
+        }
+        _ => {}
+    }
+}
+
+fn drop_resource_any(res: ResourceAny, store: &mut Store<PluginState>) {
+    if let Ok(typed) = res.try_into_resource::<Player>(&mut *store) {
+        let _ = store.data_mut().players.remove(typed.rep());
+        return;
+    }
+    if let Ok(typed) = res.try_into_resource::<TextComponent>(&mut *store) {
+        let _ = store.data_mut().texts.remove(typed.rep());
+        return;
+    }
+    let _ = res.resource_drop(&mut *store);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugin::IpcRouter;
+
+    fn test_player(name: &str) -> PlayerSnapshot {
+        PlayerSnapshot {
+            conn_id: 1,
+            uuid: 1,
+            name: name.to_owned(),
+            op_level: 0,
+            display_name: Tag::String(name.to_owned()),
+        }
+    }
+
+    #[test]
+    fn priority_rank_orders_highest_to_lowest() {
+        assert!(
+            priority_rank(EventPriority::Highest) < priority_rank(EventPriority::High)
+                && priority_rank(EventPriority::High) < priority_rank(EventPriority::Normal)
+                && priority_rank(EventPriority::Normal) < priority_rank(EventPriority::Low)
+                && priority_rank(EventPriority::Low) < priority_rank(EventPriority::Lowest)
+        );
+    }
+
+    #[test]
+    fn supported_event_types_match_plugin_events() {
+        assert!(is_supported_event_type(EventType::PlayerJoinEvent));
+        assert!(is_supported_event_type(EventType::BlockBreakEvent));
+        assert!(is_supported_event_type(EventType::BlockPlaceEvent));
+        assert!(is_supported_event_type(EventType::ServerBroadcastEvent));
+        assert!(!is_supported_event_type(EventType::LightningStrikeEvent));
+    }
+
+    #[test]
+    fn typed_event_roundtrip_updates_and_frees_slabs() {
+        let mut state = PluginState::new(
+            "evt_test".to_owned(),
+            None,
+            Default::default(),
+            false,
+            IpcRouter::default(),
+            None,
+        )
+        .expect("PluginState");
+
+        let mut event = PluginEvent::PlayerChat {
+            player: test_player("Alice"),
+            message: "hello".to_owned(),
+            recipients: vec![test_player("Bob")],
+            signature: None,
+            cancelled: false,
+        };
+        let built = event.build_typed(&mut state);
+        let Event::PlayerChatEvent(mut data) = built else {
+            panic!("expected chat event");
+        };
+        data.message = "edited".to_owned();
+        data.cancelled = true;
+        // Observe without applying changes first:
+        event.apply_typed_result(&mut state, Event::PlayerChatEvent(data), false);
+        assert!(!event.is_cancelled());
+
+        let rebuilt = event.build_typed(&mut state);
+        let Event::PlayerChatEvent(mut data2) = rebuilt else {
+            panic!("expected chat event");
+        };
+        data2.message = "mutated".to_owned();
+        data2.cancelled = true;
+        event.apply_typed_result(&mut state, Event::PlayerChatEvent(data2), true);
+        assert!(event.is_cancelled());
+        if let PluginEvent::PlayerChat { message, .. } = event {
+            assert_eq!(message, "mutated");
+        }
+        assert!(state.players.remove(0).is_none());
+    }
+}

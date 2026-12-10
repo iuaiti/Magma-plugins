@@ -88,6 +88,10 @@ fn user_fields(user: &Profile) -> Vec<(String, Json)> {
 }
 
 impl BanDetails {
+    pub fn created(&self) -> JavaDate {
+        self.created
+    }
+
     pub fn new(source: String, reason: Option<String>) -> BanDetails {
         BanDetails {
             created: JavaDate::now(),

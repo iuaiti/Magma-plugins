@@ -190,6 +190,20 @@ fn perform(
     }
     match target {
         Target::Player(id) => {
+            let mut position = position;
+            let mut relatives = relatives;
+            if let Some(from) = game.player(id).map(super::super::play::PlayListener::position) {
+                let Some(updated) = game.on_plugin_player_teleport(id, from, position) else {
+                    return Ok(());
+                };
+                if updated != position {
+                    position = updated;
+                    relatives = Relatives::rotation(relatives.has_y_rot(), relatives.has_x_rot());
+                    if !in_spawnable_bounds(block_containing(position)) {
+                        return Err(failure("commands.teleport.invalidPosition", Vec::new()));
+                    }
+                }
+            }
             game.set_camera(id, None);
             if game.player(id).is_some_and(|player| player.is_sleeping()) {
                 game.wake_up(id, true);

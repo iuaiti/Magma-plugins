@@ -23,14 +23,22 @@ impl Game {
             Followup::InitializeChat(session) => self.chain_task(origin, Chained::InitializeChat(session)),
             Followup::Filter { texts, awaited } => self.filter_texts(origin, texts, awaited),
             Followup::Command(command) => {
-                if let Some(source) = self.player_source(origin) {
+                if let Some(command) = self.on_plugin_player_command_send(origin, command)
+                    && let Some(source) = self.player_source(origin)
+                {
                     self.perform_unsigned_player_command(origin, source, &command);
                     self.detect_spam(origin, Spam::Command);
                 }
             }
             Followup::SignedCommand(request) => {
-                if let Some(source) = self.player_source(origin) {
-                    self.perform_signed_player_command(origin, source, &request);
+                if let Some(command) = self.on_plugin_player_command_send(origin, request.command.clone())
+                    && let Some(source) = self.player_source(origin)
+                {
+                    if command == request.command {
+                        self.perform_signed_player_command(origin, source, &request);
+                    } else {
+                        self.perform_unsigned_player_command(origin, source, &command);
+                    }
                     self.detect_spam(origin, Spam::Command);
                 }
             }

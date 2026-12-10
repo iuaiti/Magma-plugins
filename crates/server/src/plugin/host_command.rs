@@ -20,11 +20,13 @@ use crate::plugin::bindings::generated::pumpkin::plugin::{
     text::TextComponent,
     world::World,
 };
-use crate::plugin::host_server::game_mode_from_u8;
+use crate::plugin::bridge::{HostQuery, HostReply};
+use crate::plugin::host_server::{eval_permission, game_mode_from_u8};
 use crate::plugin::host_text::PluginText;
 use crate::plugin::state::{
     HostAction, PlayerSnapshot, PluginCommandArgValue, PluginCommandNodeKind,
     PluginCommandNodeSpec, PluginCommandSpec, PluginState, SenderOrigin, SenderSnapshot,
+    WorldHandle,
 };
 
 const TYPE_MASK: u8 = 0x03;
@@ -81,11 +83,10 @@ impl HostCommand for PluginState {
     fn new(
         &mut self,
         names: Vec<String>,
-        description: String,
+        _description: String,
     ) -> wasmtime::Result<Resource<Command>> {
         let spec = PluginCommandSpec {
             names,
-            description,
             children: Vec::new(),
             execute_handler_id: None,
         };
@@ -146,11 +147,7 @@ impl HostCommandNode for PluginState {
     ) -> wasmtime::Result<Resource<CommandNode>> {
         let parser = wit_argument_to_parser(&type_);
         let node = PluginCommandNodeSpec {
-            kind: PluginCommandNodeKind::Argument {
-                name,
-                parser,
-                arg_type: type_,
-            },
+            kind: PluginCommandNodeKind::Argument { name, parser },
             children: Vec::new(),
             execute_handler_id: None,
             suggest_handler_id: None,
@@ -271,13 +268,11 @@ impl HostCommandSender for PluginState {
     fn set_success_count(
         &mut self,
         self_: Resource<CommandSender>,
-        count: i32,
+        _count: i32,
     ) -> wasmtime::Result<()> {
-        let sender = self
-            .senders
-            .get_mut(self_.rep())
+        self.senders
+            .get(self_.rep())
             .ok_or_else(|| wasmtime::format_err!("stale command-sender handle"))?;
-        sender.success_count = Some(count);
         Ok(())
     }
 
@@ -332,13 +327,27 @@ impl HostCommandSender for PluginState {
         &mut self,
         self_: Resource<CommandSender>,
         _server: Resource<Server>,
-        _node: String,
+        node: String,
     ) -> wasmtime::Result<bool> {
         let sender = self
             .senders
             .get(self_.rep())
+            .cloned()
             .ok_or_else(|| wasmtime::format_err!("stale command-sender handle"))?;
-        Ok(sender.permission_level > 0)
+        if let Some(player) = &sender.player
+            && let Some(HostReply::OptBool(Some(granted))) =
+                self.query_live(HostQuery::PlayerGetPermissionOverride {
+                    conn_id: player.conn_id,
+                    node: node.clone(),
+                })
+        {
+            return Ok(granted);
+        }
+        Ok(eval_permission(
+            &self.permissions,
+            &node,
+            sender.permission_level,
+        ))
     }
 
     fn position(
@@ -354,9 +363,25 @@ impl HostCommandSender for PluginState {
 
     fn world(
         &mut self,
-        _self_: Resource<CommandSender>,
+        self_: Resource<CommandSender>,
     ) -> wasmtime::Result<Option<Resource<World>>> {
-        Ok(None)
+        let sender = self
+            .senders
+            .get(self_.rep())
+            .cloned()
+            .ok_or_else(|| wasmtime::format_err!("stale command-sender handle"))?;
+        let Some(player) = sender.player else {
+            return Ok(None);
+        };
+        let Some(HostReply::PlayerState(Some(live))) =
+            self.query_live(HostQuery::PlayerGetState(player.conn_id))
+        else {
+            return Ok(None);
+        };
+        Ok(Some(self.push_world(WorldHandle {
+            level_index: live.level_index,
+            name: live.world_name,
+        })))
     }
 
     fn get_locale(&mut self, _self_: Resource<CommandSender>) -> wasmtime::Result<Locale> {

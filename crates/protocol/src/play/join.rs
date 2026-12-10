@@ -11,6 +11,7 @@ const ALL_PLAYER_INFO_ACTIONS: u8 = 0xff;
 const INITIALIZE_CHAT: u8 = 0x02;
 const UPDATE_GAME_MODE: u8 = 0x04;
 const UPDATE_LATENCY: u8 = 0x10;
+const UPDATE_DISPLAY_NAME: u8 = 0x20;
 const UPDATE_HAT: u8 = 0x80;
 const HAT_PART: u8 = 0x40;
 
@@ -231,6 +232,16 @@ pub fn player_info_hat(id: u128, shown: bool) -> Vec<u8> {
         .uuid(id)
         .bool(shown)
         .finish()
+}
+
+pub fn player_info_display_name(id: u128, name: Option<&calcite_nbt::Tag>) -> Vec<u8> {
+    let mut packet = PacketWriter::new(clientbound::PLAYER_INFO_UPDATE);
+    packet.u8(UPDATE_DISPLAY_NAME).varint(1).uuid(id);
+    packet.bool(name.is_some());
+    if let Some(tag) = name {
+        packet.nbt(tag);
+    }
+    packet.finish()
 }
 
 pub fn set_default_spawn_position(

@@ -26,3 +26,10 @@ pub fn set_titles_animation(fade_in: i32, stay: i32, fade_out: i32) -> Vec<u8> {
 pub fn clear_titles(reset_times: bool) -> Vec<u8> {
     PacketWriter::new(clientbound::CLEAR_TITLES).bool(reset_times).finish()
 }
+
+pub fn tab_list(header: &Tag, footer: &Tag) -> Vec<u8> {
+    PacketWriter::new(clientbound::TAB_LIST)
+        .nbt(header)
+        .nbt(footer)
+        .finish()
+}

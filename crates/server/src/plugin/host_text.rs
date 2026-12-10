@@ -23,6 +23,7 @@ pub enum TextContent {
         selector: String,
         separator: Option<Box<PluginText>>,
     },
+    RawNbt(Tag),
 }
 
 #[derive(Debug, Clone)]
@@ -36,11 +37,10 @@ pub enum TextClick {
 }
 
 #[derive(Debug, Clone)]
-#[allow(clippy::enum_variant_names)]
 pub enum TextHover {
-    ShowText(Box<PluginText>),
-    ShowItem(String),
-    ShowEntity {
+    Text(Box<PluginText>),
+    Item(String),
+    Entity {
         entity_type: String,
         id: String,
         name: Option<Box<PluginText>>,
@@ -83,9 +83,19 @@ impl PluginText {
         }
     }
 
-    fn is_plain_unformatted(&self) -> bool {
-        matches!(self.content, TextContent::Plain(_))
-            && self.color.is_none()
+    pub fn from_nbt_tag(tag: Tag) -> Self {
+        match tag {
+            Tag::String(text) => Self::plain(text),
+            other => {
+                let mut text = Self::plain(String::new());
+                text.content = TextContent::RawNbt(other);
+                text
+            }
+        }
+    }
+
+    fn is_unmodified_wrapper(&self) -> bool {
+        self.color.is_none()
             && self.shadow_color.is_none()
             && self.bold.is_none()
             && self.italic.is_none()
@@ -99,7 +109,16 @@ impl PluginText {
             && self.extra.is_empty()
     }
 
+    fn is_plain_unformatted(&self) -> bool {
+        matches!(self.content, TextContent::Plain(_)) && self.is_unmodified_wrapper()
+    }
+
     pub fn to_nbt(&self) -> Tag {
+        if let TextContent::RawNbt(tag) = &self.content
+            && self.is_unmodified_wrapper()
+        {
+            return tag.clone();
+        }
         if self.is_plain_unformatted()
             && let TextContent::Plain(text) = &self.content
         {
@@ -130,6 +149,9 @@ impl PluginText {
                 if let Some(sep) = separator {
                     compound.insert("separator".to_owned(), sep.to_nbt());
                 }
+            }
+            TextContent::RawNbt(tag) => {
+                compound.insert("text".to_owned(), Tag::String(plain_text(tag)));
             }
         }
         if let Some(color) = &self.color {
@@ -197,15 +219,15 @@ impl PluginText {
         if let Some(hover) = &self.hover {
             let mut event = Compound::new();
             match hover {
-                TextHover::ShowText(text) => {
+                TextHover::Text(text) => {
                     event.insert("action".to_owned(), Tag::String("show_text".to_owned()));
                     event.insert("value".to_owned(), text.to_nbt());
                 }
-                TextHover::ShowItem(item) => {
+                TextHover::Item(item) => {
                     event.insert("action".to_owned(), Tag::String("show_item".to_owned()));
                     event.insert("id".to_owned(), Tag::String(item.clone()));
                 }
-                TextHover::ShowEntity {
+                TextHover::Entity {
                     entity_type,
                     id,
                     name,
@@ -259,6 +281,9 @@ impl PluginText {
                     obj.insert("separator".to_owned(), sep.to_json_value());
                 }
             }
+            TextContent::RawNbt(tag) => {
+                obj.insert("text".to_owned(), Value::String(plain_text(tag)));
+            }
         }
         if let Some(color) = &self.color {
             obj.insert("color".to_owned(), Value::String(color.clone()));
@@ -300,11 +325,11 @@ impl PluginText {
         }
         if let Some(hover) = &self.hover {
             let val = match hover {
-                TextHover::ShowText(text) => {
+                TextHover::Text(text) => {
                     json!({ "action": "show_text", "value": text.to_json_value() })
                 }
-                TextHover::ShowItem(item) => json!({ "action": "show_item", "id": item }),
-                TextHover::ShowEntity {
+                TextHover::Item(item) => json!({ "action": "show_item", "id": item }),
+                TextHover::Entity {
                     entity_type,
                     id,
                     name,
@@ -877,7 +902,7 @@ impl HostTextComponent for PluginState {
         text: Resource<TextComponent>,
     ) -> wasmtime::Result<()> {
         let inner = self.take_text(text)?;
-        self.text_mut(&self_)?.hover = Some(TextHover::ShowText(Box::new(inner)));
+        self.text_mut(&self_)?.hover = Some(TextHover::Text(Box::new(inner)));
         Ok(())
     }
 
@@ -886,7 +911,7 @@ impl HostTextComponent for PluginState {
         self_: Resource<TextComponent>,
         item: String,
     ) -> wasmtime::Result<()> {
-        self.text_mut(&self_)?.hover = Some(TextHover::ShowItem(item));
+        self.text_mut(&self_)?.hover = Some(TextHover::Item(item));
         Ok(())
     }
 
@@ -898,7 +923,7 @@ impl HostTextComponent for PluginState {
         name: Option<Resource<TextComponent>>,
     ) -> wasmtime::Result<()> {
         let inner = name.map(|h| self.take_text(h)).transpose()?.map(Box::new);
-        self.text_mut(&self_)?.hover = Some(TextHover::ShowEntity {
+        self.text_mut(&self_)?.hover = Some(TextHover::Entity {
             entity_type,
             id,
             name: inner,

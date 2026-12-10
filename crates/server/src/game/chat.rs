@@ -147,6 +147,16 @@ impl ChatTypeBinding {
 
 impl Game {
     pub(super) fn broadcast_chat_message(&mut self, message: &PlayerChatMessage, binding: &ChatTypeBinding, sender: Option<ConnectionId>) {
+        self.broadcast_chat_message_to(message, binding, sender, None);
+    }
+
+    pub(super) fn broadcast_chat_message_to(
+        &mut self,
+        message: &PlayerChatMessage,
+        binding: &ChatTypeBinding,
+        sender: Option<ConnectionId>,
+        recipients: Option<&[ConnectionId]>,
+    ) {
         let decorated = plain_text(&binding.decorate(&message.decorated_content()));
         if message.trusted(epoch_millis()) {
             log::info(&decorated);
@@ -154,7 +164,8 @@ impl Game {
             log::info(&format!("[{NOT_SECURE}] {decorated}"));
         }
         let mut fully_filtered = false;
-        for id in self.joined.clone() {
+        let targets = recipients.map_or_else(|| self.joined.clone(), <[ConnectionId]>::to_vec);
+        for id in targets {
             let filtered = self.should_filter_message_to(sender, id);
             self.send_chat_message(id, message, binding, filtered);
             fully_filtered |= filtered && message.filter_mask.is_fully_filtered();
