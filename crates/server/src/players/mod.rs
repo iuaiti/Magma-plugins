@@ -75,6 +75,18 @@ impl PlayerLists {
         }
     }
 
+    #[cfg(test)]
+    pub fn unloaded_in(dir: &Path, max_players: i32) -> PlayerLists {
+        PlayerLists {
+            max_players,
+            notifier: Notifier::default(),
+            bans: StoredList::new(&dir.join(BANNED_PLAYERS)),
+            ip_bans: StoredList::new(&dir.join(BANNED_IPS)),
+            ops: StoredList::new(&dir.join(OPS)),
+            whitelist: StoredList::new(&dir.join(WHITELIST)),
+        }
+    }
+
     pub fn can_login(
         &mut self,
         address: SocketAddr,

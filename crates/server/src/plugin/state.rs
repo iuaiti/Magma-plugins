@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
 use calcite_nbt::Tag;
@@ -229,6 +229,7 @@ pub enum HostAction {
     CancelTask(u32),
 }
 
+pub const COMPAT_DIR_NAME: &str = ".compat";
 pub const GUEST_DATA_FOLDER: &str = "data";
 
 #[derive(Default)]
@@ -262,6 +263,7 @@ impl WasiHttpHooks for PluginHttpHooks {
 
 fn build_wasi_ctx(
     host_data_dir: Option<&Path>,
+    compat_dir: Option<&Path>,
     permissions: &[String],
 ) -> wasmtime::Result<WasiCtx> {
     let mut wasi = WasiCtxBuilder::new();
@@ -270,6 +272,9 @@ fn build_wasi_ctx(
     if let Some(dir) = host_data_dir {
         fs::create_dir_all(dir)?;
         wasi.preopened_dir(dir, GUEST_DATA_FOLDER, FsPerms::ReadWrite)?;
+    }
+    if let Some(compat) = compat_dir && compat.is_dir() {
+        wasi.preopened_dir(compat, ".", FsPerms::ReadOnly)?;
     }
 
     let has = |p: &str| permissions.iter().any(|perm| perm == p);
@@ -325,6 +330,7 @@ fn build_wasi_ctx(
 
 pub struct PluginState {
     pub plugin_name: String,
+    pub compat_dir: Option<PathBuf>,
     pub wasi_ctx: WasiCtx,
     pub wasi_http_ctx: WasiHttpCtx,
     pub wasi_http_hooks: PluginHttpHooks,
@@ -361,9 +367,30 @@ impl PluginState {
         ipc_router: IpcRouter,
         bridge: Option<HostBridge>,
     ) -> wasmtime::Result<Self> {
+        Self::new_with_compat(
+            plugin_name,
+            host_data_dir,
+            None,
+            snapshot,
+            capture_logs,
+            ipc_router,
+            bridge,
+        )
+    }
+
+    pub fn new_with_compat(
+        plugin_name: String,
+        host_data_dir: Option<&Path>,
+        compat_dir: Option<&Path>,
+        snapshot: ServerSnapshot,
+        capture_logs: bool,
+        ipc_router: IpcRouter,
+        bridge: Option<HostBridge>,
+    ) -> wasmtime::Result<Self> {
         Ok(Self {
             plugin_name,
-            wasi_ctx: build_wasi_ctx(host_data_dir, &[])?,
+            compat_dir: compat_dir.map(Path::to_path_buf),
+            wasi_ctx: build_wasi_ctx(host_data_dir, compat_dir, &[])?,
             wasi_http_ctx: WasiHttpCtx::new(),
             wasi_http_hooks: PluginHttpHooks::default(),
             resource_table: ResourceTable::new(),
@@ -396,7 +423,7 @@ impl PluginState {
         host_data_dir: Option<&Path>,
         permissions: &[String],
     ) -> wasmtime::Result<()> {
-        self.wasi_ctx = build_wasi_ctx(host_data_dir, permissions)?;
+        self.wasi_ctx = build_wasi_ctx(host_data_dir, self.compat_dir.as_deref(), permissions)?;
         let has = |p: &str| permissions.iter().any(|perm| perm == p);
         self.wasi_http_hooks.allow_outbound = has("http.outbound") || has("network.outbound");
         Ok(())

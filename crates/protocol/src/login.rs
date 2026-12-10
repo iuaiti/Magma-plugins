@@ -10,6 +10,7 @@ use crate::writer::{EncodeError, PacketWriter, write_utf, write_varint};
 
 const MAX_REASON_JSON: usize = 262144;
 const MAX_NAME_LENGTH: usize = 16;
+const MAX_CHANNEL_LENGTH: usize = 32767;
 const MAX_QUERY_ANSWER: usize = 1048576;
 const MAX_SERVER_ID: usize = 20;
 const MAX_XDH_KEY: usize = 384;
@@ -26,7 +27,7 @@ const TABLE: Table = Table {
 pub enum Serverbound {
     Hello { name: String, profile_id: u128 },
     Key { key: PeerKey, signature: [u8; SIGNATURE_BYTES] },
-    CustomQueryAnswer,
+    CustomQueryAnswer { transaction_id: i32, payload: Option<Vec<u8>> },
     OptionsApplied,
     LoginAcknowledged,
     CookieResponse,
@@ -46,11 +47,18 @@ impl Serverbound {
             }
             serverbound::OPTIONS_APPLIED => Ok(Serverbound::OptionsApplied),
             serverbound::CUSTOM_QUERY_ANSWER => {
-                reader.varint()?;
-                if reader.rest().len() > MAX_QUERY_ANSWER {
-                    return Err(DecodeError::TooLarge);
-                }
-                Ok(Serverbound::CustomQueryAnswer)
+                let transaction_id = reader.varint()?;
+                let payload = if reader.bool()? {
+                    let bytes = reader.rest();
+                    if bytes.len() > MAX_QUERY_ANSWER {
+                        return Err(DecodeError::TooLarge);
+                    }
+                    Some(bytes.to_vec())
+                } else {
+                    reader.finish()?;
+                    None
+                };
+                Ok(Serverbound::CustomQueryAnswer { transaction_id, payload })
             }
             serverbound::LOGIN_ACKNOWLEDGED => Ok(Serverbound::LoginAcknowledged),
             serverbound::COOKIE_RESPONSE => {
@@ -159,4 +167,77 @@ pub fn key(public_key: &[u8], signature: &[u8; SIGNATURE_BYTES]) -> Vec<u8> {
         .bytes(public_key)
         .bytes(signature)
         .finish()
+}
+
+pub fn custom_query(
+    transaction_id: i32,
+    channel: &str,
+    payload: &[u8],
+) -> Result<Vec<u8>, EncodeError> {
+    if payload.len() > MAX_QUERY_ANSWER {
+        return Err(EncodeError::FrameTooLarge);
+    }
+    let mut packet = PacketWriter::new(clientbound::CUSTOM_QUERY);
+    packet.varint(transaction_id).utf(channel, MAX_CHANNEL_LENGTH)?;
+    Ok(packet.bytes(payload).finish())
+}
+
+pub fn custom_query_answer(transaction_id: i32, payload: Option<&[u8]>) -> Vec<u8> {
+    let mut packet = PacketWriter::new(serverbound::CUSTOM_QUERY_ANSWER);
+    packet.varint(transaction_id).bool(payload.is_some());
+    if let Some(bytes) = payload {
+        packet.bytes(bytes);
+    }
+    packet.finish()
+}
+
+pub fn read_custom_query(packet: &[u8]) -> Result<(i32, String, Vec<u8>), DecodeError> {
+    let mut reader = Reader::new(packet);
+    let id = reader.varint()?;
+    if id != clientbound::CUSTOM_QUERY {
+        return Err(DecodeError::UnknownPacket(id));
+    }
+    let transaction_id = reader.varint()?;
+    let channel = reader.utf(MAX_CHANNEL_LENGTH)?;
+    let payload = reader.rest().to_vec();
+    Ok((transaction_id, channel, payload))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_query_roundtrip() {
+        let packet = custom_query(42, "velocity:player_info", &[4]).expect("encode custom query");
+        let (tx_id, channel, payload) = read_custom_query(&packet).expect("decode custom query");
+        assert_eq!(tx_id, 42);
+        assert_eq!(channel, "velocity:player_info");
+        assert_eq!(payload, vec![4]);
+    }
+
+    #[test]
+    fn custom_query_answer_roundtrip_and_trailing_bytes_check() {
+        let some_packet = custom_query_answer(99, Some(&[1, 2, 3, 4]));
+        assert_eq!(
+            Serverbound::decode(&some_packet),
+            Ok(Serverbound::CustomQueryAnswer {
+                transaction_id: 99,
+                payload: Some(vec![1, 2, 3, 4]),
+            })
+        );
+
+        let none_packet = custom_query_answer(100, None);
+        assert_eq!(
+            Serverbound::decode(&none_packet),
+            Ok(Serverbound::CustomQueryAnswer {
+                transaction_id: 100,
+                payload: None,
+            })
+        );
+
+        let mut malformed_none = none_packet;
+        malformed_none.push(0xAA);
+        assert!(Serverbound::decode(&malformed_none).is_err());
+    }
 }
