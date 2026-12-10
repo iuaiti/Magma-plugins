@@ -84,6 +84,20 @@ fn define_trap_resource(
     }
 }
 
+fn record_instance_resources(
+    engine: &wasmtime::Engine,
+    inst_ty: &wasmtime::component::types::ComponentInstance,
+    seen_resources: &mut Vec<ResourceType>,
+) {
+    for (_, ext) in inst_ty.exports(engine) {
+        if let ComponentItem::Resource(rty) = ext.ty
+            && !seen_resources.contains(&rty)
+        {
+            seen_resources.push(rty);
+        }
+    }
+}
+
 /// Defines any unimplemented component imports as traps while preserving linked
 /// WASI P2 and implemented Pumpkin interfaces and any pre-registered stubs.
 pub fn define_unknown_imports_as_traps_preserving_wasi(
@@ -102,6 +116,17 @@ pub fn define_unknown_imports_as_traps_preserving_wasi(
     for (import_name, import_ty) in imports {
         if is_provided_wasi_p2(&import_name) || is_fully_implemented_pumpkin(&import_name, skip_ipc)
         {
+            match &import_ty {
+                ComponentItem::ComponentInstance(inst_ty) => {
+                    record_instance_resources(engine, inst_ty, &mut seen_resources);
+                }
+                ComponentItem::Resource(rty) => {
+                    if !seen_resources.contains(rty) {
+                        seen_resources.push(*rty);
+                    }
+                }
+                _ => {}
+            }
             continue;
         }
         match import_ty {
