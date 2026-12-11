@@ -3120,6 +3120,15 @@ const GROUPS: &[Group] = &[
         },
     },
     Group {
+        name: wild_mobs::CRACK_GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[players::OPERATOR],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            wild_mobs::compare(&wild_mobs::CRACK, vanilla, ours)
+        },
+    },
+    Group {
         name: wild_mobs::SPAWNING_GROUP,
         mode: Mode::Offline,
         whitelisted: &[players::OPERATOR],

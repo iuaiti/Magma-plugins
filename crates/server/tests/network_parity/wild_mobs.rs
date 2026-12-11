@@ -129,6 +129,7 @@ pub const TRADER_GROUP: &str = "wild-trader";
 pub const PROTECTOR_GROUP: &str = "wild-protector";
 pub const SUMMON_GROUP: &str = "wild-summon";
 pub const STOMP_GROUP: &str = "wild-stomp";
+pub const CRACK_GROUP: &str = "wild-crack";
 pub const SPAWNING_GROUP: &str = "wild-spawning";
 pub const LUSH_SPAWNING_GROUP: &str = "wild-lush-spawning";
 pub const NETHER_SPAWNING_GROUP: &str = "wild-nether-spawning";
@@ -149,7 +150,7 @@ pub struct Wild {
     script: Script,
 }
 
-pub const ALL: [&Wild; 104] = [&BEARS, &FOXES, &PANDAS, &CATS, &ENDERMEN, &SLIMES, &DROWNED, &RAIDERS, &UNDEAD, &FARM, &VILLAGE, &NETHER, &HERDS, &POND, &MEADOW, &SEA, &DARK, &RARE, &BRUTES, &SKY, &ODD, &WARDEN, &STEEDS, &SHELLS, &DEEP, &CASTERS, &CHORES, &WITHER, &WOLOLO, &RAID, &BEDTIME, &AMBUSH, &SUMMONERS, &FIRE, &GUSTS, &STARE, &ROAR, &DAYLIGHT, &SWARM, &FROST, &STATUES, &CUBS, &BERRIES, &CHARGE, &GOO, &BOARS, &HEALERS, &BLINK, &EGGS, &BELL, &VICTORY, &TRIDENT, &HOLD, &FADING, &TRUST, &SNEEZE, &GRUMPY, &LURE, &MIMIC, &BULLETS, &SHOULDER, &SPLIT, &CARAVAN, &CREEP, &SHY, &DREAD, &TOW, &VOLLEY, &BARTER, &BEG, &TONGUE, &SWOOP, &NAP, &HEXES, &GIFT, &HIVE, &RAM, &KILLER, &FLUTTER, &DIVE, &SNATCH, &FROGSPAWN, &MELEE, &DIG, &HEED, &SURFACE, &WORRIED, &STUCK, &PIKE, &CRAMPED, &HOP, &WINGS, &STRAFE, &SIEGE, &TRADER, &PROTECTOR, &SUMMON, &STOMP, &SPAWNING, &LUSH_SPAWNING, &NETHER_SPAWNING, &END_SPAWNING, &NOISE_SPAWNING, &NOISE_TICKS];
+pub const ALL: [&Wild; 105] = [&BEARS, &FOXES, &PANDAS, &CATS, &ENDERMEN, &SLIMES, &DROWNED, &RAIDERS, &UNDEAD, &FARM, &VILLAGE, &NETHER, &HERDS, &POND, &MEADOW, &SEA, &DARK, &RARE, &BRUTES, &SKY, &ODD, &WARDEN, &STEEDS, &SHELLS, &DEEP, &CASTERS, &CHORES, &WITHER, &WOLOLO, &RAID, &BEDTIME, &AMBUSH, &SUMMONERS, &FIRE, &GUSTS, &STARE, &ROAR, &DAYLIGHT, &SWARM, &FROST, &STATUES, &CUBS, &BERRIES, &CHARGE, &GOO, &BOARS, &HEALERS, &BLINK, &EGGS, &BELL, &VICTORY, &TRIDENT, &HOLD, &FADING, &TRUST, &SNEEZE, &GRUMPY, &LURE, &MIMIC, &BULLETS, &SHOULDER, &SPLIT, &CARAVAN, &CREEP, &SHY, &DREAD, &TOW, &VOLLEY, &BARTER, &BEG, &TONGUE, &SWOOP, &NAP, &HEXES, &GIFT, &HIVE, &RAM, &KILLER, &FLUTTER, &DIVE, &SNATCH, &FROGSPAWN, &MELEE, &DIG, &HEED, &SURFACE, &WORRIED, &STUCK, &PIKE, &CRAMPED, &HOP, &WINGS, &STRAFE, &SIEGE, &TRADER, &PROTECTOR, &SUMMON, &STOMP, &CRACK, &SPAWNING, &LUSH_SPAWNING, &NETHER_SPAWNING, &END_SPAWNING, &NOISE_SPAWNING, &NOISE_TICKS];
 
 pub const BEARS: Wild = Wild {
     group: BEARS_GROUP,
@@ -1769,6 +1770,40 @@ pub const STOMP: Wild = Wild {
     ],
     script: |session| play_acts_killing(session, &STOMP, STOMP_ACTS, STOMP_KILL),
 };
+
+pub const CRACK: Wild = Wild {
+    group: CRACK_GROUP,
+    scene: &[
+        "gamemode creative",
+        "time set midnight",
+        "difficulty normal",
+        "setblock 10 -60 12 minecraft:turtle_egg[eggs=1]",
+        "setblock 12 -60 12 minecraft:turtle_egg[eggs=1]",
+        "setblock 14 -60 12 minecraft:turtle_egg[eggs=1]",
+        "setblock 16 -60 12 minecraft:turtle_egg[eggs=1]",
+        "setblock 18 -60 12 minecraft:turtle_egg[eggs=2]",
+        "setblock 20 -60 12 minecraft:turtle_egg[eggs=3]",
+        "setblock 22 -60 12 minecraft:turtle_egg[eggs=4]",
+        "setblock 24 -60 12 minecraft:turtle_egg[eggs=4]",
+    ],
+    masked: None,
+    mobs: &[
+        r#"summon cow 10.5 -56 12.5 {UUID:[I;9,9,113,1],PersistenceRequired:1b,Tags:["wild"]}"#,
+        r#"summon cow 12.5 -56 12.5 {UUID:[I;9,9,113,2],PersistenceRequired:1b,Tags:["wild"]}"#,
+        r#"summon cow 14.5 -56 12.5 {UUID:[I;9,9,113,3],PersistenceRequired:1b,Tags:["wild"]}"#,
+        r#"summon cow 16.5 -56 12.5 {UUID:[I;9,9,113,4],PersistenceRequired:1b,Tags:["wild"]}"#,
+        r#"summon cow 18.5 -56 12.5 {UUID:[I;9,9,113,5],PersistenceRequired:1b,Tags:["wild"]}"#,
+        r#"summon cow 20.5 -56 12.5 {UUID:[I;9,9,113,6],PersistenceRequired:1b,Tags:["wild"]}"#,
+        r#"summon cow 22.5 -56 12.5 {UUID:[I;9,9,113,7],PersistenceRequired:1b,Tags:["wild"]}"#,
+        r#"summon cow 24.5 -56 12.5 {UUID:[I;9,9,113,8],PersistenceRequired:1b,Tags:["wild"]}"#,
+    ],
+    looks: &["execute if block 24 -60 12 minecraft:turtle_egg[eggs=4]", "execute if block 22 -60 12 minecraft:turtle_egg[eggs=4]"],
+    script: |session| play_acts_killing(session, &CRACK, CRACK_ACTS, CRACK_KILL),
+};
+
+const CRACK_TICKS: u64 = 60;
+const CRACK_KILL: &[&str] = &["kill @e[tag=wild]", "fill 10 -60 12 24 -60 12 minecraft:air"];
+const CRACK_ACTS: &[Act] = &[Act::Step(CRACK_TICKS), Act::Run(CRACK.looks)];
 
 const STOMP_TICKS: u64 = 200;
 const STOMP_KILL: &[&str] = &["kill @e[tag=wild]", "fill 9 -61 9 21 -56 21 minecraft:air", "fill 9 -61 9 21 -61 21 minecraft:grass_block"];
