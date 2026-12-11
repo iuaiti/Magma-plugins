@@ -3072,6 +3072,16 @@ const GROUPS: &[Group] = &[
         },
     },
     Group {
+        name: wild_mobs::SIEGE_GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[players::OPERATOR],
+        run: |pair| {
+            wild_mobs::set_up_far_spawning(pair, &wild_mobs::SIEGE_FAR);
+            let (vanilla, ours) = pair.addresses();
+            wild_mobs::compare(wild_mobs::SIEGE_FAR.wild, vanilla, ours)
+        },
+    },
+    Group {
         name: wild_mobs::SPAWNING_GROUP,
         mode: Mode::Offline,
         whitelisted: &[players::OPERATOR],

@@ -148,8 +148,9 @@ pub fn free_port() -> u16 {
     port
 }
 
-const VIEW_DISTANCES: [(&str, u8); 20] = [
+const VIEW_DISTANCES: [(&str, u8); 21] = [
     (wild_mobs::NOISE_SPAWNING_GROUP, wild_mobs::FAR_SPAWNING_DISTANCE),
+    (wild_mobs::SIEGE_GROUP, wild_mobs::FAR_SPAWNING_DISTANCE),
     (wild_mobs::NOISE_TICKS_GROUP, wild_mobs::FAR_SPAWNING_DISTANCE),
     (wild_mobs::NETHER_SPAWNING_GROUP, wild_mobs::FAR_SPAWNING_DISTANCE),
     (wild_mobs::END_SPAWNING_GROUP, wild_mobs::FAR_SPAWNING_DISTANCE),
@@ -186,7 +187,8 @@ pub fn settings(group: &str) -> String {
     format!("{}|{:?}|{managed}|{filtered}", view_distance(group), group_setting(group).map(|(_, properties, files)| (properties, files)))
 }
 type GroupSetting = (&'static str, &'static str, &'static [(&'static str, &'static str)]);
-const GROUP_SETTINGS: [GroupSetting; 9] = [
+const GROUP_SETTINGS: [GroupSetting; 10] = [
+    (wild_mobs::SIEGE_GROUP, wild_mobs::FAR_SPAWNING_PROPERTIES, &[]),
     (wild_mobs::NOISE_SPAWNING_GROUP, wild_mobs::FAR_SPAWNING_PROPERTIES, &[]),
     (wild_mobs::NOISE_TICKS_GROUP, wild_mobs::FAR_SPAWNING_PROPERTIES, &[]),
     (wild_mobs::NETHER_SPAWNING_GROUP, wild_mobs::FAR_SPAWNING_PROPERTIES, &[]),

@@ -124,6 +124,7 @@ pub const CRAMPED_GROUP: &str = "wild-cramped";
 pub const HOP_GROUP: &str = "wild-hop";
 pub const WINGS_GROUP: &str = "wild-wings";
 pub const STRAFE_GROUP: &str = "wild-strafe";
+pub const SIEGE_GROUP: &str = "wild-siege";
 pub const SPAWNING_GROUP: &str = "wild-spawning";
 pub const LUSH_SPAWNING_GROUP: &str = "wild-lush-spawning";
 pub const NETHER_SPAWNING_GROUP: &str = "wild-nether-spawning";
@@ -144,7 +145,7 @@ pub struct Wild {
     script: Script,
 }
 
-pub const ALL: [&Wild; 99] = [&BEARS, &FOXES, &PANDAS, &CATS, &ENDERMEN, &SLIMES, &DROWNED, &RAIDERS, &UNDEAD, &FARM, &VILLAGE, &NETHER, &HERDS, &POND, &MEADOW, &SEA, &DARK, &RARE, &BRUTES, &SKY, &ODD, &WARDEN, &STEEDS, &SHELLS, &DEEP, &CASTERS, &CHORES, &WITHER, &WOLOLO, &RAID, &BEDTIME, &AMBUSH, &SUMMONERS, &FIRE, &GUSTS, &STARE, &ROAR, &DAYLIGHT, &SWARM, &FROST, &STATUES, &CUBS, &BERRIES, &CHARGE, &GOO, &BOARS, &HEALERS, &BLINK, &EGGS, &BELL, &VICTORY, &TRIDENT, &HOLD, &FADING, &TRUST, &SNEEZE, &GRUMPY, &LURE, &MIMIC, &BULLETS, &SHOULDER, &SPLIT, &CARAVAN, &CREEP, &SHY, &DREAD, &TOW, &VOLLEY, &BARTER, &BEG, &TONGUE, &SWOOP, &NAP, &HEXES, &GIFT, &HIVE, &RAM, &KILLER, &FLUTTER, &DIVE, &SNATCH, &FROGSPAWN, &MELEE, &DIG, &HEED, &SURFACE, &WORRIED, &STUCK, &PIKE, &CRAMPED, &HOP, &WINGS, &STRAFE, &SPAWNING, &LUSH_SPAWNING, &NETHER_SPAWNING, &END_SPAWNING, &NOISE_SPAWNING, &NOISE_TICKS];
+pub const ALL: [&Wild; 100] = [&BEARS, &FOXES, &PANDAS, &CATS, &ENDERMEN, &SLIMES, &DROWNED, &RAIDERS, &UNDEAD, &FARM, &VILLAGE, &NETHER, &HERDS, &POND, &MEADOW, &SEA, &DARK, &RARE, &BRUTES, &SKY, &ODD, &WARDEN, &STEEDS, &SHELLS, &DEEP, &CASTERS, &CHORES, &WITHER, &WOLOLO, &RAID, &BEDTIME, &AMBUSH, &SUMMONERS, &FIRE, &GUSTS, &STARE, &ROAR, &DAYLIGHT, &SWARM, &FROST, &STATUES, &CUBS, &BERRIES, &CHARGE, &GOO, &BOARS, &HEALERS, &BLINK, &EGGS, &BELL, &VICTORY, &TRIDENT, &HOLD, &FADING, &TRUST, &SNEEZE, &GRUMPY, &LURE, &MIMIC, &BULLETS, &SHOULDER, &SPLIT, &CARAVAN, &CREEP, &SHY, &DREAD, &TOW, &VOLLEY, &BARTER, &BEG, &TONGUE, &SWOOP, &NAP, &HEXES, &GIFT, &HIVE, &RAM, &KILLER, &FLUTTER, &DIVE, &SNATCH, &FROGSPAWN, &MELEE, &DIG, &HEED, &SURFACE, &WORRIED, &STUCK, &PIKE, &CRAMPED, &HOP, &WINGS, &STRAFE, &SIEGE, &SPAWNING, &LUSH_SPAWNING, &NETHER_SPAWNING, &END_SPAWNING, &NOISE_SPAWNING, &NOISE_TICKS];
 
 pub const BEARS: Wild = Wild {
     group: BEARS_GROUP,
@@ -1616,6 +1617,59 @@ const STRAFE_ACTS: &[Act] = &[
     Act::Run(STRAFE.looks),
 ];
 
+pub const SIEGE: Wild = Wild {
+    group: SIEGE_GROUP,
+    scene: &["gamemode creative", "function siege:village", "gamerule advance_time true", "gamerule spawn_mobs true", "difficulty normal"],
+    masked: None,
+    mobs: &[
+        r#"summon villager 12.5 -60 8.5 {UUID:[I;9,9,108,1],PersistenceRequired:1b,Tags:["wild"]}"#,
+        r#"summon villager 41.5 -60 9.5 {UUID:[I;9,9,108,2],PersistenceRequired:1b,Tags:["wild"]}"#,
+        r#"summon cow -10.5 -60 -40.5 {UUID:[I;9,9,108,3],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow -8.5 -60 -40.5 {UUID:[I;9,9,108,4],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow -6.5 -60 -40.5 {UUID:[I;9,9,108,5],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow -4.5 -60 -40.5 {UUID:[I;9,9,108,6],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow -2.5 -60 -40.5 {UUID:[I;9,9,108,7],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow 0.5 -60 -40.5 {UUID:[I;9,9,108,8],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow 2.5 -60 -40.5 {UUID:[I;9,9,108,9],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow 4.5 -60 -40.5 {UUID:[I;9,9,108,10],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow 6.5 -60 -40.5 {UUID:[I;9,9,108,11],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow 8.5 -60 -40.5 {UUID:[I;9,9,108,12],NoAI:1b,Tags:["wild"]}"#,
+    ],
+    looks: &["execute if entity @e[type=zombie]", "execute if entity @e[type=villager]"],
+    script: |session| play_acts_ending(session, &SIEGE, SIEGE_ACTS, SIEGE_KILL, &[SIEGE_SETTLE]),
+};
+
+pub const SIEGE_FAR: FarSpawning = FarSpawning {
+    wild: &SIEGE,
+    entities: "world/dimensions/minecraft/overworld/entities",
+    forced: &["forceload add -48 -48 63 63"],
+    dimension: "minecraft:overworld",
+    chunks: [[-3, 3], [-3, 3]],
+};
+
+const SIEGE_SETTLE: &[&str] = &["fill -48 -64 -48 63 -64 63 minecraft:stone replace minecraft:bedrock", "save-all flush"];
+
+const DUSK_BEFORE_SIEGE: &[&str] = &["time set 17995"];
+const SIEGE_NIGHT_TICKS: u64 = 10;
+const SIEGE_TICKS: u64 = 80;
+const SIEGE_KILL: &[&str] = &["gamerule spawn_mobs false", "gamerule advance_time false", "kill @e[type=!player]", "function siege:clear"];
+const SIEGE_NIGHT: [Act; 2] = [Act::Run(DUSK_BEFORE_SIEGE), Act::Step(SIEGE_NIGHT_TICKS)];
+const SIEGE_ACTS: &[Act] = &[
+    Act::Step(SIEGE_TICKS),
+    SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1],
+    SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1],
+    SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1],
+    SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1],
+    SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1],
+    SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1],
+    SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1],
+    SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1],
+    SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1],
+    SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1], SIEGE_NIGHT[0], SIEGE_NIGHT[1],
+    Act::Step(SIEGE_TICKS),
+    Act::Run(SIEGE.looks),
+];
+
 pub const NAP: Wild = Wild {
     group: NAP_GROUP,
     scene: &["time set 1000", "gamemode creative", "fill 16 -57 16 26 -57 26 minecraft:stone"],
@@ -1883,6 +1937,10 @@ fn play_acts(session: &mut Session, wild: &Wild, acts: &[Act]) {
 }
 
 fn play_acts_killing(session: &mut Session, wild: &Wild, acts: &[Act], kill: &[&str]) {
+    play_acts_ending(session, wild, acts, kill, THAWED);
+}
+
+fn play_acts_ending(session: &mut Session, wild: &Wild, acts: &[Act], kill: &[&str], ending: &[&[&str]]) {
     session.transcript.confirm_teleports = true;
     session.transcript.hide_combat_end = true;
     session.transcript.masked_data = wild.masked;
@@ -1897,7 +1955,7 @@ fn play_acts_killing(session: &mut Session, wild: &Wild, acts: &[Act], kill: &[&
         }
     }
     kill_in_phase(session, summoned, kill);
-    for commands in THAWED {
+    for commands in ending {
         run(session, commands);
     }
 }
