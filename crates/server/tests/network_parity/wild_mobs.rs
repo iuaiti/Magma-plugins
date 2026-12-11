@@ -127,6 +127,7 @@ pub const STRAFE_GROUP: &str = "wild-strafe";
 pub const SIEGE_GROUP: &str = "wild-siege";
 pub const TRADER_GROUP: &str = "wild-trader";
 pub const PROTECTOR_GROUP: &str = "wild-protector";
+pub const SUMMON_GROUP: &str = "wild-summon";
 pub const SPAWNING_GROUP: &str = "wild-spawning";
 pub const LUSH_SPAWNING_GROUP: &str = "wild-lush-spawning";
 pub const NETHER_SPAWNING_GROUP: &str = "wild-nether-spawning";
@@ -147,7 +148,7 @@ pub struct Wild {
     script: Script,
 }
 
-pub const ALL: [&Wild; 102] = [&BEARS, &FOXES, &PANDAS, &CATS, &ENDERMEN, &SLIMES, &DROWNED, &RAIDERS, &UNDEAD, &FARM, &VILLAGE, &NETHER, &HERDS, &POND, &MEADOW, &SEA, &DARK, &RARE, &BRUTES, &SKY, &ODD, &WARDEN, &STEEDS, &SHELLS, &DEEP, &CASTERS, &CHORES, &WITHER, &WOLOLO, &RAID, &BEDTIME, &AMBUSH, &SUMMONERS, &FIRE, &GUSTS, &STARE, &ROAR, &DAYLIGHT, &SWARM, &FROST, &STATUES, &CUBS, &BERRIES, &CHARGE, &GOO, &BOARS, &HEALERS, &BLINK, &EGGS, &BELL, &VICTORY, &TRIDENT, &HOLD, &FADING, &TRUST, &SNEEZE, &GRUMPY, &LURE, &MIMIC, &BULLETS, &SHOULDER, &SPLIT, &CARAVAN, &CREEP, &SHY, &DREAD, &TOW, &VOLLEY, &BARTER, &BEG, &TONGUE, &SWOOP, &NAP, &HEXES, &GIFT, &HIVE, &RAM, &KILLER, &FLUTTER, &DIVE, &SNATCH, &FROGSPAWN, &MELEE, &DIG, &HEED, &SURFACE, &WORRIED, &STUCK, &PIKE, &CRAMPED, &HOP, &WINGS, &STRAFE, &SIEGE, &TRADER, &PROTECTOR, &SPAWNING, &LUSH_SPAWNING, &NETHER_SPAWNING, &END_SPAWNING, &NOISE_SPAWNING, &NOISE_TICKS];
+pub const ALL: [&Wild; 103] = [&BEARS, &FOXES, &PANDAS, &CATS, &ENDERMEN, &SLIMES, &DROWNED, &RAIDERS, &UNDEAD, &FARM, &VILLAGE, &NETHER, &HERDS, &POND, &MEADOW, &SEA, &DARK, &RARE, &BRUTES, &SKY, &ODD, &WARDEN, &STEEDS, &SHELLS, &DEEP, &CASTERS, &CHORES, &WITHER, &WOLOLO, &RAID, &BEDTIME, &AMBUSH, &SUMMONERS, &FIRE, &GUSTS, &STARE, &ROAR, &DAYLIGHT, &SWARM, &FROST, &STATUES, &CUBS, &BERRIES, &CHARGE, &GOO, &BOARS, &HEALERS, &BLINK, &EGGS, &BELL, &VICTORY, &TRIDENT, &HOLD, &FADING, &TRUST, &SNEEZE, &GRUMPY, &LURE, &MIMIC, &BULLETS, &SHOULDER, &SPLIT, &CARAVAN, &CREEP, &SHY, &DREAD, &TOW, &VOLLEY, &BARTER, &BEG, &TONGUE, &SWOOP, &NAP, &HEXES, &GIFT, &HIVE, &RAM, &KILLER, &FLUTTER, &DIVE, &SNATCH, &FROGSPAWN, &MELEE, &DIG, &HEED, &SURFACE, &WORRIED, &STUCK, &PIKE, &CRAMPED, &HOP, &WINGS, &STRAFE, &SIEGE, &TRADER, &PROTECTOR, &SUMMON, &SPAWNING, &LUSH_SPAWNING, &NETHER_SPAWNING, &END_SPAWNING, &NOISE_SPAWNING, &NOISE_TICKS];
 
 pub const BEARS: Wild = Wild {
     group: BEARS_GROUP,
@@ -1726,6 +1727,42 @@ pub const PROTECTOR: Wild = Wild {
     ],
     script: |session| play_acts_ending(session, &PROTECTOR, PROTECTOR_ACTS, PROTECTOR_KILL, &[PROTECTOR_SETTLE]),
 };
+
+pub const SUMMON: Wild = Wild {
+    group: SUMMON_GROUP,
+    scene: &[
+        "gamemode creative",
+        "difficulty normal",
+        "setblock 16 -60 8 minecraft:sculk_shrieker[can_summon=true]",
+        "setblock 18 -60 8 minecraft:sculk_sensor",
+    ],
+    masked: None,
+    mobs: &[],
+    looks: &[
+        "execute if entity @e[type=warden]",
+        "data get entity @e[type=warden,limit=1] Pos",
+        "data get entity @s warden_spawn_tracker.warning_level",
+    ],
+    script: |session| play_acts_killing(session, &SUMMON, SUMMON_ACTS, SUMMON_KILL),
+};
+
+const WARNING_TICKS: u64 = 240;
+const SUMMON_KILL: &[&str] = &["kill @e[type=warden]", "setblock 16 -60 8 minecraft:air", "setblock 18 -60 8 minecraft:air"];
+const SUMMON_ACTS: &[Act] = &[
+    Act::InPhase(r#"summon snowball 18.5 -57.5 8.5 {UUID:[I;9,9,111,1],Owner:[I;-982590778,288635462,-1486187044,-1744291595],Motion:[0.0d,-0.5d,0.0d]}"#),
+    Act::Step(WARNING_TICKS),
+    Act::Run(SUMMON.looks),
+    Act::InPhase(r#"summon snowball 18.5 -57.5 8.5 {UUID:[I;9,9,111,2],Owner:[I;-982590778,288635462,-1486187044,-1744291595],Motion:[0.0d,-0.5d,0.0d]}"#),
+    Act::Step(WARNING_TICKS),
+    Act::InPhase(r#"summon snowball 18.5 -57.5 8.5 {UUID:[I;9,9,111,3],Owner:[I;-982590778,288635462,-1486187044,-1744291595],Motion:[0.0d,-0.5d,0.0d]}"#),
+    Act::Step(WARNING_TICKS),
+    Act::Run(SUMMON.looks),
+    Act::InPhase(r#"summon snowball 18.5 -57.5 8.5 {UUID:[I;9,9,111,4],Owner:[I;-982590778,288635462,-1486187044,-1744291595],Motion:[0.0d,-0.5d,0.0d]}"#),
+    Act::Step(WARNING_TICKS),
+    Act::Run(SUMMON.looks),
+    Act::Step(WARNING_TICKS),
+    Act::Run(SUMMON.looks),
+];
 
 pub const PROTECTOR_FAR: FarSpawning = FarSpawning { wild: &PROTECTOR, ..SIEGE_FAR };
 
