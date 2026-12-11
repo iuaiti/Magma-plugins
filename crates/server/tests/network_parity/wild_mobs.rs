@@ -125,6 +125,7 @@ pub const HOP_GROUP: &str = "wild-hop";
 pub const WINGS_GROUP: &str = "wild-wings";
 pub const STRAFE_GROUP: &str = "wild-strafe";
 pub const SIEGE_GROUP: &str = "wild-siege";
+pub const TRADER_GROUP: &str = "wild-trader";
 pub const SPAWNING_GROUP: &str = "wild-spawning";
 pub const LUSH_SPAWNING_GROUP: &str = "wild-lush-spawning";
 pub const NETHER_SPAWNING_GROUP: &str = "wild-nether-spawning";
@@ -145,7 +146,7 @@ pub struct Wild {
     script: Script,
 }
 
-pub const ALL: [&Wild; 100] = [&BEARS, &FOXES, &PANDAS, &CATS, &ENDERMEN, &SLIMES, &DROWNED, &RAIDERS, &UNDEAD, &FARM, &VILLAGE, &NETHER, &HERDS, &POND, &MEADOW, &SEA, &DARK, &RARE, &BRUTES, &SKY, &ODD, &WARDEN, &STEEDS, &SHELLS, &DEEP, &CASTERS, &CHORES, &WITHER, &WOLOLO, &RAID, &BEDTIME, &AMBUSH, &SUMMONERS, &FIRE, &GUSTS, &STARE, &ROAR, &DAYLIGHT, &SWARM, &FROST, &STATUES, &CUBS, &BERRIES, &CHARGE, &GOO, &BOARS, &HEALERS, &BLINK, &EGGS, &BELL, &VICTORY, &TRIDENT, &HOLD, &FADING, &TRUST, &SNEEZE, &GRUMPY, &LURE, &MIMIC, &BULLETS, &SHOULDER, &SPLIT, &CARAVAN, &CREEP, &SHY, &DREAD, &TOW, &VOLLEY, &BARTER, &BEG, &TONGUE, &SWOOP, &NAP, &HEXES, &GIFT, &HIVE, &RAM, &KILLER, &FLUTTER, &DIVE, &SNATCH, &FROGSPAWN, &MELEE, &DIG, &HEED, &SURFACE, &WORRIED, &STUCK, &PIKE, &CRAMPED, &HOP, &WINGS, &STRAFE, &SIEGE, &SPAWNING, &LUSH_SPAWNING, &NETHER_SPAWNING, &END_SPAWNING, &NOISE_SPAWNING, &NOISE_TICKS];
+pub const ALL: [&Wild; 101] = [&BEARS, &FOXES, &PANDAS, &CATS, &ENDERMEN, &SLIMES, &DROWNED, &RAIDERS, &UNDEAD, &FARM, &VILLAGE, &NETHER, &HERDS, &POND, &MEADOW, &SEA, &DARK, &RARE, &BRUTES, &SKY, &ODD, &WARDEN, &STEEDS, &SHELLS, &DEEP, &CASTERS, &CHORES, &WITHER, &WOLOLO, &RAID, &BEDTIME, &AMBUSH, &SUMMONERS, &FIRE, &GUSTS, &STARE, &ROAR, &DAYLIGHT, &SWARM, &FROST, &STATUES, &CUBS, &BERRIES, &CHARGE, &GOO, &BOARS, &HEALERS, &BLINK, &EGGS, &BELL, &VICTORY, &TRIDENT, &HOLD, &FADING, &TRUST, &SNEEZE, &GRUMPY, &LURE, &MIMIC, &BULLETS, &SHOULDER, &SPLIT, &CARAVAN, &CREEP, &SHY, &DREAD, &TOW, &VOLLEY, &BARTER, &BEG, &TONGUE, &SWOOP, &NAP, &HEXES, &GIFT, &HIVE, &RAM, &KILLER, &FLUTTER, &DIVE, &SNATCH, &FROGSPAWN, &MELEE, &DIG, &HEED, &SURFACE, &WORRIED, &STUCK, &PIKE, &CRAMPED, &HOP, &WINGS, &STRAFE, &SIEGE, &TRADER, &SPAWNING, &LUSH_SPAWNING, &NETHER_SPAWNING, &END_SPAWNING, &NOISE_SPAWNING, &NOISE_TICKS];
 
 pub const BEARS: Wild = Wild {
     group: BEARS_GROUP,
@@ -1648,6 +1649,59 @@ pub const SIEGE_FAR: FarSpawning = FarSpawning {
 };
 
 const SIEGE_SETTLE: &[&str] = &["fill -48 -64 -48 63 -64 63 minecraft:stone replace minecraft:bedrock", "save-all flush"];
+
+pub const TRADER: Wild = Wild {
+    group: TRADER_GROUP,
+    scene: &["gamemode creative", "time set noon", "gamerule spawn_mobs true", "tick rate 1000"],
+    masked: None,
+    mobs: &[
+        r#"summon cow -10.5 -60 -40.5 {UUID:[I;9,9,109,1],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow -8.5 -60 -40.5 {UUID:[I;9,9,109,2],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow -6.5 -60 -40.5 {UUID:[I;9,9,109,3],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow -4.5 -60 -40.5 {UUID:[I;9,9,109,4],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow -2.5 -60 -40.5 {UUID:[I;9,9,109,5],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow 0.5 -60 -40.5 {UUID:[I;9,9,109,6],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow 2.5 -60 -40.5 {UUID:[I;9,9,109,7],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow 4.5 -60 -40.5 {UUID:[I;9,9,109,8],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow 6.5 -60 -40.5 {UUID:[I;9,9,109,9],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow 8.5 -60 -40.5 {UUID:[I;9,9,109,10],NoAI:1b,Tags:["wild"]}"#,
+    ],
+    looks: &[
+        "execute if entity @e[type=wandering_trader]",
+        "execute if entity @e[type=trader_llama]",
+        "data get entity @e[type=wandering_trader,limit=1] DespawnDelay",
+        "data get entity @e[type=wandering_trader,limit=1] wander_target",
+        "data get entity @e[type=wandering_trader,limit=1] Pos",
+    ],
+    script: |session| play_acts_ending(session, &TRADER, TRADER_ACTS, TRADER_KILL, &[TRADER_SETTLE]),
+};
+
+pub const TRADER_FAR: FarSpawning = FarSpawning {
+    wild: &TRADER,
+    entities: "world/dimensions/minecraft/overworld/entities",
+    forced: &["forceload add -64 -64 79 79"],
+    dimension: "minecraft:overworld",
+    chunks: [[-4, 4], [-4, 4]],
+};
+
+const TRADER_WAIT_TICKS: u64 = 2_000;
+const BEFORE_TRADER_TICKS: u64 = 1_990;
+const TRADER_ARRIVAL_TICKS: u64 = 20;
+const TRADER_WALK_TICKS: u64 = 300;
+const TRADER_KILL: &[&str] = &["gamerule spawn_mobs false", "kill @e[type=!player]"];
+const NORMAL_RATE: &[&str] = &["tick rate 20"];
+const TRADER_SETTLE: &[&str] = &["kill @e[type=item]", "fill -64 -64 -64 79 -64 79 minecraft:stone replace minecraft:bedrock", "save-all flush"];
+const TRADER_WAIT: Act = Act::Step(TRADER_WAIT_TICKS);
+const TRADER_ACTS: &[Act] = &[
+    TRADER_WAIT, TRADER_WAIT, TRADER_WAIT, TRADER_WAIT, TRADER_WAIT, TRADER_WAIT, TRADER_WAIT, TRADER_WAIT, TRADER_WAIT, TRADER_WAIT, TRADER_WAIT,
+    Act::Step(BEFORE_TRADER_TICKS),
+    Act::Run(TRADER.looks),
+    Act::Run(NORMAL_RATE),
+    Act::Step(TRADER_ARRIVAL_TICKS),
+    Act::Run(TRADER.looks),
+    Act::Step(TRADER_WALK_TICKS),
+    Act::Run(TRADER.looks),
+];
 
 const DUSK_BEFORE_SIEGE: &[&str] = &["time set 17995"];
 const SIEGE_NIGHT_TICKS: u64 = 10;
