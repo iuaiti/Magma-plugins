@@ -58,7 +58,7 @@ impl NoiseBasedAquifer {
         *self
             .surface_levels
             .entry(chunk_key(quantized_x, quantized_z))
-            .or_insert_with(|| floor_f32(samplers.sample(function, quantized_x, 0, quantized_z)))
+            .or_insert_with(|| samplers.state.column_level(samplers.ctx, function, [quantized_x, quantized_z]))
     }
 
     pub(super) fn compute_fluid(&mut self, samplers: &mut Samplers, [x, y, z]: [i32; 3]) -> FluidStatus {

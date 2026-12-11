@@ -74,6 +74,7 @@ pub struct ChunkMap {
     dirty: BTreeSet<ChunkPos>,
     can_generate: bool,
     recent: Cell<Option<(ChunkPos, Statuses)>>,
+    revision: u64,
 }
 
 impl ChunkMap {
@@ -105,6 +106,7 @@ impl ChunkMap {
             dirty: BTreeSet::new(),
             can_generate,
             recent: Cell::new(None),
+            revision: 1,
         }
     }
 
@@ -327,6 +329,15 @@ impl ChunkMap {
         !changes.is_empty()
     }
 
+    fn forget_recent(&mut self) {
+        self.recent.set(None);
+        self.revision += 1;
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     fn level_changed(&mut self, &LevelChange { pos, old, new }: &LevelChange) {
         let loaded = RULES.is_loaded(new);
         if !loaded && !RULES.is_loaded(old) {
@@ -335,12 +346,12 @@ impl ChunkMap {
         match self.holders.get_mut(&pos) {
             Some(holder) => {
                 holder.level = new;
-                self.recent.set(None);
                 holder.accessible_since_save |= RULES.is_full(new);
+                self.forget_recent();
             }
             None if loaded => {
                 self.holders.insert(pos, Holder::new(new));
-                self.recent.set(None);
+                self.forget_recent();
             }
             None => return,
         }
@@ -409,7 +420,7 @@ impl ChunkMap {
         self.drops.extend(busy);
         for pos in &idle {
             self.holders.remove(pos);
-            self.recent.set(None);
+            self.forget_recent();
             self.pending_full.remove(pos);
             self.task_order.remove(pos);
             self.demand_stale = true;

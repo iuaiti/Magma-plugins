@@ -2,7 +2,7 @@ mod afflictions;
 mod allay;
 mod alliance;
 mod allay_brain;
-mod block_particles;
+pub(in crate::game) mod block_particles;
 mod hearing;
 mod allay_interact;
 mod allay_view;

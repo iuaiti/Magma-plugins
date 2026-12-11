@@ -317,19 +317,20 @@ impl Game {
     }
 
     pub(super) fn send_entity_changes(&mut self, level: usize) {
+        let minecart_steps = self.experimental_carts();
         for entity in self.tracked_ids(level) {
             let Some(tracked) = self.sights[level].entities.get(&entity) else {
                 continue;
             };
-            let (owner, section_changed, [x, _, z]) = (tracked.owner, tracked.section_changed, tracked.last_section);
+            let (owner, section_changed, [x, _, z], tick_count) = (tracked.owner, tracked.section_changed, tracked.last_section, tracked.synced.tick_count());
             let Some((_, needs_sync)) = self.placement_of(level, entity, owner) else {
                 continue;
             };
             if section_changed || needs_sync || self.entity_ticking(level, (x, z)) {
-                self.send_changes(level, entity);
-                if let Some(tracked) = self.sights[level].entities.get_mut(&entity) {
-                    tracked.section_changed = false;
+                if owner == Owner::Entity {
+                    self.tick_framed_map(level, entity, tick_count);
                 }
+                self.send_changes(level, entity, minecart_steps);
             }
         }
     }
@@ -456,12 +457,7 @@ impl Game {
         }
     }
 
-    fn send_changes(&mut self, level: usize, entity: i32) {
-        if let Some(tracked) = self.sights[level].entities.get(&entity).filter(|tracked| tracked.owner == Owner::Entity) {
-            let tick_count = tracked.synced.tick_count();
-            self.tick_framed_map(level, entity, tick_count);
-        }
-        let minecart_steps = self.experimental_carts();
+    fn send_changes(&mut self, level: usize, entity: i32, minecart_steps: bool) {
         let Game {
             sights,
             peers,
@@ -472,6 +468,7 @@ impl Game {
         let Some(tracked) = sights[level].entities.get_mut(&entity) else {
             return;
         };
+        tracked.section_changed = false;
         let (stepped, riding) = match tracked.owner {
             Owner::Player(owner) => (true, player_riding(&entities[level], peers, owner)),
             Owner::Entity => match entities[level].get(entity) {

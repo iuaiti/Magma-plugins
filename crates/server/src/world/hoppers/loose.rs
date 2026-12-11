@@ -8,7 +8,7 @@ use super::super::Level;
 use super::super::blocks::Pos;
 use super::super::interaction::is_true;
 use super::inventory::Inventory;
-use super::{ENABLED, MOVE_ITEM_SPEED};
+use super::{ENABLED, MOVE_ITEM_SPEED, Through, Transfer};
 use crate::physics::Aabb;
 
 const SUCK_BOTTOM: f64 = 11.0 / 16.0;
@@ -79,23 +79,23 @@ impl Level {
         left
     }
 
-    pub(super) fn try_move_items(&mut self, pos: Pos, state: BlockState, pull: impl FnOnce(&mut Level, Inventory) -> bool) -> bool {
+    pub(super) fn try_move_items(&mut self, pos: Pos, state: BlockState, pull: impl FnMut(&mut Level, Inventory) -> bool) -> bool {
         if self.hopper_at(pos).is_none_or(|hopper| hopper.cooldown > 0) || !is_true(state, ENABLED) {
             return false;
         }
         let Some(own) = self.inventory_at(pos) else {
             return false;
         };
-        self.move_items(pos, own, state, pull)
+        self.move_items(pos, own, state, Through(pull))
     }
 
-    pub(super) fn move_items(&mut self, pos: Pos, own: Inventory, state: BlockState, pull: impl FnOnce(&mut Level, Inventory) -> bool) -> bool {
+    pub(super) fn move_items(&mut self, pos: Pos, own: Inventory, state: BlockState, mut transfer: impl Transfer) -> bool {
         let mut changed = false;
-        if !self.inventory_empty(own) {
-            changed = self.eject_items(own, state);
+        if !transfer.empty(self, own) {
+            changed = transfer.eject(self, own, state);
         }
-        if !self.hopper_full(own) {
-            changed |= pull(self, own);
+        if !transfer.full(self, own) {
+            changed |= transfer.pull(self, own);
         }
         if changed {
             if let Some(hopper) = self.hopper_mut(pos) {

@@ -7,6 +7,9 @@ use crate::physics::Aabb;
 use crate::world::{Level, Slot};
 use crate::world::blocks::Pos;
 use crate::world::chunk_map::FullStatus;
+use crate::world::recall::Recall;
+
+pub type FluidMemo = Option<Box<Recall<(Pos, Pos), bool>>>;
 
 const BLOCKS_FLUID_FLOW: &str = "minecraft:blocks_fluid_flow";
 const ICE_BLOCKS: [&str; 2] = ["minecraft:ice", "minecraft:frosted_ice"];
@@ -202,7 +205,7 @@ impl Level {
         has_fluid
     }
 
-    pub fn update_fluid_contact(&self, contact: &mut FluidContact, area: Option<(&Aabb, f64)>, eye: [f64; 3], with_current: bool) -> bool {
+    pub fn update_fluid_contact(&self, contact: &mut FluidContact, area: Option<(&Aabb, f64)>, eye: [f64; 3], with_current: bool, memo: &mut FluidMemo) -> bool {
         contact.begin();
         let Some((area, entity_y)) = area else {
             return false;
@@ -210,7 +213,8 @@ impl Level {
         let low = area.min.map(|axis| axis.floor() as i32);
         let high = area.max.map(|axis| axis.ceil() as i32 - 1);
         let eye_block = [eye[0].floor() as i32, eye[2].floor() as i32];
-        if !self.has_fluid_and_loaded([low[0] - 1, low[1], low[2] - 1], [high[0] + 1, high[1], high[2] + 1]) {
+        let around = ([low[0] - 1, low[1], low[2] - 1], [high[0] + 1, high[1], high[2] + 1]);
+        if !self.recall(memo, around, || self.has_fluid_and_loaded(around.0, around.1)) {
             return false;
         }
         let mut any = false;

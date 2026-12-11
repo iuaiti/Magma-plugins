@@ -22,6 +22,14 @@ pub struct BlockCollisions<'a, G: CollisionGetter> {
     size: [i64; 3],
     cursor: [i64; 3],
     cached: CachedChunk<G>,
+    walk: Walk,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Walk {
+    Fresh,
+    Every,
+    Inner,
 }
 
 impl<'a, G: CollisionGetter> BlockCollisions<'a, G> {
@@ -38,7 +46,41 @@ impl<'a, G: CollisionGetter> BlockCollisions<'a, G> {
             size,
             cursor: [0; 3],
             cached: None,
+            walk: Walk::Fresh,
         }
+    }
+
+    fn narrow(&mut self) {
+        let high = [0, 1, 2].map(|axis| i64::from(self.origin[axis]) + self.size[axis] - 1);
+        let one_section = (0..3).all(|axis| i64::from(self.origin[axis] >> 4) == high[axis] >> 4);
+        self.walk = Walk::Every;
+        if !one_section {
+            return;
+        }
+        let chunk = self.chunk(self.origin[0], self.origin[2]);
+        match chunk.map_or(SectionShapes::Air, |chunk| chunk.section_shapes(self.origin[1])) {
+            SectionShapes::Air => self.cursor[2] = self.size[2],
+            SectionShapes::Plain => {
+                self.walk = Walk::Inner;
+                self.origin = self.origin.map(|axis| axis + 1);
+                self.size = self.size.map(|axis| axis - 2);
+            }
+            SectionShapes::Any => {}
+        }
+    }
+
+    fn collide(&self, chunk: G::Chunk, pos: [i32; 3]) -> Option<([i32; 3], VoxelShape)> {
+        let state = chunk.block_state(pos);
+        if collision_always_empty(state) {
+            return None;
+        }
+        let shape = self.context.collision_shape(state, &self.getter, pos);
+        if shape.is_block() {
+            let corner = pos.map(f64::from);
+            return self.entity.area().intersects(&Aabb { min: corner, max: corner.map(|value| value + 1.0) }).then(|| (pos, shape.moved_to_block(pos)));
+        }
+        let moved = shape.moved_to_block(pos);
+        (!moved.is_empty() && self.entity.overlaps(&moved)).then_some((pos, moved))
     }
 
     fn chunk(&mut self, x: i32, z: i32) -> Option<G::Chunk> {
@@ -75,9 +117,22 @@ impl<G: CollisionGetter> Iterator for BlockCollisions<'_, G> {
     type Item = ([i32; 3], VoxelShape);
 
     fn next(&mut self) -> Option<Self::Item> {
+        if self.walk == Walk::Fresh {
+            self.narrow();
+        }
         while self.cursor[2] < self.size[2] {
             let local = self.cursor;
             let pos = [0, 1, 2].map(|axis| self.origin[axis] + local[axis] as i32);
+            if self.walk == Walk::Inner {
+                self.advance();
+                let Some((_, Some(chunk))) = self.cached else {
+                    continue;
+                };
+                match self.collide(chunk, pos) {
+                    Some(found) => return Some(found),
+                    None => continue,
+                }
+            }
             let chunk = self.chunk(pos[0], pos[2]);
             let shapes = chunk.map_or(SectionShapes::Air, |chunk| chunk.section_shapes(pos[1]));
             let border_row = (1..3).any(|axis| local[axis] == 0 || local[axis] == self.size[axis] - 1);
@@ -99,20 +154,8 @@ impl<G: CollisionGetter> Iterator for BlockCollisions<'_, G> {
             if kind == FACE && !state.has_large_collision_shape() || kind == EDGE && state.block() != tuning().moving_piston {
                 continue;
             }
-            if collision_always_empty(state) {
-                continue;
-            }
-            let shape = self.context.collision_shape(state, &self.getter, pos);
-            if shape.is_block() {
-                let corner = pos.map(f64::from);
-                if self.entity.area().intersects(&Aabb { min: corner, max: corner.map(|value| value + 1.0) }) {
-                    return Some((pos, shape.moved_to_block(pos)));
-                }
-                continue;
-            }
-            let moved = shape.moved_to_block(pos);
-            if !moved.is_empty() && self.entity.overlaps(&moved) {
-                return Some((pos, moved));
+            if let Some(found) = self.collide(chunk, pos) {
+                return Some(found);
             }
         }
         None

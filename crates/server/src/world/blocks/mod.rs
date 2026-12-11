@@ -408,21 +408,37 @@ impl Level {
     }
 
     pub fn update_neighbour_for_output_signal(&mut self, pos: Pos, block: Block) {
+        let quiet = self.no_comparators_beside(pos);
+        self.update_output_signal_neighbours(pos, block, quiet);
+    }
+
+    pub(in crate::world) fn update_output_signal_neighbours(&mut self, pos: Pos, block: Block, quiet: bool) {
+        let own = (pos[0] >> 4, pos[2] >> 4);
         for direction in HORIZONTAL {
             let beside = direction.relative(pos);
+            let behind = direction.relative(beside);
+            if quiet && (behind[0] >> 4, behind[2] >> 4) == own && self.chunk_reads.knows(own) {
+                continue;
+            }
             let Some(state) = self.loaded_block(beside) else {
                 continue;
             };
             if state.block() == *COMPARATOR {
                 self.neighbor_changed(state, beside, block);
             } else if self.redstone_conductor(state, beside) {
-                let behind = direction.relative(beside);
                 let state = self.block(behind);
                 if state.block() == *COMPARATOR {
                     self.neighbor_changed(state, behind, block);
                 }
             }
         }
+    }
+
+    fn no_comparators_beside(&self, pos: Pos) -> bool {
+        let Some(Slot::Loaded { chunk, .. }) = self.chunks.get(&(pos[0] >> 4, pos[2] >> 4)) else {
+            return false;
+        };
+        no_comparators_at(chunk, pos[1])
     }
 
     pub fn send_block_updated(&mut self, pos: Pos) {
@@ -456,4 +472,8 @@ impl Level {
             from_actor,
         });
     }
+}
+
+pub(in crate::world) fn no_comparators_at(chunk: &Chunk, y: i32) -> bool {
+    usize::try_from((y - chunk.min_y) >> 4).ok().and_then(|index| chunk.sections.get(index)).is_some_and(|section| !section.has_comparators())
 }

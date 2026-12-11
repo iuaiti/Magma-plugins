@@ -231,6 +231,7 @@ mod login;
 mod far_structures;
 mod locate;
 mod loot;
+mod angling;
 mod fishing;
 mod mobs;
 mod turtles;
@@ -361,6 +362,7 @@ mod splashes;
 mod spread;
 mod stance;
 mod startup_properties;
+mod tick_kick;
 mod status;
 mod stepping;
 mod stepped_blocks;
@@ -1254,6 +1256,15 @@ const GROUPS: &[Group] = &[
         run: |pair| {
             let (vanilla, ours) = pair.addresses();
             fishing::compare(vanilla, ours)
+        },
+    },
+    Group {
+        name: angling::GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[players::OPERATOR],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            angling::compare(vanilla, ours)
         },
     },
     Group {
@@ -2988,6 +2999,51 @@ const GROUPS: &[Group] = &[
         },
     },
     Group {
+        name: wild_mobs::SURFACE_GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[players::OPERATOR],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            wild_mobs::compare(&wild_mobs::SURFACE, vanilla, ours)
+        },
+    },
+    Group {
+        name: wild_mobs::WORRIED_GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[players::OPERATOR],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            wild_mobs::compare(&wild_mobs::WORRIED, vanilla, ours)
+        },
+    },
+    Group {
+        name: wild_mobs::STUCK_GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[players::OPERATOR],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            wild_mobs::compare(&wild_mobs::STUCK, vanilla, ours)
+        },
+    },
+    Group {
+        name: wild_mobs::PIKE_GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[players::OPERATOR],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            wild_mobs::compare(&wild_mobs::PIKE, vanilla, ours)
+        },
+    },
+    Group {
+        name: wild_mobs::CRAMPED_GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[players::OPERATOR],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            wild_mobs::compare(&wild_mobs::CRAMPED, vanilla, ours)
+        },
+    },
+    Group {
         name: wild_mobs::SPAWNING_GROUP,
         mode: Mode::Offline,
         whitelisted: &[players::OPERATOR],
@@ -3869,6 +3925,15 @@ const GROUPS: &[Group] = &[
         run: |pair| {
             let (vanilla, ours) = pair.addresses();
             configuration_tasks::compare(vanilla, ours)
+        },
+    },
+    Group {
+        name: tick_kick::GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            tick_kick::compare(vanilla, ours)
         },
     },
     Group {

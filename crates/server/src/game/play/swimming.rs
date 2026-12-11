@@ -1,10 +1,11 @@
 use crate::outbox::Outbox;
 use calcite_random::RandomSource;
 
-use super::body::{Afflicted, Bearing, Immersion, Physique};
-use super::{PlayListener, SPECTATOR};
+use super::body::{Afflicted, Bearing, Immersion, Physique, Place};
+use crate::game::entities::mob::block_particles::body_particle_draws;
+use super::{PlayListener, Pose, SPECTATOR};
 use crate::game::Shared;
-use crate::game::entities::wetness::splash_volume;
+use crate::game::entities::wetness::{draw_splash_particles, splash_volume};
 
 const SPLASH: &str = "minecraft:entity.player.splash";
 const SPLASH_EVENT: &str = "minecraft:splash";
@@ -51,9 +52,18 @@ impl PlayListener {
     }
 
     pub(super) fn tick_fluids(&mut self, shared: &Shared, commands: &Outbox) {
+        self.sprint_particle_draws(shared);
         self.situated(shared, commands, |movement, situation| movement.update_fluid_interaction(situation));
         self.play_splash(shared);
         self.update_swimming(shared);
+    }
+
+    fn sprint_particle_draws(&mut self, shared: &Shared) {
+        if !self.entity_data.sprinting() || self.in_water() || self.in_lava() || self.game_mode == SPECTATOR || self.entity_data.pose() == Pose::Crouching || !self.alive() {
+            return;
+        }
+        let place = Place { world: &shared.world, level: self.level, size: self.dimensions(shared) };
+        body_particle_draws(&self.movement.body, &mut self.random, &place);
     }
 
     pub(super) fn play_splash(&mut self, shared: &Shared) {
@@ -66,6 +76,8 @@ impl PlayListener {
         let volume = splash_volume(delta);
         let sound = if volume < HIGH_SPEED { SPLASH } else { HIGH_SPEED_SPLASH };
         let pitch = 1.0 + (self.random.next_float() - self.random.next_float()) * PITCH_SPREAD;
+        let width = self.dimensions(shared).width;
+        draw_splash_particles(&mut self.random, width);
         self.play_sound_to_others(sound, volume, pitch, shared);
         self.vibrate(SPLASH_EVENT);
     }

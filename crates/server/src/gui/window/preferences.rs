@@ -1,23 +1,26 @@
 use std::fs;
 use std::io::ErrorKind;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use eframe::egui::{self, Align, Align2, Layout, RichText, Slider};
 
-use super::buttons;
+use super::{buttons, performance};
 use crate::gui::settings::{GuiSettings, Preferences};
 use super::theme::Theme;
+use crate::performance::Performance;
 
 const PERCENT: f64 = 100.0;
 
 pub struct Store {
     path: PathBuf,
     current: Preferences,
+    performance: Arc<Performance>,
     open: bool,
 }
 
 impl Store {
-    pub fn load(settings: &GuiSettings) -> Store {
+    pub fn load(settings: &GuiSettings, performance: Arc<Performance>) -> Store {
         let path = PathBuf::from(&settings.preferences_file);
         let defaults = settings.preferences.clone();
         let current = match fs::read_to_string(&path) {
@@ -34,7 +37,7 @@ impl Store {
                 defaults
             }
         };
-        Store { path, current, open: false }
+        Store { path, current, performance, open: false }
     }
 
     pub fn current(&self) -> &Preferences {
@@ -76,6 +79,8 @@ impl Store {
                     .custom_parser(|text| text.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect::<String>().parse::<f64>().ok().map(|percent| percent / PERCENT))
                     .text(&texts.text_size);
                 ui.add(slider);
+                ui.add_space(gap / 2.0);
+                performance::show(ui, theme, settings, &self.performance);
             });
         self.open = open;
         if next == self.current {

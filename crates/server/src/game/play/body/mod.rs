@@ -20,7 +20,8 @@ use calcite_physics::{CollisionContext, SUPPORT_OFFSET};
 use calcite_world::SavedPlayer;
 
 use super::relative::Relatives;
-use crate::physics::{Aabb, Dimensions, Movement, find_supporting_block};
+use crate::world::fluids::FluidMemo;
+use crate::physics::{Aabb, CollideMemo, Dimensions, Movement, SupportMemo, WallMemo, find_supporting_block, remembered_supporting_block};
 use crate::world::World;
 
 pub use moving::view_vector;
@@ -102,6 +103,10 @@ pub struct Body {
     wall_impact: Option<f32>,
     piston: piston::PistonDeltas,
     last_climbable: Cell<Option<[i32; 3]>>,
+    support_memo: SupportMemo,
+    collide_memo: CollideMemo,
+    pub(crate) wall_memo: WallMemo,
+    pub(super) fluid_memo: FluidMemo,
 }
 
 impl Body {
@@ -145,6 +150,10 @@ impl Body {
             colliders: Vec::new(),
             piston: piston::PistonDeltas::default(),
             last_climbable: Cell::new(None),
+            support_memo: None,
+            collide_memo: None,
+            wall_memo: None,
+            fluid_memo: None,
             fall_rule: FallRule::Landing,
             remote: false,
         }
@@ -177,6 +186,10 @@ impl Body {
             colliders: Vec::new(),
             piston: piston::PistonDeltas::default(),
             last_climbable: Cell::new(None),
+            support_memo: None,
+            collide_memo: None,
+            wall_memo: None,
+            fluid_memo: None,
             fall_rule: FallRule::Landing,
             remote: false,
         }
@@ -336,7 +349,7 @@ impl Body {
             [area.min[X], area.min[Y] - SUPPORT_PROBE, area.min[Z]],
             [area.max[X], area.min[Y], area.max[Z]],
         );
-        let mut support = find_supporting_block(place.world, place.level, context, probe, self.position);
+        let mut support = remembered_supporting_block(place.world, place.level, context, probe, self.position, &mut self.support_memo);
         if support.is_some() || self.on_ground_no_blocks {
             self.support = support;
         } else if let Some(movement) = movement {

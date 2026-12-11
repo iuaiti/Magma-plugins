@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 
 const CACHED: usize = 4;
+const TRACED: usize = 8;
 
 type ChunkPos = (i32, i32);
 
@@ -14,10 +15,59 @@ pub struct ChunkReads {
     attempted: RefCell<Vec<ChunkPos>>,
     muted: Cell<bool>,
     stale: Cell<bool>,
+    tracing: Cell<bool>,
+    trace: RefCell<Trace>,
+    trace_muted: Cell<bool>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Read {
+    Touch(ChunkPos),
+    Peek(ChunkPos, bool),
+    Miss(ChunkPos),
+}
+
+#[derive(Clone, Copy)]
+pub struct Trace {
+    reads: [Option<Read>; TRACED],
+    exact: bool,
+}
+
+impl Default for Trace {
+    fn default() -> Trace {
+        Trace::new()
+    }
+}
+
+impl Trace {
+    fn new() -> Trace {
+        Trace { reads: [None; TRACED], exact: true }
+    }
+
+    fn note(&mut self, read: Read, steady: bool) {
+        self.exact &= steady;
+        let used = self.reads.iter().take_while(|slot| slot.is_some()).count();
+        if used > 0 && self.reads[used - 1] == Some(read) {
+            return;
+        }
+        match self.reads.get_mut(used) {
+            Some(slot) => *slot = Some(read),
+            None => self.exact = false,
+        }
+    }
+
+    pub fn exact(&self) -> bool {
+        self.exact
+    }
+
+    pub fn reads(&self) -> impl Iterator<Item = Read> + '_ {
+        self.reads.iter().map_while(|read| *read)
+    }
 }
 
 impl ChunkReads {
     pub fn touch(&self, pos: ChunkPos, below_full: impl FnOnce() -> bool) {
+        self.note(Read::Touch(pos));
         if self.newest.get() == Some(pos) {
             return;
         }
@@ -49,8 +99,39 @@ impl ChunkReads {
     }
 
     pub fn peek(&self, pos: ChunkPos, present: bool) {
+        self.note(Read::Peek(pos, present));
         if !self.cached(|(cached, _)| cached == pos) {
             self.store(pos, present);
+        }
+    }
+
+    pub fn traced<T>(&self, read: impl FnOnce() -> T) -> (T, Trace) {
+        let outer_tracing = self.tracing.replace(true);
+        let outer = self.trace.replace(Trace::new());
+        let outer_muted = self.trace_muted.replace(self.muted.get());
+        let value = read();
+        let trace = self.trace.replace(outer);
+        let inner_muted = self.trace_muted.replace(outer_muted);
+        self.tracing.set(outer_tracing);
+        if outer_tracing {
+            let mut outer = self.trace.borrow_mut();
+            for read in trace.reads() {
+                outer.note(read, inner_muted == outer_muted);
+            }
+            outer.exact &= trace.exact;
+        }
+        (value, trace)
+    }
+
+    pub fn volatile(&self) {
+        if self.tracing.get() {
+            self.trace.borrow_mut().exact = false;
+        }
+    }
+
+    fn note(&self, read: Read) {
+        if self.tracing.get() {
+            self.trace.borrow_mut().note(read, self.muted.get() == self.trace_muted.get());
         }
     }
 
@@ -84,6 +165,7 @@ impl ChunkReads {
     }
 
     pub fn miss(&self, pos: ChunkPos) {
+        self.note(Read::Miss(pos));
         if self.recording.get() && self.missed.get().is_none() && !self.attempted.borrow().contains(&pos) {
             self.missed.set(Some(pos));
         }

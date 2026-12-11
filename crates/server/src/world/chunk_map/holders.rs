@@ -131,7 +131,7 @@ impl ChunkMap {
         }
         let holder = self.holders.get_mut(&pos).expect("checked above");
         holder.promoted = if ready { FullStatus::Full } else { FullStatus::Inaccessible };
-        self.recent.set(None);
+        self.forget_recent();
         if ready {
             self.levelled.push(pos);
             self.confirm(pos, FullStatus::Full);
@@ -176,7 +176,7 @@ impl ChunkMap {
             return;
         }
         self.holders.get_mut(&pos).expect("checked above").promoted = now;
-        self.recent.set(None);
+        self.forget_recent();
         if now >= FullStatus::BlockTicking && was < FullStatus::BlockTicking {
             self.ready.push(pos);
             self.ticking_reached(pos);

@@ -3,7 +3,7 @@ use calcite_nbt::{Compound, Tag};
 use calcite_worldgen::blending::OldArea;
 use calcite_worldgen::block_entity::BlockEntity;
 use calcite_worldgen::ticks::{Tick, Ticks};
-use calcite_worldgen::chunk::{SECTION_BIOMES, SectionPalette};
+use calcite_worldgen::chunk::{NARROW_BITS, SECTION_BIOMES, SECTION_BLOCKS, SectionPalette};
 use calcite_worldgen::{Biome, BlockBiomes, ChunkBiomes, ChunkStatus as RawStatus, HeightmapKind, ProtoChunk};
 use calcite_world::{Container, ContainerKind, HeightPacking, Palette, biome_registry, ceil_log2};
 
@@ -27,7 +27,12 @@ impl Draft {
         for (index, section) in chunk.sections.iter().enumerate() {
             let blocks = &section.blocks;
             match &blocks.palette {
-                Palette::Single(value) => raw.load_section_blocks(index, vec![block_state(*value)], 0, |_| 0),
+                Palette::Single(value) => raw.load_section_ids(index, vec![block_state(*value)], 0, Box::new([0; SECTION_BLOCKS])),
+                Palette::Indirect(entries) if blocks.bits <= NARROW_BITS => {
+                    let mut ids = Box::new([0; SECTION_BLOCKS]);
+                    blocks.unpack_ids_into(&mut ids[..]);
+                    raw.load_section_ids(index, entries.iter().map(|&id| block_state(id)).collect(), blocks.bits, ids)
+                }
                 Palette::Indirect(entries) => {
                     raw.load_section_blocks(index, entries.iter().map(|&id| block_state(id)).collect(), blocks.bits, |slot| blocks.id_at(slot))
                 }
@@ -84,6 +89,12 @@ impl Draft {
         let block_bits = ceil_log2(BlockState::count());
         for (index, section) in proto.chunk.sections.iter_mut().enumerate() {
             let source = raw.section(index);
+            if raw.biomes_filled() {
+                section.biomes = biome_container(source.biomes());
+            }
+            if !source.written() {
+                continue;
+            }
             section.replace_blocks(match source.palette() {
                 SectionPalette::Air => Container::single(u32::from(BlockState::AIR.id())),
                 SectionPalette::Narrow { palette, bits: 0, .. } => Container::single(u32::from(palette[0].id())),
@@ -97,9 +108,6 @@ impl Draft {
                     Container::from_ids(ContainerKind::Blocks, Palette::Global, block_bits, |slot| u32::from(states[slot].id()))
                 }
             });
-            if raw.biomes_filled() {
-                section.biomes = biome_container(source.biomes());
-            }
         }
         proto.noise_biomes = raw.noise_biomes().map(noise_containers);
         if proto.status >= ChunkStatus::Terrain {

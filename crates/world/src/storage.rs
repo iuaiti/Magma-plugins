@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
-use calcite_anvil::{Compression, HeaderProblem, RegionError, RegionFile};
+use calcite_anvil::{Compression, DEFAULT_DEFLATE_LEVEL, HeaderProblem, RegionError, RegionFile};
 use calcite_nbt::{Accounter, Compound, Oversized, read_named, write_named};
 
 const MAX_OPEN_REGIONS: usize = 256;
@@ -38,6 +38,7 @@ pub struct ChunkStorage {
     header_problems: Option<Vec<(PathBuf, HeaderProblem)>>,
     oversized: Vec<Oversized>,
     mixed_streams: bool,
+    deflate_level: u8,
 }
 
 pub enum ReadFailure {
@@ -53,6 +54,7 @@ impl ChunkStorage {
             header_problems: None,
             oversized: Vec::new(),
             mixed_streams: false,
+            deflate_level: DEFAULT_DEFLATE_LEVEL,
         }
     }
 
@@ -63,7 +65,12 @@ impl ChunkStorage {
             header_problems: Some(Vec::new()),
             oversized: Vec::new(),
             mixed_streams: false,
+            deflate_level: DEFAULT_DEFLATE_LEVEL,
         }
+    }
+
+    pub fn set_deflate_level(&mut self, level: u8) {
+        self.deflate_level = level;
     }
 
     pub fn read(&mut self, x: i32, z: i32) -> Result<Option<Compound>, String> {
@@ -106,8 +113,9 @@ impl ChunkStorage {
     pub fn write(&mut self, x: i32, z: i32, chunk: &Compound) -> Result<(), String> {
         let mut bytes = Vec::new();
         self.oversized.extend(write_named(chunk, &mut bytes));
+        let deflate_level = self.deflate_level;
         let region = self.region(x, z, true)?.expect("created on demand");
-        region.write_chunk(x, z, &bytes).map_err(|error| error.to_string())?;
+        region.write_chunk_at(x, z, &bytes, deflate_level).map_err(|error| error.to_string())?;
         synced(region)
     }
 

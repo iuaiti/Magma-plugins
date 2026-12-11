@@ -118,7 +118,7 @@ pub fn run(config: &Config, universe: &Path, session: SessionLock, test_run: Hea
     let (sender, received) = mpsc::channel();
     let events = EventSender::new(sender, wake.clone());
     let distances = Distances { view: properties.view_distance, simulation: properties.simulation_distance };
-    let world = match World::load(&world_dir, creation::Start::Created(created), (config.play.chunk_loader_threads, distances), generation_hooks(), &wake) {
+    let world = match World::load(&world_dir, creation::Start::Created(created), (config.play.chunk_loader_threads, distances, std::sync::Arc::new(crate::performance::Performance::unlimited())), generation_hooks(), &wake) {
         Ok(world) => world,
         Err(error) => {
             log::error(&format!("Failed to load the world: {error}"));

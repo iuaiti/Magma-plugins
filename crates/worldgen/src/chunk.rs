@@ -75,12 +75,24 @@ impl HeightmapKind {
 }
 
 const LINEAR_BITS: u8 = 4;
-const NARROW_BITS: u8 = 8;
+pub const NARROW_BITS: u8 = 8;
 
 enum Blocks {
     Air,
     Narrow { palette: Vec<BlockState>, ids: Box<[u8; SECTION_BLOCKS]>, last: u8, bits: u8 },
     Wide(Box<[BlockState; SECTION_BLOCKS]>),
+}
+
+fn non_air_count(palette: &[BlockState], ids: &[u8; SECTION_BLOCKS]) -> u16 {
+    let highest = ids.iter().copied().max().unwrap_or(0);
+    assert!(usize::from(highest) < palette.len(), "every block id is in the palette");
+    let mut air = palette.iter().enumerate().filter(|(_, state)| state.is_air()).map(|(id, _)| id as u8);
+    let air_blocks = match (air.next(), air.next()) {
+        (None, _) => 0,
+        (Some(only), None) => ids.iter().filter(|&&id| id == only).count(),
+        _ => ids.iter().filter(|&&id| palette[usize::from(id)].is_air()).count(),
+    };
+    (SECTION_BLOCKS - air_blocks) as u16
 }
 
 pub enum SectionPalette<'a> {
@@ -241,6 +253,7 @@ pub struct Section {
     blocks: Blocks,
     biomes: BlockBiomes,
     non_empty: u16,
+    written: bool,
 }
 
 impl Section {
@@ -278,12 +291,17 @@ impl Section {
 
     fn set(&mut self, x: i32, y: i32, z: i32, state: BlockState) -> BlockState {
         let previous = self.blocks.replace(block_index(x, y, z), state);
+        self.written = true;
         self.non_empty = self.non_empty - u16::from(!previous.is_air()) + u16::from(!state.is_air());
         previous
     }
 
     pub fn biomes(&self) -> &BlockBiomes {
         &self.biomes
+    }
+
+    pub fn written(&self) -> bool {
+        self.written
     }
 }
 
@@ -397,6 +415,7 @@ impl ProtoChunk {
                 blocks: Blocks::Air,
                 biomes: BlockBiomes::uniform(plains),
                 non_empty: 0,
+                written: false,
             })
             .collect();
         ProtoChunk {
@@ -551,6 +570,23 @@ impl ProtoChunk {
         let target = &mut self.sections[section];
         target.blocks = blocks;
         target.non_empty = non_empty;
+        target.written = false;
+    }
+
+    pub fn load_section_ids(&mut self, section: usize, palette: Vec<BlockState>, bits: u8, ids: Box<[u8; SECTION_BLOCKS]>) {
+        let blocks = if palette.is_empty() || palette == [BlockState::AIR] {
+            Blocks::Air
+        } else {
+            Blocks::Narrow { palette, ids, last: 0, bits }
+        };
+        let non_empty = match &blocks {
+            Blocks::Narrow { palette, ids, .. } => non_air_count(palette, ids),
+            _ => 0,
+        };
+        let target = &mut self.sections[section];
+        target.blocks = blocks;
+        target.non_empty = non_empty;
+        target.written = false;
     }
 
     pub fn set_block_state(&mut self, x: i32, y: i32, z: i32, state: BlockState) {

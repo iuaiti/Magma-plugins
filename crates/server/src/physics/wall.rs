@@ -3,10 +3,17 @@ use calcite_worldgen::feature::LevelReader;
 
 use super::level::LevelView;
 use crate::world::World;
+use crate::world::recall::Recall;
+
+pub type WallMemo = Option<Box<Recall<([f64; 3], f32), bool>>>;
 
 static EMPTY: CollisionContext = CollisionContext::Empty { fluids: false };
 const WIDTH_SHARE: f32 = 0.8;
 const EYE_BOX_HEIGHT: f64 = 1.0e-6;
+
+pub fn remembered_in_wall(world: &World, level: usize, eye: [f64; 3], width: f32, memo: &mut WallMemo) -> bool {
+    world.levels[level].recall(memo, (eye, width), || in_wall(world, level, eye, width))
+}
 
 pub fn in_wall(world: &World, level: usize, eye: [f64; 3], width: f32) -> bool {
     let half = f64::from(width * WIDTH_SHARE) / 2.0;

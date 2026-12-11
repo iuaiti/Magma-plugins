@@ -48,7 +48,7 @@ impl Body {
         let [x, y, z] = self.position;
         let eye = [x, y + f64::from(eye_height), z];
         let covered = covered(area.deflate(MARGIN), wading.cover);
-        level.update_fluid_contact(contact, covered.as_ref().map(|covered| (covered, area.min[1])), eye, wading.pushing != Pushing::None);
+        level.update_fluid_contact(contact, covered.as_ref().map(|covered| (covered, area.min[1])), eye, wading.pushing != Pushing::None, &mut self.fluid_memo);
         let splashed = (!wading.first_tick && contact.entered().any(|kind| kind == water())).then_some(self.delta);
         if wading.pushing != Pushing::None
             && let Some(impulse) = contact.current_impulse(self.delta, wading.pushing == Pushing::Player, |kind| flow_scale(level, kind))

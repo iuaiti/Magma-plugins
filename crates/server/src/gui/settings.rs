@@ -102,6 +102,20 @@ pub struct Texts {
     pub text_size: String,
     pub text_size_value: String,
     pub close: String,
+    pub performance: String,
+    pub mode_maximum: String,
+    pub mode_balanced: String,
+    pub mode_saver: String,
+    pub mode_custom: String,
+    pub share_value: String,
+    pub new_terrain: String,
+    pub new_terrain_effect: String,
+    pub saved_world: String,
+    pub saved_world_effect: String,
+    pub saving: String,
+    pub saving_effect: String,
+    pub compression: String,
+    pub compression_effect: String,
 }
 
 #[derive(Deserialize, Clone)]

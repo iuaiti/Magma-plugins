@@ -33,6 +33,13 @@ impl ChunkSaving {
         }
     }
 
+    pub(super) fn note_unsaved(&mut self, chunk: ChunkPos, unsaved: &mut bool) {
+        if !*unsaved {
+            *unsaved = true;
+            self.queue(chunk);
+        }
+    }
+
     pub(super) fn mark_stored(&mut self, chunk: ChunkPos, full: bool) {
         self.stored_full.insert(chunk, full);
     }
@@ -49,11 +56,8 @@ impl ChunkSaving {
 
 impl Level {
     pub fn mark_unsaved(&mut self, chunk: ChunkPos) {
-        if let Some(crate::world::chunk_slots::Kept { unsaved, .. }) = self.chunks.kept_mut(&chunk)
-            && !*unsaved
-        {
-            *unsaved = true;
-            self.saving.queue(chunk);
+        if let Some(crate::world::chunk_slots::Kept { unsaved, .. }) = self.chunks.kept_mut(&chunk) {
+            self.saving.note_unsaved(chunk, unsaved);
         }
     }
 

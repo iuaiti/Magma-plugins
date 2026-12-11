@@ -9,8 +9,9 @@ const STEPS: [&str; 3] = ["create_noise_biomes", "create_biomes", "build_terrain
 
 fn main() {
     let rounds: usize = std::env::args().nth(1).map_or(6, |rounds| rounds.parse().expect("rounds is a number"));
+    let spacing: i32 = std::env::args().nth(2).map_or(3, |spacing| spacing.parse().expect("spacing is a number"));
+    calcite_parity::install_reference();
     let settings = settings("minecraft:overworld").expect("overworld settings exist");
-    let state = RandomState::new(0, settings);
     let generator = NoiseGenerator::new(settings);
     let list = ParameterList::preset("minecraft:overworld").expect("the overworld preset exists");
     let source = BiomeSource::MultiNoise(&list);
@@ -19,8 +20,9 @@ fn main() {
     for _ in 0..rounds {
         let mut totals = [Duration::ZERO; 3];
         let mut carver_biomes = CarverBiomes::default();
+        let state = RandomState::new(0, settings);
         for index in 0..CHUNKS {
-            let [x, z] = [index % 8 * 3, index / 8 * 3];
+            let [x, z] = [index % 8 * spacing, index / 8 * spacing];
             let mut chunks: Vec<ProtoChunk> = Vec::new();
             for neighbor in 0..9 {
                 let mut chunk = ProtoChunk::new(x + neighbor % 3 - 1, z + neighbor / 3 - 1, -64, 384);

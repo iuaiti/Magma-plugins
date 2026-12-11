@@ -303,26 +303,20 @@ impl Upscaler {
         }
     }
 
-    fn fill_cell_y(&self, out: &mut [f32], samples: &[f32], [y0, y1]: [i32; 2], mut index: usize) {
+    fn fill_cell_y(&self, out: &mut [f32], samples: &[f32], [y0, y1]: [i32; 2], index: usize) {
+        let column = &mut out[index..index + (y1 - y0 + 1) as usize];
         match self.axes[1].mode {
-            UpscaleMode::NearestNeighbor => {
-                for _ in y0..=y1 {
-                    out[index] = samples[0];
-                    index += 1;
-                }
-            }
+            UpscaleMode::NearestNeighbor => column.fill(samples[0]),
             UpscaleMode::InterpolateLinear => {
                 let (v0, v1) = (samples[0], samples[1]);
                 let step = (v1 - v0) * self.inverse_y;
-                for y in y0..=y1 {
-                    out[index] = v0 + step * y as f32;
-                    index += 1;
+                for (value, y) in column.iter_mut().zip(y0..) {
+                    *value = v0 + step * y as f32;
                 }
             }
             _ => {
-                for y in y0..=y1 {
-                    out[index] = self.tables[1][y as usize].multiply(samples, 0, 1);
-                    index += 1;
+                for (value, coefficients) in column.iter_mut().zip(&self.tables[1][y0 as usize..]) {
+                    *value = coefficients.multiply(samples, 0, 1);
                 }
             }
         }
@@ -405,7 +399,7 @@ impl Program {
             plans.map(|plan| plan.cell_sample_step),
         );
         let mut cells = ctx.take(cell_volume.len());
-        self.sample_volume(ctx, input, &mut cells, &cell_volume);
+        self.sample_corners(ctx, input, &mut cells, &cell_volume);
         let wanted = plans.map(|plan| UpscaleAxis { mode: plan.mode, cell_size: plan.cell_size });
         if wanted == upscaler.axes {
             upscaler.upscale_volume(plans, out, volume, &cells, &cell_volume);

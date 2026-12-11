@@ -35,6 +35,7 @@ mod chunk_link;
 pub mod chunk_map;
 mod chunk_packet;
 mod chunk_reads;
+pub mod recall;
 mod chunk_slots;
 pub mod clip;
 pub mod fire;
@@ -103,6 +104,7 @@ mod proto;
 pub mod random_ticks;
 pub mod redstone;
 pub mod respawn;
+mod save_pacing;
 mod workers;
 mod saving;
 mod scaffolding;
@@ -158,6 +160,8 @@ mod preparing;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+use crate::performance::Performance;
 
 use calcite_data::{BlockState, DimensionType};
 use calcite_world::{
@@ -277,6 +281,7 @@ pub struct Level {
     generator: Generator,
     protos: crate::world::pos_hash::PosMap<(i32, i32), Proto>,
     drafts: crate::world::pos_hash::PosMap<(i32, i32), Draft>,
+    lent_noise: generation::LentNoise,
     blending: generation::BlendingCache,
     worldgen_entities: WorldgenEntities,
     light: light::LevelLight,
@@ -366,9 +371,9 @@ impl World {
         Some(settings)
     }
 
-    pub fn load(dir: &Path, start: creation::Start, setup: (usize, Distances), hooks: GenerationHooks, wake: &Wake) -> Result<World, String> {
+    pub fn load(dir: &Path, start: creation::Start, setup: (usize, Distances, Arc<Performance>), hooks: GenerationHooks, wake: &Wake) -> Result<World, String> {
         ChunkRules::check()?;
-        let (loader_threads, distances) = setup;
+        let (loader_threads, distances, performance) = setup;
         let world_data = dir.join("data");
         let saved = saved_data_message;
         let is_created = matches!(start, creation::Start::Created(_));
@@ -478,8 +483,8 @@ impl World {
             })
             .collect();
         let workers =
-            Workers::start(dimensions, settings.seed, threads, wake).map_err(|error| format!("Failed to start the worker threads: {error}"))?;
-        let io = ChunkIo::start(files, workers.sender()).map_err(|error| format!("Failed to start the chunk IO: {error}"))?;
+            Workers::start(dimensions, settings.seed, threads, wake, Arc::clone(&performance)).map_err(|error| format!("Failed to start the worker threads: {error}"))?;
+        let io = ChunkIo::start(files, workers.sender(), performance).map_err(|error| format!("Failed to start the chunk IO: {error}"))?;
         let data_spawn = data.spawn.clone();
         let mut world = World {
             sensor_range: sensor_range::SensorRange::default(),
@@ -667,6 +672,7 @@ impl Level {
             generator: setup.generator,
             protos: Default::default(),
             drafts: Default::default(),
+            lent_noise: generation::LentNoise::default(),
             blending: generation::BlendingCache::default(),
             worldgen_entities: WorldgenEntities::default(),
             light: light::LevelLight::new(setup.dimension_type),
@@ -698,9 +704,11 @@ impl Level {
     }
 
     pub fn increment_inhabited_time(&mut self, pos: (i32, i32)) {
-        if let Some(Slot::Loaded { chunk, .. }) = self.chunks.get_mut(&pos) {
-            Arc::make_mut(chunk).kept.inhabited_time += 1;
-        }
+        self.chunks.inhabit(&pos);
+    }
+
+    pub fn chunk_writes(&self) -> u64 {
+        self.chunks.writes()
     }
 
     pub(crate) fn loaded_chunk(&self, x: i32, z: i32) -> Option<&Chunk> {

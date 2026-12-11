@@ -74,10 +74,26 @@ impl ChunkSlots {
         self.map.remove(pos)
     }
 
-    pub fn kept_mut(&mut self, pos: &ChunkPos) -> Option<Kept<'_>> {
-        match self.map.get_mut(pos)? {
-            Slot::Loaded { chunk, entities, packet, unsaved, imposter, worldgen_heights } => Some(Kept { chunk, entities, packet, unsaved, imposter, worldgen_heights }),
+    pub fn inhabit(&mut self, pos: &ChunkPos) {
+        if let Some(Slot::Loaded { chunk, .. }) = self.map.get_mut(pos) {
+            self.generation += 1;
+            self.rewrites += 1;
+            Arc::make_mut(chunk).kept.inhabited_time += 1;
         }
+    }
+
+    pub fn kept_mut(&mut self, pos: &ChunkPos) -> Option<Kept<'_>> {
+        self.map.get_mut(pos).map(kept)
+    }
+
+    pub fn kept_pair_mut(&mut self, first: &ChunkPos, second: &ChunkPos) -> Option<(Kept<'_>, Kept<'_>)> {
+        if first == second {
+            return None;
+        }
+        let [Some(first), Some(second)] = self.map.get_disjoint_mut([first, second]) else {
+            return None;
+        };
+        Some((kept(first), kept(second)))
     }
 
     pub fn writes(&self) -> u64 {
@@ -114,4 +130,10 @@ fn slot_of([x, y, z]: Pos) -> usize {
 
 fn packed([x, y, z]: Pos) -> u64 {
     (x as u64 & 0x3FF_FFFF) << 38 | (z as u64 & 0x3FF_FFFF) << 12 | (y as u64 & 0xFFF)
+}
+
+fn kept(slot: &mut Slot) -> Kept<'_> {
+    match slot {
+        Slot::Loaded { chunk, entities, packet, unsaved, imposter, worldgen_heights } => Kept { chunk, entities, packet, unsaved, imposter, worldgen_heights },
+    }
 }

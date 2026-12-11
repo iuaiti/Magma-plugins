@@ -1,5 +1,5 @@
 use crate::game::entities::entity::Entity;
-use crate::game::play::body::Place;
+use crate::game::play::body::{Body, Place};
 use calcite_data::BlockState;
 use calcite_random::RandomSource;
 
@@ -25,10 +25,14 @@ fn invisible(state: BlockState) -> bool {
 }
 
 pub fn particle_draws(entity: &mut Entity, place: &Place) {
-    let on = entity.body.on_pos_below(place, LEGACY_OFFSET);
+    body_particle_draws(&entity.body, &mut entity.random, place);
+}
+
+pub fn body_particle_draws(body: &Body, random: &mut impl RandomSource, place: &Place) {
+    let on = body.on_pos_below(place, LEGACY_OFFSET);
     if invisible(place.world.block_state(place.level, on)) {
         return;
     }
-    entity.random.next_double();
-    entity.random.next_double();
+    random.next_double();
+    random.next_double();
 }

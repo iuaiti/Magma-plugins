@@ -37,6 +37,7 @@ impl Level {
     }
 
     pub fn block_entity_collision(&self, pos: Pos) -> Option<BlockEntityShape> {
+        self.chunk_reads.volatile();
         let Some(Data::MovingPiston(piston)) = self.block_entity(pos).map(|entity| &entity.data) else {
             return self.shulker_collision(pos);
         };

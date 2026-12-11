@@ -131,11 +131,11 @@ fn headless() -> bool {
 }
 
 #[cfg(feature = "gui")]
-pub fn show(settings: &GuiSettings, events: EventSender) -> Option<Arc<Link>> {
+pub fn show(settings: &GuiSettings, events: EventSender, performance: Arc<crate::performance::Performance>) -> Option<Arc<Link>> {
     let link = Arc::new(Link::new(settings.stats.player_list_ticks));
     let window_link = Arc::clone(&link);
     let settings = settings.clone();
-    let started = std::thread::Builder::new().name(THREAD_NAME.to_owned()).spawn(move || window::run(settings, window_link, events));
+    let started = std::thread::Builder::new().name(THREAD_NAME.to_owned()).spawn(move || window::run(settings, window_link, events, performance));
     match started {
         Ok(_) => {
             calcite_console::detach_own_console();
@@ -149,6 +149,6 @@ pub fn show(settings: &GuiSettings, events: EventSender) -> Option<Arc<Link>> {
 }
 
 #[cfg(not(feature = "gui"))]
-pub fn show(_settings: &GuiSettings, _events: EventSender) -> Option<Arc<Link>> {
+pub fn show(_settings: &GuiSettings, _events: EventSender, _performance: Arc<crate::performance::Performance>) -> Option<Arc<Link>> {
     None
 }

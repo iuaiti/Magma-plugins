@@ -20,7 +20,7 @@ use super::network_threads::record_probes;
 use super::tape::Tape;
 use super::{
     MANIFEST_DIR, broken_stats, chunks, configuration_tasks, console, datapacks, demo, entity_files, explorer_maps, far_structures, intention, locate, light, maps, noise, players, regions, returning, saved,
-    crossing, portal_entities, portal_spawns, portals, registry_tags, reloading, send_frames, server_settings, services, speed, startup_properties, text_filter, travel,
+    crossing, portal_entities, portal_spawns, portals, registry_tags, reloading, send_frames, server_settings, services, speed, startup_properties, text_filter, tick_kick, travel,
     status_request, upgraded_world, wild_mobs, world, worldgen_pack,
 };
 
@@ -186,7 +186,7 @@ pub fn settings(group: &str) -> String {
     format!("{}|{:?}|{managed}|{filtered}", view_distance(group), group_setting(group).map(|(_, properties, files)| (properties, files)))
 }
 type GroupSetting = (&'static str, &'static str, &'static [(&'static str, &'static str)]);
-const GROUP_SETTINGS: [GroupSetting; 8] = [
+const GROUP_SETTINGS: [GroupSetting; 9] = [
     (wild_mobs::NOISE_SPAWNING_GROUP, wild_mobs::FAR_SPAWNING_PROPERTIES, &[]),
     (wild_mobs::NOISE_TICKS_GROUP, wild_mobs::FAR_SPAWNING_PROPERTIES, &[]),
     (wild_mobs::NETHER_SPAWNING_GROUP, wild_mobs::FAR_SPAWNING_PROPERTIES, &[]),
@@ -195,6 +195,7 @@ const GROUP_SETTINGS: [GroupSetting; 8] = [
     (configuration_tasks::GROUP, configuration_tasks::PROPERTIES, configuration_tasks::FILES),
     (broken_stats::GROUP, "", broken_stats::FILES),
     (startup_properties::GROUP, startup_properties::PROPERTIES, &[]),
+    (tick_kick::GROUP, tick_kick::PROPERTIES, &[]),
 ];
 
 const MANAGED_GROUPS: [&str; 1] = [server_settings::GROUP];

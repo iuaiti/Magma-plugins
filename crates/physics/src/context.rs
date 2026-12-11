@@ -32,6 +32,16 @@ impl CollidingEntity {
             player: false,
         }
     }
+
+    fn same(&self, other: &CollidingEntity) -> bool {
+        self.fall_distance.to_bits() == other.fall_distance.to_bits()
+            && self.falling_block == other.falling_block
+            && self.walks_on_powder_snow == other.walks_on_powder_snow
+            && self.living == other.living
+            && self.stands_on_lava == other.stands_on_lava
+            && self.player == other.player
+            && self.liquid_shape.same(&other.liquid_shape)
+    }
 }
 
 impl Default for CollidingEntity {
@@ -49,6 +59,23 @@ pub struct EntityContext {
     pub always_collide_with_fluid: bool,
     pub entity: Option<CollidingEntity>,
     pub ignored: [Option<[i32; 3]>; 2],
+}
+
+impl EntityContext {
+    fn same(&self, other: &EntityContext) -> bool {
+        let entities = match (&self.entity, &other.entity) {
+            (None, None) => true,
+            (Some(first), Some(second)) => first.same(second),
+            _ => false,
+        };
+        entities
+            && self.descending == other.descending
+            && self.placement == other.placement
+            && self.bottom.to_bits() == other.bottom.to_bits()
+            && self.held_item == other.held_item
+            && self.always_collide_with_fluid == other.always_collide_with_fluid
+            && self.ignored == other.ignored
+    }
 }
 
 #[derive(Clone)]
@@ -116,6 +143,15 @@ impl CollisionContext {
             CollisionContext::Position { .. } => {}
         }
         self
+    }
+
+    pub fn same(&self, other: &CollisionContext) -> bool {
+        match (self, other) {
+            (CollisionContext::Empty { fluids }, CollisionContext::Empty { fluids: other }) => fluids == other,
+            (CollisionContext::Position { y }, CollisionContext::Position { y: other }) => y.to_bits() == other.to_bits(),
+            (CollisionContext::Entity(first), CollisionContext::Entity(second)) => first.same(second),
+            _ => false,
+        }
     }
 
     pub fn is_descending(&self) -> bool {

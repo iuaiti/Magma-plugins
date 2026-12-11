@@ -170,7 +170,10 @@ pub fn within_border(border: &WorldBorder, [x, _, z]: Pos) -> bool {
 }
 
 pub fn within_bounds(border: &WorldBorder, x: f64, z: f64) -> bool {
-    let ([min_x, max_x], [min_z, max_z]) = border.edges();
+    within_edges(border.edges(), x, z)
+}
+
+pub fn within_edges(([min_x, max_x], [min_z, max_z]): ([f64; 2], [f64; 2]), x: f64, z: f64) -> bool {
     x >= min_x && x < max_x && z >= min_z && z < max_z
 }
 

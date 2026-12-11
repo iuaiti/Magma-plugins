@@ -200,15 +200,20 @@ impl Game {
         log::info("Saving players");
         self.no_save = false;
         self.save_all(true, true);
-        for (id, _) in self.in_game() {
-            let reason = translatable("multiplayer.disconnect.server_shutdown");
-            let _ = self.peers[&id].commands.send(Command::Disconnect(reason));
-        }
+        self.disconnect_for_shutdown();
         log::info("Saving worlds");
         self.shared.world.save_protos();
         self.log_level_saves();
         self.save_chunks(ChunkSave::Closing, true);
         self.shared.world.close_chunk_writer();
+    }
+
+    fn disconnect_for_shutdown(&self) {
+        for (id, _) in self.in_game() {
+            let commands = &self.peers[&id].commands;
+            let _ = commands.send(Command::Disconnect(translatable("multiplayer.disconnect.server_shutdown")));
+            commands.release();
+        }
     }
 
     pub(super) fn stop_after_worker_crash(&mut self, trace: &str) {
@@ -219,10 +224,7 @@ impl Game {
         for (_, player) in self.in_game() {
             self.save_player(player);
         }
-        for (id, _) in self.in_game() {
-            let reason = translatable("multiplayer.disconnect.server_shutdown");
-            let _ = self.peers[&id].commands.send(Command::Disconnect(reason));
-        }
+        self.disconnect_for_shutdown();
         log::info("Saving worlds");
         log::error(&format!("Exception stopping the server\n{trace}"));
     }

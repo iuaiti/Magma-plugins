@@ -38,7 +38,7 @@ static BASALT: LazyLock<Block> = LazyLock::new(|| named("minecraft:basalt"));
 static BRITTLE_ICE: LazyLock<Block> = LazyLock::new(|| named("minecraft:brittle_ice"));
 
 pub use buckets::{Emptying, FLUID_PICKUP, Poured};
-pub use contact::{FluidContact, FluidTag};
+pub use contact::{FluidContact, FluidMemo, FluidTag};
 
 pub fn water() -> FluidType {
     *WATER

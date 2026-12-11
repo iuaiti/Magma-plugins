@@ -8,6 +8,7 @@ pub trait JavaFloat: Copy {
 macro_rules! java_float {
     ($($float:ty),*) => {$(
         impl JavaFloat for $float {
+            #[inline]
             fn java_min(self, other: $float) -> $float {
                 if self.is_nan() {
                     return self;
@@ -18,6 +19,7 @@ macro_rules! java_float {
                 if self <= other { self } else { other }
             }
 
+            #[inline]
             fn java_max(self, other: $float) -> $float {
                 if self.is_nan() {
                     return self;
@@ -28,11 +30,13 @@ macro_rules! java_float {
                 if self >= other { self } else { other }
             }
 
+            #[inline]
             fn java_clamp(self, min: $float, max: $float) -> $float {
                 assert!(!min.is_nan() && !max.is_nan() && min.total_cmp(&max).is_le(), "{min} > {max}");
                 max.java_min(self.java_max(min))
             }
 
+            #[inline]
             fn java_equals(self, other: $float) -> bool {
                 if self.is_nan() || other.is_nan() {
                     return self.is_nan() && other.is_nan();
@@ -45,14 +49,17 @@ macro_rules! java_float {
 
 java_float!(f32, f64);
 
+#[inline]
 pub fn java_min<T: JavaFloat>(a: T, b: T) -> T {
     a.java_min(b)
 }
 
+#[inline]
 pub fn java_max<T: JavaFloat>(a: T, b: T) -> T {
     a.java_max(b)
 }
 
+#[inline]
 pub fn java_clamp<T: JavaFloat>(value: T, min: T, max: T) -> T {
     value.java_clamp(min, max)
 }

@@ -1,5 +1,6 @@
 mod carts;
 mod composter;
+mod direct;
 mod inventory;
 mod loose;
 
@@ -9,11 +10,14 @@ use calcite_items::ItemStack;
 use super::Level;
 use super::block_entities::{Data, Hopper, Ticker};
 use super::blocks::{Pos, UPDATE_CLIENTS};
+use super::chunk_slots::Kept;
 use super::interaction::{facing, is_true, with_bool};
 pub use carts::CartPull;
 pub use inventory::{Inventory, Kind as InventoryKind};
 pub use loose::{LooseItems, suck_area};
 pub(in crate::world) use inventory::Kind;
+use direct::Direct;
+pub(in crate::world) use direct::HopperMemo;
 
 const ENABLED: &str = "enabled";
 const MOVE_ITEM_SPEED: i32 = 8;
@@ -39,8 +43,46 @@ impl Level {
         }
         hopper.cooldown = 0;
         if is_true(state, ENABLED) {
-            self.move_items(pos, Inventory { first: pos, second: None, kind: Kind::Hopper }, state, Level::suck_in_items);
+            self.move_items(pos, Inventory { first: pos, second: None, kind: Kind::Hopper }, state, Through(Level::suck_in_items));
         }
+    }
+
+    pub(in crate::world) fn tick_hopper_quickly(&mut self, id: u64, pos: Pos, kind: u16) -> bool {
+        if !self.is_in_valid_bounds(pos) {
+            return false;
+        }
+        let game_time = self.game_time();
+        let key = (pos[0] >> 4, pos[2] >> 4);
+        let hint = self.tickers.slot_hint(id);
+        let Some(Kept { chunk, entities, .. }) = self.chunks.kept_mut(&key) else {
+            return false;
+        };
+        let state = chunk.block((pos[0] & 15) as usize, pos[1], (pos[2] & 15) as usize);
+        if state.block_entity_type() != Some(kind) {
+            return false;
+        }
+        let Some((entity, slot)) = entities.get_mut_unrevised(pos, hint) else {
+            return false;
+        };
+        let Data::Hopper(hopper) = &mut entity.data else {
+            return false;
+        };
+        let due = !counts_down(hopper, game_time);
+        if due {
+            hopper.cooldown = 0;
+            hopper.ticked = game_time;
+        }
+        let settled = (due && hopper.container.loot.is_none()).then(|| (hopper.container.items.iter().all(Option::is_none), items_full(&hopper.container.items)));
+        self.touch_chunk(key);
+        self.tickers.ticked_valid(id, slot);
+        if due && is_true(state, ENABLED) {
+            let own = Inventory { first: pos, second: None, kind: Kind::Hopper };
+            match settled {
+                Some((empty, full)) => self.move_items(pos, own, state, Direct { id, slot, empty, full }),
+                None => self.move_items(pos, own, state, Through(Level::suck_in_items)),
+            };
+        }
+        true
     }
 
     pub fn hopper_positions(&self) -> Vec<Pos> {
@@ -71,7 +113,7 @@ impl Level {
 
     fn hopper_full(&mut self, own: Inventory) -> bool {
         if let Some(items) = self.settled_items(own) {
-            return items.iter().all(|slot| slot.as_ref().is_some_and(|stack| stack.count == stack.max_stack_size()));
+            return items_full(items);
         }
         (0..self.inventory_size(own)).all(|slot| {
             self.inventory_item(own, slot)
@@ -192,14 +234,15 @@ impl Level {
                 stack.count = 0;
                 true
             }
-            Some(mut current) if current.count <= current.max_stack_size() && current.same_item_same_components(&stack) => {
-                let count = stack.count.min(stack.max_stack_size() - current.count);
-                stack.count -= count;
-                current.count += count;
-                self.set_inventory_item(target, slot, Some(current));
-                count > 0
-            }
-            Some(_) => false,
+            Some(mut current) => match merge_count(&current, &stack, stack.count) {
+                Some(count) => {
+                    stack.count -= count;
+                    current.count += count;
+                    self.set_inventory_item(target, slot, Some(current));
+                    count > 0
+                }
+                None => false,
+            },
         };
         if moved {
             if was_empty && target.kind == Kind::Hopper {
@@ -213,13 +256,60 @@ impl Level {
 
     fn restart_cooldown(&mut self, from: Option<Inventory>, into: Inventory) {
         let from_ticked = from.filter(|from| from.kind == Kind::Hopper).and_then(|from| self.hopper_at(from.first)).map(|hopper| hopper.ticked);
-        let Some(hopper) = self.hopper_mut(into.first) else {
-            return;
-        };
-        if hopper.cooldown > MOVE_ITEM_SPEED {
-            return;
+        if let Some(hopper) = self.hopper_mut(into.first) {
+            restart(hopper, from_ticked);
         }
-        let skip = i32::from(from_ticked.is_some_and(|ticked| hopper.ticked >= ticked));
-        hopper.cooldown = MOVE_ITEM_SPEED - skip;
     }
+}
+
+pub(super) trait Transfer {
+    fn empty(&mut self, level: &mut Level, own: Inventory) -> bool;
+    fn eject(&mut self, level: &mut Level, own: Inventory, state: BlockState) -> bool;
+    fn full(&mut self, level: &mut Level, own: Inventory) -> bool;
+    fn pull(&mut self, level: &mut Level, own: Inventory) -> bool;
+}
+
+pub(super) struct Through<F>(pub F);
+
+impl<F: FnMut(&mut Level, Inventory) -> bool> Transfer for Through<F> {
+    fn empty(&mut self, level: &mut Level, own: Inventory) -> bool {
+        level.inventory_empty(own)
+    }
+
+    fn eject(&mut self, level: &mut Level, own: Inventory, state: BlockState) -> bool {
+        level.eject_items(own, state)
+    }
+
+    fn full(&mut self, level: &mut Level, own: Inventory) -> bool {
+        level.hopper_full(own)
+    }
+
+    fn pull(&mut self, level: &mut Level, own: Inventory) -> bool {
+        (self.0)(level, own)
+    }
+}
+
+pub(in crate::world) fn counts_down(hopper: &mut Hopper, game_time: i64) -> bool {
+    if hopper.cooldown <= 1 {
+        return false;
+    }
+    hopper.cooldown -= 1;
+    hopper.ticked = game_time;
+    true
+}
+
+fn items_full(items: &[Option<ItemStack>]) -> bool {
+    items.iter().all(|slot| slot.as_ref().is_some_and(|stack| stack.count == stack.max_stack_size()))
+}
+
+fn merge_count(current: &ItemStack, stack: &ItemStack, count: i32) -> Option<i32> {
+    (current.count <= current.max_stack_size() && current.same_item_same_components(stack)).then(|| count.min(stack.max_stack_size() - current.count))
+}
+
+fn restart(into: &mut Hopper, from_ticked: Option<i64>) {
+    if into.cooldown > MOVE_ITEM_SPEED {
+        return;
+    }
+    let skip = i32::from(from_ticked.is_some_and(|ticked| into.ticked >= ticked));
+    into.cooldown = MOVE_ITEM_SPEED - skip;
 }

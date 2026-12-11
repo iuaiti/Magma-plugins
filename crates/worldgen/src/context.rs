@@ -2,12 +2,17 @@ use std::ops::{Deref, DerefMut};
 
 use crate::mth::block_key;
 use crate::noise::NoiseScratch;
+use crate::sampler::SharedCorners;
 use crate::volume::Volume;
 
 const REUSE_FACTOR: usize = 2;
 
 pub trait ContextSampler {
     fn sample(&self, x: i32, y: i32, z: i32) -> f32;
+
+    fn is_zero_in(&self, _volume: &Volume) -> bool {
+        false
+    }
 
     fn sample_volume(&self, out: &mut [f32], volume: &Volume) {
         let mut index = 0;
@@ -119,6 +124,7 @@ pub struct SamplerContext<'a> {
     blend_offset: Option<&'a dyn ContextSampler>,
     beardifier: Option<&'a dyn ContextSampler>,
     blender: Option<&'a dyn DensityBlender>,
+    corners: Option<SharedCorners>,
 }
 
 impl<'a> SamplerContext<'a> {
@@ -175,6 +181,14 @@ impl<'a> SamplerContext<'a> {
         }
     }
 
+    pub(crate) fn share_corners(&mut self, corners: SharedCorners) {
+        self.corners = Some(corners);
+    }
+
+    pub(crate) fn shared_corners(&self) -> Option<SharedCorners> {
+        self.corners.clone()
+    }
+
     pub(crate) fn blender(&self) -> Option<&'a dyn DensityBlender> {
         self.blender
     }
@@ -208,6 +222,14 @@ impl<'a> SamplerContext<'a> {
             cells.resize_with(id + 1, CacheCell::default);
         }
         &mut cells[id]
+    }
+
+    pub(crate) fn volumes_cover(&self, x: i32, z: i32) -> bool {
+        self.cells
+            .iter()
+            .flatten()
+            .filter_map(|cell| cell.volume)
+            .any(|volume| (volume.min_x..=volume.max_x()).contains(&x) && (volume.min_z..=volume.max_z()).contains(&z))
     }
 
     pub(crate) fn cached_value(&mut self, id: u32, x: i32, y: i32, z: i32) -> Option<f32> {

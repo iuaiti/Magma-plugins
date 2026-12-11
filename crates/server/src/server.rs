@@ -181,11 +181,12 @@ pub async fn run(properties: ServerProperties, config: &Config, options: &Option
     let wake = Wake::default();
     let (sender, received) = mpsc::channel();
     let events = EventSender::new(sender, wake.clone());
-    let gui = if crate::gui::wanted(options.has(crate::options::NOGUI)) { crate::gui::show(&config.gui, events.clone()) } else { None };
+    let performance = std::sync::Arc::new(crate::performance::Performance::load(&config.performance));
+    let gui = if crate::gui::wanted(options.has(crate::options::NOGUI)) { crate::gui::show(&config.gui, events.clone(), std::sync::Arc::clone(&performance)) } else { None };
     if let Some(hub) = notifier.hub() {
         hub.attach(events.clone());
     }
-    let setup = (config.play.chunk_loader_threads, distances);
+    let setup = (config.play.chunk_loader_threads, distances, performance);
     crate::world::upgrader::run_if_asked(&world_dir, origin.settings(), options);
     let mut world = match World::load(&world_dir, origin, setup, crate::game::generation_hooks(), &wake) {
         Ok(world) => world,

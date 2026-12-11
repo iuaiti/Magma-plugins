@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use calcite_data::{Block, BlockState, DimensionType, InsideRule};
 use calcite_nbt::{Compound, Tag};
@@ -14,6 +14,7 @@ pub const WORLDGEN_HEIGHTMAP_KEYS: [&str; 2] = ["OCEAN_FLOOR_WG", "WORLD_SURFACE
 const PLAINS: &str = "minecraft:plains";
 const BIOMES: &str = "minecraft:worldgen/biome";
 pub const NOISE_BIOMES: &str = "noise_biomes";
+static COMPARATOR: LazyLock<Block> = LazyLock::new(|| Block::from_name("minecraft:comparator").expect("comparators are vanilla blocks"));
 
 #[derive(Clone)]
 pub struct Section {
@@ -25,17 +26,18 @@ pub struct Section {
     pub ticking_fluids: u16,
     pub odd_shapes: u16,
     pub inside_effects: u16,
+    pub comparators: u16,
 }
 
 impl Section {
     fn new(blocks: Container, biomes: Container) -> Section {
-        let mut section = Section { blocks: Container::single(0), biomes, non_air: 0, fluids: 0, ticking_blocks: 0, ticking_fluids: 0, odd_shapes: 0, inside_effects: 0 };
+        let mut section = Section { blocks: Container::single(0), biomes, non_air: 0, fluids: 0, ticking_blocks: 0, ticking_fluids: 0, odd_shapes: 0, inside_effects: 0, comparators: 0 };
         section.replace_blocks(blocks);
         section
     }
 
     pub fn replace_blocks(&mut self, blocks: Container) {
-        [self.non_air, self.fluids, self.ticking_blocks, self.ticking_fluids, self.odd_shapes, self.inside_effects] = blocks.counts(|id| weights(state(id)));
+        [self.non_air, self.fluids, self.ticking_blocks, self.ticking_fluids, self.odd_shapes, self.inside_effects, self.comparators] = blocks.counts(|id| weights(state(id)));
         self.blocks = blocks;
     }
 
@@ -54,11 +56,15 @@ impl Section {
     pub fn has_inside_effects(&self) -> bool {
         self.inside_effects > 0
     }
+
+    pub fn has_comparators(&self) -> bool {
+        self.comparators > 0
+    }
 }
 
-pub(crate) fn weights(state: BlockState) -> [u16; 6] {
+pub(crate) fn weights(state: BlockState) -> [u16; 7] {
     if state.is_air() {
-        return [0; 6];
+        return [0; 7];
     }
     [
         1,
@@ -67,6 +73,7 @@ pub(crate) fn weights(state: BlockState) -> [u16; 6] {
         u16::from(state.has_fluid() && state.is_fluid_randomly_ticking()),
         u16::from(state.has_large_collision_shape() || state.has_dynamic_shape()),
         u16::from(state.has_fluid() || state.block().inside_rule() != InsideRule::None),
+        u16::from(state.block() == *COMPARATOR),
     ]
 }
 
@@ -169,6 +176,7 @@ impl Chunk {
         section.biomes.get((((y & 15) << 8) | ((z & 15) << 4) | (x & 15)) as usize)
     }
 
+    #[inline]
     pub fn block(&self, x: usize, y: i32, z: usize) -> BlockState {
         let section = usize::try_from((y - self.min_y) >> 4)
             .ok()

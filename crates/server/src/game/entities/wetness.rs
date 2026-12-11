@@ -37,6 +37,14 @@ pub fn splash_volume(delta: [f64; 3]) -> f32 {
     motion_volume(delta, SPLASH_VOLUME)
 }
 
+pub fn draw_splash_particles(random: &mut impl RandomSource, width: f32) {
+    let particles = 1.0 + width * SPLASH_PARTICLES_PER_WIDTH;
+    let count = (0..).take_while(|index| (*index as f32) < particles).count();
+    for _ in 0..count * (BUBBLE_DRAWS + SPLASH_DRAWS) {
+        random.next_double();
+    }
+}
+
 pub fn motion_volume([dx, dy, dz]: [f64; 3], modifier: f32) -> f32 {
     ((dx * dx * SPLASH_HORIZONTAL + dy * dy + dz * dz * SPLASH_HORIZONTAL).sqrt() as f32 * modifier).min(1.0)
 }
@@ -140,11 +148,8 @@ impl Entity {
             None => splash_volume(delta),
         };
         let pitch = 1.0 + (self.random.next_float() - self.random.next_float()) * SPLASH_PITCH_SPREAD;
-        let particles = 1.0 + self.size().width * SPLASH_PARTICLES_PER_WIDTH;
-        let count = (0..).take_while(|index| (*index as f32) < particles).count();
-        for _ in 0..count * (BUBBLE_DRAWS + SPLASH_DRAWS) {
-            self.random.next_double();
-        }
+        let width = self.size().width;
+        draw_splash_particles(&mut self.random, width);
         if !self.data.boolean(SILENT) {
             self.splash_sound(speed, pitch, effects);
         }

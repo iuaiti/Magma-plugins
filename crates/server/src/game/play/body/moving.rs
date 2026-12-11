@@ -5,7 +5,7 @@ use calcite_physics::CollisionContext;
 use super::bouncing::Collisions;
 use super::physique::Physique;
 use super::{Body, Place, X, Y, Z};
-use crate::physics::{Aabb, Movement, Mover, collide, horizontal_squared, length_squared, no_collision_for};
+use crate::physics::{Aabb, Movement, Mover, horizontal_squared, length_squared, no_collision_for, remembered_collide};
 use crate::world::rails::in_rails_tag;
 
 const MOVE_EPSILON: f64 = 1.0e-7;
@@ -83,7 +83,7 @@ impl Body {
             others: &self.colliders,
             context: &context,
         };
-        let movement = collide(&mover, delta);
+        let movement = remembered_collide(&mover, delta, &mut self.collide_memo);
         let length = length_squared(movement);
         self.follow_fall_rule(physique);
         if length > MOVE_EPSILON || length_squared(delta) - length < MOVE_EPSILON {

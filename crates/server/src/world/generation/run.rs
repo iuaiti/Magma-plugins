@@ -1,7 +1,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
-use calcite_world::Chunk;
+use calcite_world::{Chunk, Section};
 use calcite_structures::{References, StructureStart};
 use calcite_worldgen::retrogen::{UPGRADE_HEIGHT, UPGRADE_MIN_Y};
 use calcite_worldgen::{CachedBiomes, NoiseGrid, ProtoChunk};
@@ -117,6 +117,7 @@ impl Level {
                 }
             }
             Output::Proto(proto) => {
+                self.lent_noise.returned(step.pos);
                 self.protos.insert(step.pos, *proto);
             }
             Output::Abandoned(chunks, _) => {
@@ -130,6 +131,7 @@ impl Level {
 
     fn take_returned(&mut self, chunks: Vec<(ChunkPos, Returned)>) {
         for (pos, returned) in chunks {
+            self.lent_noise.returned(pos);
             match returned {
                 Returned::Draft(mut draft) => {
                     draft.proto.unsaved = true;
@@ -210,6 +212,7 @@ impl Level {
                     .collect();
                 if taken.len() != 9 {
                     for (other, source, kept) in taken {
+                        self.lent_noise.returned(other);
                         match (source, kept) {
                             (_, false) => {}
                             (Source::Proto(proto), true) => {
@@ -268,6 +271,9 @@ impl Level {
     fn noise_grid(&self, pos: ChunkPos) -> NoiseGrid {
         let sources: [NoiseSource; 9] = std::array::from_fn(|slot| {
             let other = neighbour(pos, slot);
+            if let Some(lent) = self.lent_noise.source(other) {
+                return lent;
+            }
             if let Some(draft) = self.drafts.get(&other) {
                 return match draft.raw.noise_biomes() {
                     Some(grid) => NoiseSource::Grid(grid),
@@ -306,18 +312,21 @@ impl Level {
     }
 
     fn take_draft(&mut self, pos: ChunkPos) -> Option<Draft> {
-        if let Some(draft) = self.drafts.remove(&pos) {
-            return Some(draft);
-        }
-        let proto = self.protos.remove(&pos)?;
-        Some(Draft::new(proto))
+        let draft = match self.drafts.remove(&pos) {
+            Some(draft) => draft,
+            None => Draft::new(self.protos.remove(&pos)?),
+        };
+        self.lent_noise.lend_draft(pos, &draft, self.min_y(), self.dimension_type.section_count());
+        Some(draft)
     }
 
     fn region_source(&mut self, pos: ChunkPos) -> Option<(Source, bool)> {
         if let Some(draft) = self.drafts.remove(&pos) {
+            self.lent_noise.lend_draft(pos, &draft, self.min_y(), self.dimension_type.section_count());
             return Some((Source::Draft(Box::new(draft)), true));
         }
         if let Some(proto) = self.protos.remove(&pos) {
+            self.lent_noise.lend_proto(pos, &proto, self.min_y(), self.dimension_type.section_count());
             self.lend_light(pos, &proto.chunk);
             return Some((Source::Proto(Box::new(proto)), true));
         }
@@ -366,7 +375,10 @@ fn returned(draft: Draft) -> Returned {
     if draft.proto.status < ChunkStatus::InitializeLight {
         return Returned::Draft(Box::new(draft));
     }
-    let before = draft.proto.chunk.sections.clone();
+    let before: Vec<(usize, Section)> = (0..draft.raw.section_count())
+        .filter(|&index| draft.raw.section(index).written())
+        .map(|index| (index, draft.proto.chunk.sections[index].clone()))
+        .collect();
     let proto = draft.into_proto();
     let edits = light_edits(&before, &proto.chunk);
     Returned::Settled(Box::new(proto), edits)

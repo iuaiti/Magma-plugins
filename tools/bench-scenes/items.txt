@@ -1,3 +1,11 @@
 # 4,900 dropped cobblestone items three blocks apart, too far to merge and never picked up.
 area 0 0 209 209
 grid 70 70 3 summon item {x}.5 -59 {z}.5 {Item:{id:"minecraft:cobblestone",count:1},PickupDelay:32767s}
+check execute if entity @e[type=item]
+check execute if entity @e[type=item,y=-60,dy=0.01]
+check execute positioned 0.5 -60 0.5 run data get entity @e[type=item,limit=1,sort=nearest] Pos
+check execute positioned 0.5 -60 0.5 run data get entity @e[type=item,limit=1,sort=nearest] Motion
+check execute positioned 0.5 -60 0.5 run data get entity @e[type=item,limit=1,sort=nearest] Age
+check execute positioned 100.5 -60 151.5 run data get entity @e[type=item,limit=1,sort=nearest] Pos
+check execute positioned 100.5 -60 151.5 run data get entity @e[type=item,limit=1,sort=nearest] Motion
+check execute positioned 207.5 -60 207.5 run data get entity @e[type=item,limit=1,sort=nearest] Pos

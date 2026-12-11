@@ -13,10 +13,11 @@ pub struct LightEdits {
     blocks: Vec<Pos>,
 }
 
-pub fn light_edits(before: &[Section], after: &Chunk) -> LightEdits {
+pub fn light_edits(before: &[(usize, Section)], after: &Chunk) -> LightEdits {
     let mut edits = LightEdits::default();
     let min_section = after.min_y >> 4;
-    for (index, (old, new)) in before.iter().zip(&after.sections).enumerate() {
+    for (index, old) in before {
+        let (index, new) = (*index, &after.sections[*index]);
         let (was_empty, empty) = (old.has_only_air(), new.has_only_air());
         if was_empty && empty {
             continue;

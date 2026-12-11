@@ -1,5 +1,6 @@
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 scratch=$(mktemp -d)
+version=$(awk -F'"' '/^version =/ { print $2; exit }' "$root/vanilla.toml")
 trap 'pkill -P $$ 2> /dev/null || true; rm -rf "$scratch"' EXIT
 trap 'exit 1' INT TERM HUP PIPE
 
@@ -29,7 +30,7 @@ start_server() {
   mkfifo "$dir/in"
   java=$root/.vanilla/jdk-25/bin/java
   if [[ $side == vanilla ]]; then
-    classpath=$(find "$root/.vanilla/26.3/bundle/META-INF" -name '*.jar' | sort | paste -sd:)
+    classpath=$(find "$root/.vanilla/$version/bundle/META-INF" -name '*.jar' | sort | paste -sd:)
     (cd "$dir" && exec "$java" -Xmx"${BENCH_HEAP:-4G}" ${BENCH_JAVA_OPTS:-} -cp "$classpath" net.minecraft.server.Main nogui < "$dir/in" > "$dir/log" 2>&1) &
   elif [[ $side != ours ]]; then
     cp -r "$root/.rivals/$side/." "$dir/"
@@ -39,8 +40,8 @@ start_server() {
     fi
     (cd "$dir" && exec "$java" -Xmx"${BENCH_HEAP:-4G}" ${BENCH_JAVA_OPTS:-} -jar "$launcher" nogui < "$dir/in" > "$dir/log" 2>&1) &
   else
-    mkdir -p "$dir/versions/26.3"
-    cp "$root/.vanilla/26.3/bundle/META-INF/versions/26.3/server-26.3.jar" "$dir/versions/26.3/"
+    mkdir -p "$dir/versions/$version"
+    cp "$root/.vanilla/$version/bundle/META-INF/versions/$version/server-$version.jar" "$dir/versions/$version/"
     (cd "$dir" && exec "${BENCH_BIN:-$root/target/dist/calcite-server}" nogui < "$dir/in" > "$dir/log" 2>&1) &
   fi
   started_ref=$!
@@ -105,4 +106,42 @@ resources() {
   used=$2
   seconds=$3
   awk -v used="$used" -v hz="$(getconf CLK_TCK)" -v seconds="$seconds" '/VmRSS|VmHWM|Threads/ { printf "%s %s %s  ", $1, $2, $3 } END { printf "CPU %.0f%% of one core", 100 * used / hz / seconds }' "/proc/$pid/status"
+}
+
+send_scene() {
+  local line
+  local words
+  local x
+  local z
+  local command
+  local placed
+  local scene_file
+  scene_file=$1
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ -z $line || $line == \#* || $line == check\ * ]] && continue
+    read -r -a words <<< "$line"
+    case ${words[0]} in
+      area)
+        for (( z = words[2]; z <= words[4]; z += 128 )); do
+          for (( x = words[1]; x <= words[3]; x += 128 )); do
+            echo "forceload add $x $z $(( x + 127 < words[3] ? x + 127 : words[3] )) $(( z + 127 < words[4] ? z + 127 : words[4] ))" >&"$console"
+          done
+        done
+        echo "say chunks forced" >&"$console"
+        wait_for "$dir/log" 'chunks forced' 300 "$server"
+        ;;
+      grid)
+        command=${line#grid * * * }
+        for (( z = 0; z < words[2]; z++ )); do
+          for (( x = 0; x < words[1]; x++ )); do
+            placed=${command//\{x\}/$(( x * words[3] ))}
+            echo "${placed//\{z\}/$(( z * words[3] ))}" >&"$console"
+          done
+        done
+        ;;
+      *)
+        echo "$line" >&"$console"
+        ;;
+    esac
+  done < "$scene_file"
 }

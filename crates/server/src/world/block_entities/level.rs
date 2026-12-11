@@ -10,6 +10,7 @@ use super::{BlockEntities, BlockEntity, Data, Loading, Pos, created_with_block, 
 use crate::log;
 use crate::world::interaction::has_tag;
 use crate::world::worldgen_heights::WorldgenHeights;
+use crate::world::blocks::no_comparators_at;
 use crate::world::{Level, Slot};
 
 const DUMMY: &str = "DUMMY";
@@ -214,6 +215,25 @@ impl Level {
     }
 
     pub fn block_entity_changed(&mut self, pos: Pos) {
+        let key = (pos[0] >> 4, pos[2] >> 4);
+        let valid = self.is_in_valid_bounds(pos);
+        let Some(crate::world::chunk_slots::Kept { chunk, entities, packet, unsaved, .. }) = self.chunks.kept_mut(&key) else {
+            return self.mark_block_entity_changed(pos);
+        };
+        if !valid || matches!(entities.get(pos).map(|entity| &entity.data), Some(Data::Shelf(_) | Data::Beehive(_))) {
+            return self.block_entity_changed_slowly(pos);
+        }
+        *packet = None;
+        self.saving.note_unsaved(key, unsaved);
+        let state = chunk.block((pos[0] & 15) as usize, pos[1], (pos[2] & 15) as usize);
+        let quiet = no_comparators_at(chunk, pos[1]);
+        self.touch_chunk(key);
+        if !state.is_air() {
+            self.update_output_signal_neighbours(pos, state.block(), quiet);
+        }
+    }
+
+    fn block_entity_changed_slowly(&mut self, pos: Pos) {
         match self.block_entity(pos).map(|entity| &entity.data) {
             Some(Data::Shelf(_)) => return self.shelf_set_changed(pos),
             Some(Data::Beehive(_)) => self.release_hive_beside_fire(pos),

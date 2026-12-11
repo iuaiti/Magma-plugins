@@ -67,6 +67,7 @@ impl Game {
         let Some(peer) = self.peers.remove(&id) else {
             return;
         };
+        peer.commands.release();
         self.joined.retain(|&other| other != id);
         match peer.closing {
             Some(Closing::Handled) => log::warn(DISCONNECTION_HANDLED_TWICE),

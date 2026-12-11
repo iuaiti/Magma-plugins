@@ -1,4 +1,5 @@
 mod combine;
+mod corners;
 mod islands;
 mod ops;
 mod point;
@@ -13,12 +14,31 @@ pub(crate) use spline::MAX_COORDINATES;
 pub(crate) use point::{leaky_relu, squeeze};
 pub(crate) use ops::{GradientNode, MapOp, ZipOp, round};
 pub(crate) use upscale::{Upscaler, modify_range};
+pub(crate) use corners::SharedCorners;
 
-use crate::context::Field;
-use crate::definition::Metric;
+use crate::context::{Field, SamplerContext};
+use crate::definition::{Axis, Metric};
+use crate::volume::Volume;
 use crate::noise::{NoiseStack, SimplexNoise};
 
 pub type NodeId = u32;
+
+const READS_ALPHA: u8 = 1;
+const READS_OFFSET: u8 = 2;
+const READS_BEARDIFIER: u8 = 4;
+const READS_BLENDER: u8 = 8;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct YGate {
+    pub(crate) inside: Option<[i32; 2]>,
+    pub(crate) outside: f32,
+}
+
+impl YGate {
+    pub(crate) fn holds(self, y: i32) -> bool {
+        self.inside.is_some_and(|[low, high]| y >= low && y <= high)
+    }
+}
 
 #[derive(Debug)]
 pub enum Node {
@@ -156,6 +176,7 @@ pub struct Program {
     pub(crate) nodes: Vec<Node>,
     pure: Vec<bool>,
     maskable: Vec<bool>,
+    context: Vec<u8>,
     pub(crate) noises: Vec<NoiseStack>,
     pub(crate) splines: Vec<SplineProgram>,
     pub(crate) islands: Option<SimplexNoise>,
@@ -166,9 +187,11 @@ impl Program {
         let id = NodeId::try_from(self.nodes.len()).expect("fewer than 2^32 samplers");
         let pure = self.is_pure(&node);
         let maskable = self.is_maskable(&node);
+        let context = self.context_of(&node);
         self.nodes.push(node);
         self.pure.push(pure);
         self.maskable.push(maskable);
+        self.context.push(context);
         id
     }
 
@@ -278,6 +301,95 @@ impl Program {
             | Node::FindTopSurface { .. }
             | Node::Spline(_) => false,
         }
+    }
+
+    pub(crate) fn reads_context(&self, ctx: &SamplerContext, id: NodeId, volume: &Volume) -> bool {
+        let context = self.context[id as usize];
+        let reads = |bit: u8, set: bool| context & bit != 0 && set;
+        reads(READS_ALPHA, ctx.field(Field::BlendAlpha).is_some())
+            || reads(READS_OFFSET, ctx.field(Field::BlendOffset).is_some())
+            || reads(READS_BEARDIFIER, ctx.field(Field::Beardifier).is_some_and(|field| !field.is_zero_in(volume)))
+            || reads(READS_BLENDER, ctx.blender().is_some())
+    }
+
+    fn context_of(&self, node: &Node) -> u8 {
+        let own = match node {
+            Node::External(Field::BlendAlpha, _) => READS_ALPHA,
+            Node::External(Field::BlendOffset, _) => READS_OFFSET,
+            Node::External(Field::Beardifier, _) => READS_BEARDIFIER,
+            Node::BlendDensity(_) => READS_BLENDER,
+            _ => 0,
+        };
+        self.inputs(node).into_iter().fold(own, |bits, input| bits | self.context[input as usize])
+    }
+
+    fn inputs(&self, node: &Node) -> Vec<NodeId> {
+        match node {
+            Node::Constant(_) | Node::Noise { .. } | Node::ShiftB(_) | Node::EndIslands | Node::Distance(..) | Node::Gradient(_) | Node::External(..) => Vec::new(),
+            Node::ShiftedXz { shift_x, shift_z, .. } => vec![*shift_x, *shift_z],
+            Node::ShiftedXyz { shift, .. } => shift.to_vec(),
+            Node::Map(input, _)
+            | Node::Abs(input)
+            | Node::Square(input)
+            | Node::Cube(input)
+            | Node::LeakyRelu(input, _)
+            | Node::Negate(input)
+            | Node::Squeeze(input)
+            | Node::ConstAdd(input, _)
+            | Node::ConstSub(_, input)
+            | Node::ConstMul(input, _)
+            | Node::ConstDiv(_, input)
+            | Node::ConstMin(input, _)
+            | Node::ConstMax(input, _)
+            | Node::Clamp(input, _, _)
+            | Node::RangeChoiceConst { input, .. }
+            | Node::Cache { input, .. }
+            | Node::BlendDensity(input)
+            | Node::Upscale { input, .. }
+            | Node::UpscaleNearest { input, .. }
+            | Node::WarpConst { input, .. }
+            | Node::SliceX(input, _)
+            | Node::SliceY(input, _)
+            | Node::SliceZ(input, _)
+            | Node::SliceXz(input, _, _) => vec![*input],
+            Node::Zip(left, right, _)
+            | Node::Add(left, right)
+            | Node::Sub(left, right)
+            | Node::Mul(left, right)
+            | Node::Div(left, right)
+            | Node::Min(left, right, _)
+            | Node::Max(left, right, _)
+            | Node::LerpConstFirst(left, _, right)
+            | Node::LerpConstSecond(left, right, _) => vec![*left, *right],
+            Node::Lerp(alpha, first, second) => vec![*alpha, *first, *second],
+            Node::RangeChoice { input, in_range, out_of_range, .. } => vec![*input, *in_range, *out_of_range],
+            Node::IntervalSelect { input, functions, .. } => std::iter::once(*input).chain(functions.iter().copied()).collect(),
+            Node::IntervalSelectSingle { input, below, above, .. } => vec![*input, *below, *above],
+            Node::WarpXz { input, offset_x, offset_z } => vec![*input, *offset_x, *offset_z],
+            Node::Warp { input, offsets } => std::iter::once(*input).chain(offsets.iter().copied()).collect(),
+            Node::FindTopSurface { density, upper_bound, .. } => vec![*density, *upper_bound],
+            Node::Spline(spline) => self.splines[*spline as usize].coordinates.clone(),
+        }
+    }
+
+    pub(crate) fn y_gate(&self, id: NodeId, [low, high]: [i32; 2]) -> Option<YGate> {
+        let Node::RangeChoice { input, min, max, out_of_range, .. } = &self.nodes[id as usize] else { return None };
+        let Node::Constant(outside) = self.nodes[*out_of_range as usize] else { return None };
+        let mut input = *input;
+        while let Node::SliceX(inner, _) | Node::SliceZ(inner, _) | Node::SliceXz(inner, _, _) = &self.nodes[input as usize] {
+            input = *inner;
+        }
+        let Node::Gradient(gradient) = &self.nodes[input as usize] else { return None };
+        if gradient.axis != Axis::Y {
+            return None;
+        }
+        let inside = |y: &i32| {
+            let value = gradient.compute(*y);
+            value >= *min && value < *max
+        };
+        let first = (low..=high).find(inside);
+        let last = (low..=high).rev().find(inside);
+        Some(YGate { inside: first.zip(last).map(|(first, last)| [first, last]), outside })
     }
 
     pub(crate) fn pure(&self, id: NodeId) -> bool {

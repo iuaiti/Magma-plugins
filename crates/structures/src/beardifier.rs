@@ -144,22 +144,18 @@ impl ContextSampler for Beardifier {
         }
     }
 
+    fn is_zero_in(&self, volume: &Volume) -> bool {
+        self.affected.as_ref().is_none_or(|affected| !affected.intersects(&covered_by(volume)))
+    }
+
     fn sample_volume(&self, out: &mut [f32], volume: &Volume) {
         out.fill(0.0);
+        if self.is_zero_in(volume) {
+            return;
+        }
         let Some(affected) = &self.affected else {
             return;
         };
-        let covered = BoundingBox::new(
-            volume.min_x,
-            volume.min_y,
-            volume.min_z,
-            volume.max_x(),
-            volume.max_y(),
-            volume.max_z(),
-        );
-        if !affected.intersects(&covered) {
-            return;
-        }
         let first = |min: i32, start: i32, step: i32| 0.max(min.wrapping_sub(start)).div_euclid(step);
         let last = |max: i32, start: i32, step: i32, size: i32| (size - 1).min(max.wrapping_sub(start).div_euclid(step));
         let [min_x, max_x] = [
@@ -184,6 +180,10 @@ impl ContextSampler for Beardifier {
             }
         }
     }
+}
+
+fn covered_by(volume: &Volume) -> BoundingBox {
+    BoundingBox::new(volume.min_x, volume.min_y, volume.min_z, volume.max_x(), volume.max_y(), volume.max_z())
 }
 
 fn bury(dx: f32, dy: f32, dz: f32) -> f32 {

@@ -15,6 +15,7 @@ use calcite_world::Dimension;
 use calcite_worldgen::definition::SettingsDef;
 
 pub use blending::BlendingCache;
+pub use noise_source::LentNoise;
 pub use run::Ran;
 pub use spawn::{OriginalMobs, OriginalSpawn, SpawnOriginal, SpawnedMobs};
 pub use worldgen::Worldgen;

@@ -2,7 +2,7 @@ use calcite_data::{BlockState, Direction, UseRule};
 use calcite_items::{ItemStack, item_tag};
 
 use super::super::Level;
-use super::super::block_entities::{Data, type_name};
+use super::super::block_entities::{BlockEntity, Data, type_name};
 use super::super::blocks::{Pos, chest_is_first, chest_partner};
 use super::super::brewing::{brewing_can_place, brewing_can_take_through_face, brewing_slots_for_face};
 use super::super::cooking::{furnace_can_place, furnace_can_take_through_face, furnace_slots_for_face};
@@ -68,6 +68,23 @@ impl Inventory {
             *changed = true;
         }
     }
+}
+
+pub(super) fn settled_kind(state: BlockState, entity: &BlockEntity) -> Option<Kind> {
+    if !state.has_block_entity() || state.block().use_rule() == UseRule::Composter {
+        return None;
+    }
+    match &entity.data {
+        Data::Hopper(hopper) if hopper.container.loot.is_none() => Some(Kind::Hopper),
+        Data::Container(container) if container.loot.is_none() && !CHESTS.contains(&type_name(entity.kind)) => {
+            Some(if type_name(entity.kind) == SHULKER_BOX { Kind::ShulkerBox } else { Kind::Plain })
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn settled_accepts(kind: Kind, stack: &ItemStack) -> bool {
+    kind != Kind::ShulkerBox || !is_shulker_box_item(stack)
 }
 
 impl Level {

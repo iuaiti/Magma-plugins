@@ -163,6 +163,9 @@ impl Game {
 
     fn tick_one(&mut self, level: usize, id: i32, onlookers: &Onlookers, riding: bool) {
         self.recompute_reshaped_paths(level);
+        if !riding && self.tick_item_in_place(level, id) {
+            return;
+        }
         self.restore_leash(level, id);
         self.begin_boat_tick(level, id);
         let colliders = if self.entities[level].collidables { self.entity_colliders(level, id) } else { Vec::new() };
@@ -425,12 +428,7 @@ fn tick_entity(
     let mut paused = None;
     match &entity.behavior {
         Behavior::Item(_) => {
-            if calcite_ai::tracing() {
-                let ([x, y, z], [dx, dy, dz]) = (entity.body.position, entity.body.delta);
-                eprintln!("ITEMTRACE {} {} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {} {:016x}", entity.id, entity.tick_count, x.to_bits(), y.to_bits(), z.to_bits(), dx.to_bits(), dy.to_bits(), dz.to_bits(), entity.in_water(), entity.fluid_height(calcite_data::FluidType::is_water).to_bits());
-            }
-            entity.base_tick(&world.levels[level], &mut effects);
-            let rest = item::tick_motion(entity, world, level, &mut effects);
+            let rest = tick_item(entity, world, level, &mut effects);
             item_rest = (!entity.removed).then_some(rest);
         }
         Behavior::Orb(_) => discarded = orb::tick(entity, store, world, level, players, &mut effects),
@@ -526,7 +524,16 @@ fn finish_paused(entity: &mut Entity, store: &mut Entities, world: &mut World, l
     (effects, paused)
 }
 
-fn begin_tick(entity: &mut Entity) {
+pub(super) fn tick_item(entity: &mut Entity, world: &World, level: usize, effects: &mut Vec<Effect>) -> item::Rest {
+    if calcite_ai::tracing() {
+        let ([x, y, z], [dx, dy, dz]) = (entity.body.position, entity.body.delta);
+        eprintln!("ITEMTRACE {} {} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {} {:016x}", entity.id, entity.tick_count, x.to_bits(), y.to_bits(), z.to_bits(), dx.to_bits(), dy.to_bits(), dz.to_bits(), entity.in_water(), entity.fluid_height(calcite_data::FluidType::is_water).to_bits());
+    }
+    entity.base_tick(&world.levels[level], effects);
+    item::tick_motion(entity, world, level, effects)
+}
+
+pub(super) fn begin_tick(entity: &mut Entity) {
     if entity.invulnerable_time > 0 {
         entity.invulnerable_time -= 1;
     }

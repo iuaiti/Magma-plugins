@@ -1,3 +1,28 @@
 # 16,384 hoppers in four layers, each starting with a stack of stone, passing items east and down until they jam.
 area 0 0 63 63
 fill 0 -60 0 63 -57 63 hopper[facing=east]{Items:[{Slot:0b,id:"minecraft:stone",count:64}]}
+setblock 20 -60 20 comparator[facing=east]
+setblock 47 -60 33 comparator[facing=north]
+setblock 30 -58 30 barrel
+setblock 10 -59 10 chest
+setblock 50 -57 12 chest
+check data get block 0 -57 0
+check data get block 63 -57 0
+check data get block 31 -58 31
+check data get block 62 -59 17
+check data get block 63 -60 63
+check data get block 0 -60 63
+check data get block 40 -60 40
+check data get block 20 -60 20
+check data get block 21 -60 20
+check data get block 19 -60 20
+check data get block 47 -60 33
+check data get block 47 -60 32
+check data get block 21 -59 20
+check data get block 30 -58 30
+check data get block 30 -59 30
+check data get block 31 -58 30
+check data get block 10 -59 10
+check data get block 10 -60 10
+check data get block 50 -57 12
+check data get block 51 -57 12

@@ -78,6 +78,7 @@ impl Container {
         }
     }
 
+    #[inline]
     pub fn get(&self, index: usize) -> u32 {
         match &self.palette {
             Palette::Single(value) => *value,
@@ -164,6 +165,20 @@ impl Container {
             write(&mut data, bits, index, id(index));
         }
         Container { palette, bits, data }
+    }
+
+    pub fn unpack_ids_into(&self, out: &mut [u8]) {
+        assert!(self.bits <= 8, "palette indices of {} bits don't fit a byte", self.bits);
+        if self.bits == 0 {
+            return out.fill(0);
+        }
+        let bits = usize::from(self.bits);
+        let mask = (1u64 << bits) - 1;
+        for (values, &long) in out.chunks_mut(64 / bits).zip(&self.data) {
+            for (slot, value) in values.iter_mut().enumerate() {
+                *value = ((long >> (slot * bits)) & mask) as u8;
+            }
+        }
     }
 
     pub fn id_at(&self, index: usize) -> u32 {
@@ -345,12 +360,14 @@ const fn reciprocals() -> [u64; 65] {
     table
 }
 
+#[inline]
 fn locate(bits: u8, index: usize) -> (usize, usize) {
     let width = usize::from(bits);
     let long = ((index as u64 * RECIPROCALS[width]) >> RECIPROCAL_SHIFT) as usize;
     (long, (index - long * PER_LONG[width]) * width)
 }
 
+#[inline]
 fn read(data: &[u64], bits: u8, index: usize) -> u32 {
     let (long, shift) = locate(bits, index);
     ((data[long] >> shift) & ((1u64 << bits) - 1)) as u32

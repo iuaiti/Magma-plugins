@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use crate::crash_report::Crash;
 use crate::log;
+use crate::performance::{self, Area, Performance};
 use crate::wake::Wake;
 
 use super::chunk_map::{ChunkPos, Step};
@@ -56,6 +57,72 @@ pub struct Generated {
 pub enum Work {
     Parse(Read),
     Generate(Job),
+}
+
+impl Work {
+    fn area(&self) -> Area {
+        match self {
+            Work::Parse(_) => Area::SavedWorld,
+            Work::Generate(_) => Area::NewTerrain,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Queues {
+    running: [usize; 2],
+    waiting: [VecDeque<Work>; 2],
+}
+
+fn slot(area: Area) -> usize {
+    usize::from(area == Area::NewTerrain)
+}
+
+#[derive(Clone)]
+pub struct Dispatch(Arc<Dispatcher>);
+
+struct Dispatcher {
+    work: Sender<Work>,
+    queues: Mutex<Queues>,
+    threads: usize,
+    performance: Arc<Performance>,
+}
+
+impl Dispatch {
+    pub fn send(&self, work: Work) {
+        let dispatcher = &self.0;
+        let area = work.area();
+        let mut queues = dispatcher.queues();
+        if queues.running[slot(area)] < dispatcher.limit(area) {
+            queues.running[slot(area)] += 1;
+            let _ = dispatcher.work.send(work);
+        } else {
+            queues.waiting[slot(area)].push_back(work);
+        }
+    }
+
+    fn finished(&self, area: Area) {
+        let dispatcher = &self.0;
+        let mut queues = dispatcher.queues();
+        queues.running[slot(area)] -= 1;
+        while queues.running[slot(area)] < dispatcher.limit(area) {
+            let Some(next) = queues.waiting[slot(area)].pop_front() else {
+                break;
+            };
+            queues.running[slot(area)] += 1;
+            let _ = dispatcher.work.send(next);
+        }
+    }
+}
+
+impl Dispatcher {
+    fn queues(&self) -> MutexGuard<'_, Queues> {
+        self.queues.lock().expect("no thread panics while it hands out chunk work")
+    }
+
+    fn limit(&self, area: Area) -> usize {
+        performance::limit(self.threads, self.performance.share(area))
+    }
 }
 
 pub enum Background {
@@ -158,29 +225,31 @@ impl Results {
 }
 
 pub struct Workers {
-    work: Sender<Work>,
+    work: Dispatch,
     results: Arc<Results>,
 }
 
 impl Workers {
-    pub fn start(dimensions: Vec<Source>, seed: i64, threads: usize, wake: &Wake) -> std::io::Result<Workers> {
+    pub fn start(dimensions: Vec<Source>, seed: i64, threads: usize, wake: &Wake, performance: Arc<Performance>) -> std::io::Result<Workers> {
         let (work, waiting) = channel::<Work>();
         let (finished, results) = channel();
         let waiting = Arc::new(Mutex::new(waiting));
         let dimensions = Arc::new(dimensions);
+        let work = Dispatch(Arc::new(Dispatcher { work, queues: Mutex::default(), threads, performance }));
         for index in 0..threads {
             let waiting = Arc::clone(&waiting);
             let finished = finished.clone();
             let dimensions = Arc::clone(&dimensions);
             let wake = wake.clone();
+            let dispatch = work.clone();
             thread::Builder::new()
                 .name(format!("Worker-Main-{index}"))
-                .spawn(move || work_loop(&waiting, &finished, &dimensions, seed, &wake))?;
+                .spawn(move || work_loop(&waiting, (&finished, &dispatch), &dimensions, seed, &wake))?;
         }
         Ok(Workers { work, results: Arc::new(Results { receiver: Mutex::new(results), stash: Mutex::default(), delayed: Mutex::default() }) })
     }
 
-    pub fn sender(&self) -> Sender<Work> {
+    pub fn sender(&self) -> Dispatch {
         self.work.clone()
     }
 
@@ -197,9 +266,10 @@ impl Workers {
     }
 }
 
-fn work_loop(waiting: &Mutex<Receiver<Work>>, finished: &Sender<Sent>, dimensions: &[Source], seed: i64, wake: &Wake) {
+fn work_loop(waiting: &Mutex<Receiver<Work>>, (finished, dispatch): (&Sender<Sent>, &Dispatch), dimensions: &[Source], seed: i64, wake: &Wake) {
     loop {
         let next = waiting.lock().expect("a worker thread panicked").recv();
+        let area = next.as_ref().ok().map(Work::area);
         let mut crash = None;
         let result = match next {
             Ok(Work::Parse(read)) => {
@@ -226,6 +296,9 @@ fn work_loop(waiting: &Mutex<Receiver<Work>>, finished: &Sender<Sent>, dimension
             if finished.send(message).is_err() {
                 return;
             }
+        }
+        if let Some(area) = area {
+            dispatch.finished(area);
         }
         wake.wake();
     }

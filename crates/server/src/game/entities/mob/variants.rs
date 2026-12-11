@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+
 use calcite_data::variant_sound;
 use calcite_nbt::{Compound, Tag};
 use calcite_protocol::play::EntityValue;
@@ -13,6 +15,12 @@ const VARIANT: &str = "variant";
 const SOUND_VARIANT: &str = "sound_variant";
 pub const STEP_VOLUME: f32 = 0.15;
 pub const STEP_PITCH: f32 = 1.0;
+
+thread_local! {
+    static VOICES: RefCell<Vec<(VoiceKey, Option<u32>)>> = const { RefCell::new(Vec::new()) };
+}
+
+type VoiceKey = (usize, i32, bool, u8);
 
 pub struct Variants {
     pub variant: u8,
@@ -55,8 +63,16 @@ impl Variants {
     }
 
     pub fn voice(&self, data: &SynchedData, baby: bool, voice: Voice) -> Option<u32> {
-        let variant = self.sound_variant(data)?;
-        variant_sound(self.sound_registry, variant, baby, voice.key()).map(sound_id)
+        let EntityValue::Id(_, id) = *data.get(self.sound) else {
+            return None;
+        };
+        let key = (self.sound_registry.as_ptr() as usize, id, baby, voice as u8);
+        if let Some(found) = VOICES.with_borrow(|voices| voices.iter().find(|(seen, _)| *seen == key).map(|&(_, found)| found)) {
+            return found;
+        }
+        let found = self.sound_variant(data).and_then(|variant| variant_sound(self.sound_registry, variant, baby, voice.key()).map(sound_id));
+        VOICES.with_borrow_mut(|voices| voices.push((key, found)));
+        found
     }
 
     pub fn step_sound(&self, data: &SynchedData, baby: bool) -> StepSound {

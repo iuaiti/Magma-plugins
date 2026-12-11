@@ -268,7 +268,9 @@ enum Gate {
 
 fn touch_radius(planned: &Step) -> i32 {
     let step = planned.pyramid().step_to(planned.status);
-    step.write_radius.max(step.direct.radius_of(ChunkStatus::NoiseBiomes))
+    let reads_lent_neighbours = planned.status == ChunkStatus::Biomes;
+    let reads = if reads_lent_neighbours { 0 } else { step.direct.radius_of(ChunkStatus::NoiseBiomes) };
+    step.write_radius.max(reads)
 }
 
 fn x_then_z((x, z): ChunkPos) -> impl Iterator<Item = ChunkPos> {

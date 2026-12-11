@@ -2,6 +2,7 @@ mod buttons;
 mod console;
 mod header;
 mod memory;
+mod performance;
 mod players;
 mod preferences;
 mod stats;
@@ -25,7 +26,7 @@ use crate::messages::{Event, EventSender};
 
 const MARK_TEXTURE: &str = "mark";
 
-pub fn run(settings: GuiSettings, link: Arc<Link>, events: EventSender) {
+pub fn run(settings: GuiSettings, link: Arc<Link>, events: EventSender, performance: Arc<crate::performance::Performance>) {
     let pixels = settings.icon_pixels;
     let rgba = settings.mark.rgba(pixels);
     let viewport = ViewportBuilder::default()
@@ -44,7 +45,7 @@ pub fn run(settings: GuiSettings, link: Arc<Link>, events: EventSender) {
             theme.install(context, &settings);
             let side = pixels as usize;
             let mark = context.load_texture(MARK_TEXTURE, ColorImage::from_rgba_unmultiplied([side, side], &rgba), TextureOptions::LINEAR);
-            let preferences = Store::load(&settings);
+            let preferences = Store::load(&settings, performance);
             context.set_zoom_factor(preferences.current().zoom);
             let repainted = context.clone();
             link.repaint_with(move || repainted.request_repaint());

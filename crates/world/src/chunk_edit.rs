@@ -12,20 +12,22 @@ impl Section {
             .blocks
             .get_and_set(Kind::Blocks, global_bits, index, u32::from(state.id()));
         let old = u16::try_from(old).ok().and_then(BlockState::from_id).unwrap_or(BlockState::AIR);
-        let [non_air, fluids, ticking_blocks, ticking_fluids, odd_shapes, inside_effects] = weights(old);
+        let [non_air, fluids, ticking_blocks, ticking_fluids, odd_shapes, inside_effects, comparators] = weights(old);
         self.non_air -= non_air;
         self.fluids -= fluids;
         self.ticking_blocks -= ticking_blocks;
         self.ticking_fluids -= ticking_fluids;
         self.odd_shapes -= odd_shapes;
         self.inside_effects -= inside_effects;
-        let [non_air, fluids, ticking_blocks, ticking_fluids, odd_shapes, inside_effects] = weights(state);
+        self.comparators -= comparators;
+        let [non_air, fluids, ticking_blocks, ticking_fluids, odd_shapes, inside_effects, comparators] = weights(state);
         self.non_air += non_air;
         self.fluids += fluids;
         self.ticking_blocks += ticking_blocks;
         self.ticking_fluids += ticking_fluids;
         self.odd_shapes += odd_shapes;
         self.inside_effects += inside_effects;
+        self.comparators += comparators;
         old
     }
 }

@@ -10,50 +10,20 @@ dir=$scratch
 file=$root/tools/bench-scenes/$scene.txt
 [[ -f $file ]] || { echo "no scene $file" >&2; exit 2; }
 
-send_scene() {
-  local line
-  local words
-  local x
-  local z
-  local command
-  local placed
-  while IFS= read -r line || [[ -n $line ]]; do
-    [[ -z $line || $line == \#* ]] && continue
-    read -r -a words <<< "$line"
-    case ${words[0]} in
-      area)
-        for (( z = words[2]; z <= words[4]; z += 128 )); do
-          for (( x = words[1]; x <= words[3]; x += 128 )); do
-            echo "forceload add $x $z $(( x + 127 < words[3] ? x + 127 : words[3] )) $(( z + 127 < words[4] ? z + 127 : words[4] ))" >&"$console"
-          done
-        done
-        echo "say chunks forced" >&"$console"
-        wait_for "$dir/log" 'chunks forced' 300 "$server"
-        ;;
-      grid)
-        command=${line#grid * * * }
-        for (( z = 0; z < words[2]; z++ )); do
-          for (( x = 0; x < words[1]; x++ )); do
-            placed=${command//\{x\}/$(( x * words[3] ))}
-            echo "${placed//\{z\}/$(( z * words[3] ))}" >&"$console"
-          done
-        done
-        ;;
-      *)
-        echo "$line" >&"$console"
-        ;;
-    esac
-  done < "$file"
-}
-
 write_config "$dir" "server-port=$port"
 start_server "$side" "$dir" server console
 wait_for "$dir/log" 'Done (' 180 "$server"
 echo "gamerule spawn_mobs false" >&"$console"
-send_scene
+send_scene "$file"
 echo "say scene built" >&"$console"
 wait_for "$dir/log" 'scene built' 600 "$server"
 sleep "${BENCH_SETTLE:-20}"
+if [[ -n ${BENCH_PERF:-} ]]; then
+  perf record -F 499 -g -p "$server" -o "$BENCH_PERF" -- sleep 20 > /dev/null 2>&1
+fi
+if [[ -n ${BENCH_COUNT:-} ]]; then
+  perf stat -e instructions:u,cycles:u -p "$server" -o "$BENCH_COUNT" -- sleep 20 > /dev/null 2>&1
+fi
 cpu_before=$(cpu_ticks "$server")
 for (( sample = 0; sample < seconds; sample += 5 )); do
   sleep 5

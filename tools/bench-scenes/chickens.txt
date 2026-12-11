@@ -1,3 +1,4 @@
 # 2,025 chickens on open ground.
 area 0 0 135 135
 grid 45 45 3 summon chicken {x}.5 -60 {z}.5
+check execute if entity @e[type=chicken]

@@ -306,6 +306,18 @@ impl Entities {
         Some(entity)
     }
 
+    pub(in crate::game) fn resettle(&mut self, id: i32) {
+        let Some(entity) = self.members.get(&id) else {
+            return;
+        };
+        self.reaches.settle(entity);
+        if section_key(block_of(entity.body.position)) != entity.section
+            && let Some(entity) = self.take(id)
+        {
+            self.restore(entity);
+        }
+    }
+
     pub(in crate::game) fn restore(&mut self, mut entity: Box<Entity>) {
         self.reaches.settle(&entity);
         self.index_restored_tags(entity.id, &entity.tags);

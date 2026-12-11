@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use calcite_structures::StructureStart;
@@ -11,14 +10,14 @@ use super::generation::{OriginalMobs, Ran};
 use super::loader::{Finished, Outcome, Request};
 use super::proto::SavedRetrogen;
 use super::structure_check::stored_starts_fixed;
-use super::workers::{Background, Job, Results, Work};
+use super::workers::{Background, Dispatch, Job, Results, Work};
 use super::Level;
 
 const CHUNK_WAIT: Duration = Duration::from_secs(1);
 
 pub struct ChunkLink {
     level: usize,
-    work: Sender<Work>,
+    work: Dispatch,
     io: IoHandle,
     results: Arc<Results>,
     mobs: OriginalMobs,
@@ -26,7 +25,7 @@ pub struct ChunkLink {
 }
 
 impl ChunkLink {
-    pub fn new(level: usize, work: Sender<Work>, io: IoHandle, results: Arc<Results>, mobs: OriginalMobs, seed: i64) -> ChunkLink {
+    pub fn new(level: usize, work: Dispatch, io: IoHandle, results: Arc<Results>, mobs: OriginalMobs, seed: i64) -> ChunkLink {
         ChunkLink { level, work, io, results, mobs, seed }
     }
 
@@ -53,7 +52,7 @@ impl ChunkLink {
     }
 
     fn submit(&self, job: Job) {
-        let _ = self.work.send(Work::Generate(job));
+        self.work.send(Work::Generate(job));
     }
 }
 

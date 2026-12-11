@@ -3,5 +3,5 @@ mod lz4;
 mod region;
 mod sectors;
 
-pub use compression::Compression;
+pub use compression::{Compression, DEFAULT_DEFLATE_LEVEL};
 pub use region::{HeaderProblem, RegionError, RegionFile};

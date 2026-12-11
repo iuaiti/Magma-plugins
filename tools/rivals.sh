@@ -4,6 +4,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 rivals=$root/.rivals
 java=$root/.vanilla/jdk-25/bin/java
+version=$(awk -F'"' '/^version =/ { print $2; exit }' "$root/vanilla.toml")
 
 fetch() {
   local dest
@@ -34,7 +35,7 @@ fi
 for dir in "$rivals"/*/; do
   dir=${dir%/}
   if [[ -f $dir/fabric-server-launch.jar && ! -d $dir/.fabric ]]; then
-    cp "$root/.vanilla/26.3/server.jar" "$dir/server.jar"
+    cp "$root/.vanilla/$version/server.jar" "$dir/server.jar"
     printf 'eula=false\n' > "$dir/eula.txt"
     (cd "$dir" && "$java" -jar fabric-server-launch.jar nogui > prepare.log 2>&1) || true
     rm -rf "$dir/eula.txt" "$dir/server.properties" "$dir/logs" "$dir/world"

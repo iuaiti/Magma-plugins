@@ -177,6 +177,7 @@ impl Level {
 
     fn unload(&mut self, index: usize, pos: (i32, i32), game_time: i64) -> Option<SaveJob> {
         self.settle(pos);
+        self.lent_noise.returned(pos);
         self.blending.forget(pos);
         self.sync_column_light(pos);
         if let Some(proto) = self.protos.remove(&pos) {

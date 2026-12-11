@@ -8,6 +8,9 @@ use libdeflater::{CompressionLvl, Compressor};
 
 use crate::lz4;
 
+pub const DEFAULT_DEFLATE_LEVEL: u8 = 6;
+const DEFLATE_LEVELS: usize = 13;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Compression {
     Gzip,
@@ -54,13 +57,17 @@ impl Compression {
     }
 
     pub fn compress(self, data: &[u8], out: &mut Vec<u8>) -> io::Result<()> {
+        self.compress_at(data, out, DEFAULT_DEFLATE_LEVEL)
+    }
+
+    pub fn compress_at(self, data: &[u8], out: &mut Vec<u8>, deflate_level: u8) -> io::Result<()> {
         match self {
             Compression::Gzip => {
                 let mut encoder = GzEncoder::new(out, Level::default());
                 encoder.write_all(data)?;
                 encoder.finish()?;
             }
-            Compression::Deflate => deflate(data, out),
+            Compression::Deflate => deflate(data, out, deflate_level),
             Compression::None => out.extend_from_slice(data),
             Compression::Lz4 => lz4::compress(data, out),
         }
@@ -69,11 +76,14 @@ impl Compression {
 }
 
 thread_local! {
-    static DEFLATER: RefCell<Compressor> = RefCell::new(Compressor::new(CompressionLvl::default()));
+    static DEFLATERS: RefCell<[Option<Compressor>; DEFLATE_LEVELS]> = const { RefCell::new([const { None }; DEFLATE_LEVELS]) };
 }
 
-fn deflate(data: &[u8], out: &mut Vec<u8>) {
-    DEFLATER.with_borrow_mut(|compressor| {
+fn deflate(data: &[u8], out: &mut Vec<u8>, level: u8) {
+    DEFLATERS.with_borrow_mut(|compressors| {
+        let compressor = compressors[usize::from(level)].get_or_insert_with(|| {
+            Compressor::new(CompressionLvl::new(i32::from(level)).expect("deflate levels are checked at startup"))
+        });
         let start = out.len();
         out.resize(start + compressor.zlib_compress_bound(data.len()), 0);
         let written = compressor.zlib_compress(data, &mut out[start..]).expect("the bound always fits the compressed chunk");

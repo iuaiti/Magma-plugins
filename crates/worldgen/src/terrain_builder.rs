@@ -104,17 +104,20 @@ impl<'r, 'c> TerrainBuilder<'r, 'c> {
         let mut fluid_height = i32::MIN;
         let mut next_ceiling = i32::MAX;
         let mut carved_top = false;
+        let mut span: Option<(i32, Option<BlockState>)> = None;
         for index in (0..=column.top_index).rev() {
             let block_y = column.min_y + index;
             let in_range = block_y >= min_y && block_y <= max_y;
             let is_carved = carved.at(block_y);
             match column.blocks[index as usize] {
                 Some(BlockState::AIR) => {
+                    span = None;
                     solid_above = 0;
                     fluid_height = i32::MIN;
                     carved_top &= is_carved;
                 }
                 Some(fluid) => {
+                    span = None;
                     if fluid_height == i32::MIN {
                         fluid_height = block_y + 1;
                     }
@@ -135,8 +138,16 @@ impl<'r, 'c> TerrainBuilder<'r, 'c> {
                         continue;
                     }
                     let solid_below = index - next_ceiling + 1;
-                    self.context.update_y(solid_above, solid_below, fluid_height, block_y);
-                    let mut block = self.context.apply(root);
+                    let bottom_y = column.min_y + next_ceiling.max(0);
+                    let mut block = match span {
+                        Some((low, block)) if block_y >= low => block,
+                        _ => {
+                            self.context.update_y((solid_above, solid_below), fluid_height, [block_y, bottom_y]);
+                            let (block, low) = self.context.apply_span(root);
+                            span = Some((low, block));
+                            block
+                        }
+                    };
                     if is_carved && block.is_none_or(|block| !known.uncarvable.contains(block.block())) {
                         let position = [block_x, block_y, block_z];
                         match terrain.aquifer.compute_substance(self.state, self.context.samplers(), position, 0.0) {
@@ -157,8 +168,8 @@ impl<'r, 'c> TerrainBuilder<'r, 'c> {
                     }
                     if carved_top {
                         if block.is_some_and(|block| block.block() == known.dirt) {
-                            self.context.update_y(1, solid_below, fluid_height, block_y);
-                            block = self.context.apply(root);
+                            self.context.update_y((1, solid_below), fluid_height, [block_y, bottom_y]);
+                            block = self.context.apply_span(root).0;
                         }
                         carved_top = false;
                     }
