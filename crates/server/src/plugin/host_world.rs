@@ -33,11 +33,15 @@ use crate::plugin::bindings::generated::pumpkin::plugin::{
     },
 };
 use crate::plugin::bridge::{
-    BorderSnapshot, GameRuleQueryValue, HostQuery, HostReply, ParticleRequest, SoundRequest,
-    WorldSnapshot,
+    BorderSnapshot, GameRuleQueryValue, HostQuery, HostReply, LivePlayerState, ParticleRequest,
+    SoundRequest, WorldSnapshot,
 };
 use crate::plugin::host_media::{particle_name, sound_category_id, sound_name};
-use crate::plugin::state::{PluginState, ScoreboardTarget, StoredNbtTag, StoredNbtTree};
+use crate::plugin::host_server::wit_from_u128;
+use crate::plugin::host_text::PluginText;
+use crate::plugin::state::{
+    PluginState, ScoreboardTarget, StoredNbtTag, StoredNbtTree, WorldHandle,
+};
 use crate::world::blocks;
 
 const TICKS_PER_SECOND: i32 = 20;
@@ -1589,37 +1593,55 @@ impl HostWorldBorder for PluginState {
     }
 }
 
+fn player_entity_state(
+    state: &PluginState,
+    method: &str,
+    handle: &Resource<Entity>,
+) -> wasmtime::Result<Box<LivePlayerState>> {
+    let conn_id = state.get_entity(handle)?.conn_id;
+    match state.require_live(method, HostQuery::PlayerGetState(conn_id))? {
+        HostReply::PlayerState(Some(live)) => Ok(live),
+        HostReply::PlayerState(None) => Err(wasmtime::format_err!("player is offline")),
+        other => Err(unexpected_reply(method, other)),
+    }
+}
+
 impl HostEntity for PluginState {
-    fn get_id(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<u32> {
-        Err(unsupported("entity.get-id"))
+    fn get_id(&mut self, self_: Resource<Entity>) -> wasmtime::Result<u32> {
+        Ok(player_entity_state(self, "entity.get-id", &self_)?.entity_id)
     }
 
-    fn get_uuid(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<Uuid> {
-        Err(unsupported("entity.get-uuid"))
+    fn get_uuid(&mut self, self_: Resource<Entity>) -> wasmtime::Result<Uuid> {
+        Ok(wit_from_u128(self.get_entity(&self_)?.uuid))
     }
 
-    fn get_type(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<EntityType> {
-        Err(unsupported("entity.get-type"))
+    fn get_type(&mut self, self_: Resource<Entity>) -> wasmtime::Result<EntityType> {
+        self.get_entity(&self_)?;
+        Ok(EntityType::Player)
     }
 
-    fn get_position(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<(f64, f64, f64)> {
-        Err(unsupported("entity.get-position"))
+    fn get_position(&mut self, self_: Resource<Entity>) -> wasmtime::Result<(f64, f64, f64)> {
+        Ok(player_entity_state(self, "entity.get-position", &self_)?.position)
     }
 
-    fn get_world(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<Resource<World>> {
-        Err(unsupported("entity.get-world"))
+    fn get_world(&mut self, self_: Resource<Entity>) -> wasmtime::Result<Resource<World>> {
+        let live = player_entity_state(self, "entity.get-world", &self_)?;
+        Ok(self.push_world(WorldHandle {
+            level_index: live.level_index,
+            name: live.world_name,
+        }))
     }
 
-    fn get_yaw(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<f32> {
-        Err(unsupported("entity.get-yaw"))
+    fn get_yaw(&mut self, self_: Resource<Entity>) -> wasmtime::Result<f32> {
+        Ok(player_entity_state(self, "entity.get-yaw", &self_)?.yaw)
     }
 
-    fn get_pitch(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<f32> {
-        Err(unsupported("entity.get-pitch"))
+    fn get_pitch(&mut self, self_: Resource<Entity>) -> wasmtime::Result<f32> {
+        Ok(player_entity_state(self, "entity.get-pitch", &self_)?.pitch)
     }
 
-    fn get_head_yaw(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<f32> {
-        Err(unsupported("entity.get-head-yaw"))
+    fn get_head_yaw(&mut self, self_: Resource<Entity>) -> wasmtime::Result<f32> {
+        Ok(player_entity_state(self, "entity.get-head-yaw", &self_)?.head_yaw)
     }
 
     fn teleport(
@@ -1648,8 +1670,9 @@ impl HostEntity for PluginState {
         Err(unsupported("entity.get-pose"))
     }
 
-    fn get_name(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<Resource<TextComponent>> {
-        Err(unsupported("entity.get-name"))
+    fn get_name(&mut self, self_: Resource<Entity>) -> wasmtime::Result<Resource<TextComponent>> {
+        let name = player_entity_state(self, "entity.get-name", &self_)?.snapshot.name;
+        Ok(self.push_text(PluginText::plain(name)))
     }
 
     fn set_custom_name(
@@ -1680,8 +1703,8 @@ impl HostEntity for PluginState {
         Err(unsupported("entity.is-custom-name-visible"))
     }
 
-    fn is_invulnerable(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Err(unsupported("entity.is-invulnerable"))
+    fn is_invulnerable(&mut self, self_: Resource<Entity>) -> wasmtime::Result<bool> {
+        Ok(player_entity_state(self, "entity.is-invulnerable", &self_)?.invulnerable)
     }
 
     fn set_invulnerable(
@@ -1720,16 +1743,16 @@ impl HostEntity for PluginState {
         Err(unsupported("entity.set-ticks-lived"))
     }
 
-    fn is_sneaking(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Err(unsupported("entity.is-sneaking"))
+    fn is_sneaking(&mut self, self_: Resource<Entity>) -> wasmtime::Result<bool> {
+        Ok(player_entity_state(self, "entity.is-sneaking", &self_)?.sneaking)
     }
 
     fn set_sneaking(&mut self, _self_: Resource<Entity>, _sneaking: bool) -> wasmtime::Result<()> {
         Err(unsupported("entity.set-sneaking"))
     }
 
-    fn is_sprinting(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Err(unsupported("entity.is-sprinting"))
+    fn is_sprinting(&mut self, self_: Resource<Entity>) -> wasmtime::Result<bool> {
+        Ok(player_entity_state(self, "entity.is-sprinting", &self_)?.sprinting)
     }
 
     fn set_sprinting(
@@ -1740,16 +1763,16 @@ impl HostEntity for PluginState {
         Err(unsupported("entity.set-sprinting"))
     }
 
-    fn is_swimming(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Err(unsupported("entity.is-swimming"))
+    fn is_swimming(&mut self, self_: Resource<Entity>) -> wasmtime::Result<bool> {
+        Ok(player_entity_state(self, "entity.is-swimming", &self_)?.swimming)
     }
 
     fn set_swimming(&mut self, _self_: Resource<Entity>, _swimming: bool) -> wasmtime::Result<()> {
         Err(unsupported("entity.set-swimming"))
     }
 
-    fn is_invisible(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Err(unsupported("entity.is-invisible"))
+    fn is_invisible(&mut self, self_: Resource<Entity>) -> wasmtime::Result<bool> {
+        Ok(player_entity_state(self, "entity.is-invisible", &self_)?.invisible)
     }
 
     fn set_invisible(
@@ -1800,12 +1823,12 @@ impl HostEntity for PluginState {
         Err(unsupported("entity.set-has-gravity"))
     }
 
-    fn get_width(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<f32> {
-        Err(unsupported("entity.get-width"))
+    fn get_width(&mut self, self_: Resource<Entity>) -> wasmtime::Result<f32> {
+        Ok(player_entity_state(self, "entity.get-width", &self_)?.width)
     }
 
-    fn get_height(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<f32> {
-        Err(unsupported("entity.get-height"))
+    fn get_height(&mut self, self_: Resource<Entity>) -> wasmtime::Result<f32> {
+        Ok(player_entity_state(self, "entity.get-height", &self_)?.height)
     }
 
     fn set_rotation(
@@ -1817,8 +1840,8 @@ impl HostEntity for PluginState {
         Err(unsupported("entity.set-rotation"))
     }
 
-    fn is_on_ground(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Err(unsupported("entity.is-on-ground"))
+    fn is_on_ground(&mut self, self_: Resource<Entity>) -> wasmtime::Result<bool> {
+        Ok(player_entity_state(self, "entity.is-on-ground", &self_)?.on_ground)
     }
 
     fn is_on_fire(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<bool> {
@@ -1865,12 +1888,14 @@ impl HostEntity for PluginState {
         Err(unsupported("entity.get-max-air"))
     }
 
-    fn get_eye_height(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<f32> {
-        Err(unsupported("entity.get-eye-height"))
+    fn get_eye_height(&mut self, self_: Resource<Entity>) -> wasmtime::Result<f32> {
+        Ok(player_entity_state(self, "entity.get-eye-height", &self_)?.eye_height)
     }
 
-    fn get_eye_position(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<(f64, f64, f64)> {
-        Err(unsupported("entity.get-eye-position"))
+    fn get_eye_position(&mut self, self_: Resource<Entity>) -> wasmtime::Result<(f64, f64, f64)> {
+        let live = player_entity_state(self, "entity.get-eye-position", &self_)?;
+        let (x, y, z) = live.position;
+        Ok((x, y + f64::from(live.eye_height), z))
     }
 
     fn get_nearby_entities(
@@ -2023,15 +2048,18 @@ impl HostEntity for PluginState {
         Err(unsupported("entity.as-mob"))
     }
 
-    fn is_living(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Err(unsupported("entity.is-living"))
+    fn is_living(&mut self, self_: Resource<Entity>) -> wasmtime::Result<bool> {
+        self.get_entity(&self_)?;
+        Ok(true)
     }
 
-    fn is_mob(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Err(unsupported("entity.is-mob"))
+    fn is_mob(&mut self, self_: Resource<Entity>) -> wasmtime::Result<bool> {
+        self.get_entity(&self_)?;
+        Ok(false)
     }
 
-    fn drop(&mut self, _rep: Resource<Entity>) -> wasmtime::Result<()> {
+    fn drop(&mut self, rep: Resource<Entity>) -> wasmtime::Result<()> {
+        self.entities.remove(rep.rep());
         Ok(())
     }
 }

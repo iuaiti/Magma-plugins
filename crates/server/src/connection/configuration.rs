@@ -13,7 +13,7 @@ impl Connection<'_> {
         };
         match packet {
             Serverbound::CookieResponse => self.disconnect(&unexpected_query()),
-            Serverbound::CustomPayload(Payload::Discarded)
+            Serverbound::CustomPayload(Payload::Custom { .. })
             | Serverbound::Pong
             | Serverbound::CustomClickAction => Flow::Continue,
             packet => {

@@ -17,17 +17,26 @@ pub type ModProperties = Vec<(String, String)>;
 pub enum Payload {
     Brand(String),
     ModList(Vec<(String, ModProperties)>),
-    Discarded,
+    Custom { channel: String, data: Vec<u8> },
 }
 
 pub(crate) fn read(reader: &mut Reader) -> Result<Payload, DecodeError> {
-    match reader.identifier()?.as_str() {
+    let channel = reader.identifier()?;
+    match channel.as_str() {
         BRAND_CHANNEL => Ok(Payload::Brand(reader.utf(MAX_STRING)?)),
         MOD_LIST_CHANNEL => Ok(Payload::ModList(read_map(reader, MAX_MOD_ENTRIES, |reader| {
             read_map(reader, MAX_MOD_PROPERTIES, |reader| reader.utf(MAX_PROPERTY_LENGTH))
         })?)),
-        _ if reader.rest().len() > MAX_DISCARDED_PAYLOAD => Err(DecodeError::TooLarge),
-        _ => Ok(Payload::Discarded),
+        _ => {
+            let data = reader.rest();
+            if data.len() > MAX_DISCARDED_PAYLOAD {
+                return Err(DecodeError::TooLarge);
+            }
+            Ok(Payload::Custom {
+                channel,
+                data: data.to_vec(),
+            })
+        }
     }
 }
 

@@ -75,6 +75,7 @@ fn is_fully_implemented_pumpkin(name: &str, skip_ipc: bool) -> bool {
             | "pumpkin:plugin/item-stack@0.1.0"
             | "pumpkin:plugin/inventory@0.1.0"
             | "pumpkin:plugin/gui@0.1.0"
+            | "pumpkin:plugin/uuid@0.1.0"
     ) || (!skip_ipc && name == "pumpkin:plugin/ipc@0.1.0")
 }
 

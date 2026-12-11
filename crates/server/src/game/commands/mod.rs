@@ -481,6 +481,9 @@ impl Commands {
         self.plugin_executors[id] = executor;
         self.plugin_suggesters[id] = suggester;
         if parent == calcite_brigadier::ROOT {
+            let name = self.tree.node(id).name().to_owned();
+            self.plugin_roots
+                .retain(|&existing| self.tree.node(existing).name() != name);
             self.plugin_roots.push(id);
         }
         id
@@ -499,6 +502,9 @@ impl Commands {
             self.set_executor(id, executor);
         }
         if parent == calcite_brigadier::ROOT {
+            let name = self.tree.node(id).name().to_owned();
+            self.plugin_roots
+                .retain(|&existing| self.tree.node(existing).name() != name);
             self.plugin_roots.push(id);
         }
         id

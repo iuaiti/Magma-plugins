@@ -10,6 +10,7 @@ use crate::writer::{EncodeError, PacketWriter};
 
 const MAX_NAME: usize = 16;
 const MAX_PACK_HASH: usize = 40;
+pub const MAX_CLIENTBOUND_CUSTOM_PAYLOAD: usize = 1_048_576;
 const ALL_PLAYER_INFO_ACTIONS: u8 = 0xff;
 const INITIALIZE_CHAT: u8 = 0x02;
 const UPDATE_GAME_MODE: u8 = 0x04;
@@ -384,5 +385,15 @@ pub fn server_links(links: &[(ServerLinkLabel<'_>, &str)]) -> Result<Vec<u8>, En
         }
         packet.utf(url, MAX_STRING)?;
     }
+    Ok(packet.finish())
+}
+
+pub fn custom_payload(channel: &str, data: &[u8]) -> Result<Vec<u8>, EncodeError> {
+    if data.len() > MAX_CLIENTBOUND_CUSTOM_PAYLOAD {
+        return Err(EncodeError::FrameTooLarge);
+    }
+    let mut packet = PacketWriter::new(clientbound::CUSTOM_PAYLOAD);
+    packet.utf(channel, MAX_STRING)?;
+    packet.bytes(data);
     Ok(packet.finish())
 }

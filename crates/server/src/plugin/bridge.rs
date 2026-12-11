@@ -200,6 +200,17 @@ pub struct LivePlayerState {
     pub main_hand: i32,
     pub text_filtering: bool,
     pub server_listing: bool,
+    pub entity_id: u32,
+    pub camera_entity_id: u32,
+    pub head_yaw: f32,
+    pub eye_height: f32,
+    pub width: f32,
+    pub height: f32,
+    pub sneaking: bool,
+    pub sprinting: bool,
+    pub swimming: bool,
+    pub invisible: bool,
+    pub on_ground: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -879,6 +890,11 @@ pub enum HostQuery {
         conn_id: ConnectionId,
         gui_id: u64,
     },
+    PlayerSendCustomPayload {
+        conn_id: ConnectionId,
+        channel: String,
+        data: Vec<u8>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -1030,6 +1046,18 @@ enum WorkerMessage {
     },
 }
 
+#[derive(Debug)]
+pub struct CommandExecutionOutcome {
+    pub result: Result<(Result<i32, PluginCommandError>, Vec<HostAction>), String>,
+    pub recovery_actions: Vec<(usize, Vec<HostAction>)>,
+}
+
+#[derive(Debug)]
+pub struct CommandSuggestionOutcome {
+    pub result: Result<(PluginSuggestionResult, Vec<HostAction>), String>,
+    pub recovery_actions: Vec<(usize, Vec<HostAction>)>,
+}
+
 enum WorkerResult {
     Batches(Vec<(usize, Vec<HostAction>)>),
     Event {
@@ -1038,8 +1066,8 @@ enum WorkerResult {
     },
     DueTasks(Vec<(usize, u32)>),
     Actions(Vec<HostAction>),
-    CommandOutcome(Result<(Result<i32, PluginCommandError>, Vec<HostAction>), String>),
-    SuggestionOutcome(Result<(PluginSuggestionResult, Vec<HostAction>), String>),
+    CommandOutcome(CommandExecutionOutcome),
+    SuggestionOutcome(CommandSuggestionOutcome),
 }
 
 /// Runs `PluginHost` on a dedicated OS thread and services synchronous `HostQuery`
@@ -1211,15 +1239,22 @@ impl PluginClient {
         &mut self,
         req: CommandExecutionRequest,
         handler: F,
-    ) -> Result<(Result<i32, PluginCommandError>, Vec<HostAction>), String>
+    ) -> CommandExecutionOutcome
     where
         F: FnMut(HostQuery) -> HostReply,
     {
         let (reply_tx, reply_rx) = mpsc::channel();
         let cmd = WorkerCommand::ExecuteCommand { req, reply_tx };
-        match self.call(cmd, &reply_rx, handler)? {
-            WorkerResult::CommandOutcome(outcome) => outcome,
-            _ => Err("unexpected plugin worker reply".to_owned()),
+        match self.call(cmd, &reply_rx, handler) {
+            Ok(WorkerResult::CommandOutcome(outcome)) => outcome,
+            Ok(_) => CommandExecutionOutcome {
+                result: Err("unexpected plugin worker reply".to_owned()),
+                recovery_actions: Vec::new(),
+            },
+            Err(err) => CommandExecutionOutcome {
+                result: Err(err),
+                recovery_actions: Vec::new(),
+            },
         }
     }
 
@@ -1227,15 +1262,22 @@ impl PluginClient {
         &mut self,
         req: CommandSuggestionRequest,
         handler: F,
-    ) -> Result<(PluginSuggestionResult, Vec<HostAction>), String>
+    ) -> CommandSuggestionOutcome
     where
         F: FnMut(HostQuery) -> HostReply,
     {
         let (reply_tx, reply_rx) = mpsc::channel();
         let cmd = WorkerCommand::SuggestCommand { req, reply_tx };
-        match self.call(cmd, &reply_rx, handler)? {
-            WorkerResult::SuggestionOutcome(outcome) => outcome,
-            _ => Err("unexpected plugin worker reply".to_owned()),
+        match self.call(cmd, &reply_rx, handler) {
+            Ok(WorkerResult::SuggestionOutcome(outcome)) => outcome,
+            Ok(_) => CommandSuggestionOutcome {
+                result: Err("unexpected plugin worker reply".to_owned()),
+                recovery_actions: Vec::new(),
+            },
+            Err(err) => CommandSuggestionOutcome {
+                result: Err(err),
+                recovery_actions: Vec::new(),
+            },
         }
     }
 
@@ -1407,7 +1449,10 @@ fn run_worker(
             }
             WorkerCommand::ExecuteCommand { req, reply_tx } => {
                 let result = with_scoped_query(&active_tx, &reply_tx, || {
-                    WorkerResult::CommandOutcome(host.execute_command(req))
+                    WorkerResult::CommandOutcome(CommandExecutionOutcome {
+                        result: host.execute_command(req),
+                        recovery_actions: host.take_recovery_actions(),
+                    })
                 });
                 let _ = reply_tx.send(WorkerMessage::Done {
                     result,
@@ -1416,7 +1461,10 @@ fn run_worker(
             }
             WorkerCommand::SuggestCommand { req, reply_tx } => {
                 let result = with_scoped_query(&active_tx, &reply_tx, || {
-                    WorkerResult::SuggestionOutcome(host.suggest_command(req))
+                    WorkerResult::SuggestionOutcome(CommandSuggestionOutcome {
+                        result: host.suggest_command(req),
+                        recovery_actions: host.take_recovery_actions(),
+                    })
                 });
                 let _ = reply_tx.send(WorkerMessage::Done {
                     result,

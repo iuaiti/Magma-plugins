@@ -26,14 +26,17 @@ impl ipc::Host for PluginState {
         if loaded.unloaded {
             return Ok(Err(()));
         }
-        let Some(handle_ipc) = loaded.exports.handle_ipc_message else {
+        let Some(rt) = loaded.runtime.as_mut() else {
+            return Ok(Err(()));
+        };
+        let Some(handle_ipc) = rt.exports.handle_ipc_message else {
             return Ok(Err(()));
         };
 
-        loaded.store.data_mut().snapshot = self.snapshot.clone();
-        let call_result = handle_ipc.call(&mut loaded.store, (self.plugin_name.clone(), message));
+        rt.store.data_mut().snapshot = self.snapshot.clone();
+        let call_result = handle_ipc.call(&mut rt.store, (self.plugin_name.clone(), message));
 
-        let target_actions = std::mem::take(&mut loaded.store.data_mut().actions);
+        let target_actions = std::mem::take(&mut rt.store.data_mut().actions);
         let mut retained = Vec::new();
         for action in target_actions {
             match action {
@@ -46,7 +49,7 @@ impl ipc::Host for PluginState {
                 other => retained.push(other),
             }
         }
-        loaded.store.data_mut().actions = retained;
+        rt.store.data_mut().actions = retained;
 
         match call_result {
             Ok((result,)) => Ok(Ok(result)),
@@ -56,6 +59,7 @@ impl ipc::Host for PluginState {
                     loaded.name, self.plugin_name
                 ));
                 loaded.unloaded = true;
+                loaded.runtime = None;
                 let target_name = loaded.name.clone();
                 drop(target_guard);
                 if let Ok(mut router) = self.ipc_router.lock() {

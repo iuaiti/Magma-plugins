@@ -261,12 +261,16 @@ impl Game {
 
     pub(super) fn stop_tracking_entity(&mut self, level: usize, id: i32) {
         let removed = self.sights[level].unpairing(id);
-        for viewer in self.sights[level].untrack(id) {
+        let viewers = self.sights[level].untrack(id);
+        for &viewer in &viewers {
             if let Some(peer) = self.peers.get(&viewer) {
                 for packet in &removed {
                     send(&peer.commands, packet.clone());
                 }
             }
+        }
+        for viewer in viewers {
+            self.notify_plugin_entity_visibility(viewer, id, false);
         }
     }
 
@@ -419,7 +423,10 @@ impl Game {
             percentage,
             hidden: plugin_state.hidden_for(viewer),
         };
-        refresh_sight(&sight, (level, entity, tracked), seeing.entry(viewer).or_default(), peers, entities);
+        let visibility_change = refresh_sight(&sight, (level, entity, tracked), seeing.entry(viewer).or_default(), peers, entities);
+        if let Some(shown) = visibility_change {
+            self.notify_plugin_entity_visibility(viewer, entity, shown);
+        }
     }
 
     fn update_viewer(&mut self, level: usize, viewer: ConnectionId) {
@@ -438,8 +445,14 @@ impl Game {
         };
         let Sightlines { entities: tracked_entities, seeing, .. } = &mut sights[level];
         let seen = seeing.entry(viewer).or_default();
+        let mut visibility_changes = Vec::new();
         for (&entity, tracked) in tracked_entities.iter_mut() {
-            refresh_sight(&sight, (level, entity, tracked), seen, peers, entities);
+            if let Some(shown) = refresh_sight(&sight, (level, entity, tracked), seen, peers, entities) {
+                visibility_changes.push((entity, shown));
+            }
+        }
+        for (entity, shown) in visibility_changes {
+            self.notify_plugin_entity_visibility(viewer, entity, shown);
         }
     }
 
@@ -550,15 +563,21 @@ struct Sight<'a> {
     hidden: Option<&'a HashSet<ConnectionId>>,
 }
 
-fn refresh_sight(sight: &Sight, (level, entity, tracked): (usize, i32, &mut Tracked), seen_here: &mut PosSet<i32>, peers: &BTreeMap<ConnectionId, Peer>, entities: &[Entities]) {
+fn refresh_sight(
+    sight: &Sight,
+    (level, entity, tracked): (usize, i32, &mut Tracked),
+    seen_here: &mut PosSet<i32>,
+    peers: &BTreeMap<ConnectionId, Peer>,
+    entities: &[Entities],
+) -> Option<bool> {
     let viewer = sight.viewer;
     if tracked.owner == Owner::Player(viewer) {
-        return;
+        return None;
     }
     let player = match tracked.owner {
         Owner::Player(owner) => match player_of(peers, owner) {
             Some(player) => Some(player),
-            None => return,
+            None => return None,
         },
         Owner::Entity => None,
     };
@@ -566,7 +585,7 @@ fn refresh_sight(sight: &Sight, (level, entity, tracked): (usize, i32, &mut Trac
         Some(player) => (Subject::position(player), false),
         None => match entities[level].spot_in_slot(entity, tracked.slot) {
             Some(spot) => (spot.position, spot.carrying),
-            None => return,
+            None => return None,
         },
     };
     let watcher = &sight.watcher;
@@ -578,7 +597,7 @@ fn refresh_sight(sight: &Sight, (level, entity, tracked): (usize, i32, &mut Trac
     let near = dx * dx + dz * dz <= visible_range * visible_range;
     let seen = seen_here.contains(&entity);
     if !near && !seen {
-        return;
+        return None;
     }
     let hidden_by_plugin = match tracked.owner {
         Owner::Player(owner) => sight.hidden.is_some_and(|hidden| hidden.contains(&owner)),
@@ -596,7 +615,7 @@ fn refresh_sight(sight: &Sight, (level, entity, tracked): (usize, i32, &mut Trac
                 Some(player) => player,
                 None => match entities[level].get(entity) {
                     Some(entity) => entity,
-                    None => return,
+                    None => return None,
                 },
             };
             let live = subject.live();
@@ -615,6 +634,7 @@ fn refresh_sight(sight: &Sight, (level, entity, tracked): (usize, i32, &mut Trac
             if let Some(packet) = entities[level].get(entity).and_then(super::entities::mob::boss_bar_added) {
                 send(commands, packet);
             }
+            Some(true)
         }
         (false, true) => {
             if let Ok(index) = tracked.seen_by.binary_search(&viewer) {
@@ -624,8 +644,9 @@ fn refresh_sight(sight: &Sight, (level, entity, tracked): (usize, i32, &mut Trac
             for packet in unpairing(entity, tracked.boss_bar) {
                 send(commands, packet);
             }
+            Some(false)
         }
-        _ => {}
+        _ => None,
     }
 }
 

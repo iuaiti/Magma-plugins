@@ -92,6 +92,8 @@ pub(super) struct PluginRuntimeState {
     pub plugin_guis: HashMap<u64, PluginGuiState>,
     pub next_gui_id: u64,
     pub active_plugin_guis: HashMap<ConnectionId, ActivePluginGui>,
+    pub pending_visibility_events: Vec<(ConnectionId, i32, bool)>,
+    pub draining_visibility: bool,
 }
 
 impl PluginRuntimeState {
@@ -105,6 +107,8 @@ impl PluginRuntimeState {
         self.compass_targets.remove(&id);
         self.active_plugin_guis.remove(&id);
         self.hidden_players.remove(&id);
+        self.pending_visibility_events
+            .retain(|(viewer, _, _)| *viewer != id);
         for hidden in self.hidden_players.values_mut() {
             hidden.remove(&id);
         }
@@ -2083,6 +2087,14 @@ impl Game {
                 let (food_level, saturation, exhaustion) = player.food_snapshot();
                 let (exp_level, exp_progress, exp_points) = player.experience_snapshot();
                 let abilities = player.abilities_snapshot();
+                let dims = player.dimensions(&self.shared);
+                let camera_entity_id = match player.camera() {
+                    Some(super::commands::Target::Player(target_id)) => self
+                        .player(target_id)
+                        .map_or_else(|| player.entity_id(), PlayListener::entity_id),
+                    Some(super::commands::Target::Entity(_, id)) => id,
+                    None => player.entity_id(),
+                };
                 let state = LivePlayerState {
                     snapshot,
                     position: (x, y, z),
@@ -2125,6 +2137,17 @@ impl Game {
                     main_hand: info.main_hand,
                     text_filtering: info.text_filtering,
                     server_listing: info.allows_listing,
+                    entity_id: u32::try_from(player.entity_id().max(0)).unwrap_or(0),
+                    camera_entity_id: u32::try_from(camera_entity_id.max(0)).unwrap_or(0),
+                    head_yaw: player.head_yaw(),
+                    eye_height: dims.eye_height,
+                    width: dims.width,
+                    height: dims.height,
+                    sneaking: player.is_sneaking(),
+                    sprinting: player.is_sprinting(),
+                    swimming: player.is_swimming(),
+                    invisible: player.is_invisible(),
+                    on_ground: player.is_on_ground(),
                 };
                 HostReply::PlayerState(Some(Box::new(state)))
             }
@@ -3149,6 +3172,24 @@ impl Game {
                 }
                 self.open_plugin_gui(conn_id, GuiBacking::Virtual(gui_id));
                 HostReply::Unit
+            }
+            HostQuery::PlayerSendCustomPayload {
+                conn_id,
+                channel,
+                data,
+            } => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                match play::custom_payload(&channel, &data) {
+                    Ok(packet) => {
+                        self.send_to_peer(conn_id, packet);
+                        HostReply::Result(Ok(()))
+                    }
+                    Err(err) => HostReply::Result(Err(format!(
+                        "failed to encode custom payload '{channel}': {err:?}"
+                    ))),
+                }
             }
             _ => HostReply::Unavailable,
         }
