@@ -230,7 +230,7 @@ pub struct Entities {
     listening: listening::Listening,
     dragon_parts: calcite_java::OpenHashMap<i32, i32>,
     limbs: HashMap<i32, Entity>,
-    pub(in crate::game) collidables: bool,
+    collidable_count: u32,
     order_version: u64,
     forgotten: Vec<i32>,
     kind_counts: Vec<u32>,
@@ -248,6 +248,10 @@ impl Entities {
 
     pub fn all(&self) -> impl Iterator<Item = &Entity> {
         self.members.values().map(|entity| &**entity)
+    }
+
+    pub(in crate::game) fn collidables(&self) -> bool {
+        self.collidable_count > 0
     }
 
     pub fn of_kinds(&self, wanted: impl Fn(usize) -> bool) -> impl Iterator<Item = &Entity> {
@@ -296,6 +300,7 @@ impl Entities {
             self.kind_counts.resize(entity.kind + 1, 0);
         }
         self.kind_counts[entity.kind] += 1;
+        self.collidable_count += u32::from(collidable_kind(entity.kind));
         self.members.insert(id, Box::new(entity));
         self.listen(id);
     }
@@ -341,6 +346,7 @@ impl Entities {
     pub fn forget(&mut self, id: i32) {
         if let Some(entity) = self.members.remove(&id) {
             self.kind_counts[entity.kind] -= 1;
+            self.collidable_count -= u32::from(collidable_kind(entity.kind));
             self.unindex_uuid(entity.uuid, id);
             self.tag_index.get_mut().forgotten(self.order_version, id, entity.tags.iter());
             self.unindex_parts(&entity);
@@ -694,4 +700,8 @@ impl Game {
     pub(in crate::game) fn entity_ticking(&self, level: usize, chunk: (i32, i32)) -> bool {
         self.shared.world.levels[level].chunk_map.in_entity_ticking_range(chunk)
     }
+}
+
+fn collidable_kind(kind: usize) -> bool {
+    boat::is_boat(kind) || minecart::is_minecart(kind) || [mob::SHULKER, mob::HAPPY_GHAST].contains(&calcite_data::entity_types()[kind].name)
 }

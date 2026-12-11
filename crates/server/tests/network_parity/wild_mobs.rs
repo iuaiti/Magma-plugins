@@ -122,6 +122,8 @@ pub const STUCK_GROUP: &str = "wild-stuck";
 pub const PIKE_GROUP: &str = "wild-pike";
 pub const CRAMPED_GROUP: &str = "wild-cramped";
 pub const HOP_GROUP: &str = "wild-hop";
+pub const WINGS_GROUP: &str = "wild-wings";
+pub const STRAFE_GROUP: &str = "wild-strafe";
 pub const SPAWNING_GROUP: &str = "wild-spawning";
 pub const LUSH_SPAWNING_GROUP: &str = "wild-lush-spawning";
 pub const NETHER_SPAWNING_GROUP: &str = "wild-nether-spawning";
@@ -142,7 +144,7 @@ pub struct Wild {
     script: Script,
 }
 
-pub const ALL: [&Wild; 97] = [&BEARS, &FOXES, &PANDAS, &CATS, &ENDERMEN, &SLIMES, &DROWNED, &RAIDERS, &UNDEAD, &FARM, &VILLAGE, &NETHER, &HERDS, &POND, &MEADOW, &SEA, &DARK, &RARE, &BRUTES, &SKY, &ODD, &WARDEN, &STEEDS, &SHELLS, &DEEP, &CASTERS, &CHORES, &WITHER, &WOLOLO, &RAID, &BEDTIME, &AMBUSH, &SUMMONERS, &FIRE, &GUSTS, &STARE, &ROAR, &DAYLIGHT, &SWARM, &FROST, &STATUES, &CUBS, &BERRIES, &CHARGE, &GOO, &BOARS, &HEALERS, &BLINK, &EGGS, &BELL, &VICTORY, &TRIDENT, &HOLD, &FADING, &TRUST, &SNEEZE, &GRUMPY, &LURE, &MIMIC, &BULLETS, &SHOULDER, &SPLIT, &CARAVAN, &CREEP, &SHY, &DREAD, &TOW, &VOLLEY, &BARTER, &BEG, &TONGUE, &SWOOP, &NAP, &HEXES, &GIFT, &HIVE, &RAM, &KILLER, &FLUTTER, &DIVE, &SNATCH, &FROGSPAWN, &MELEE, &DIG, &HEED, &SURFACE, &WORRIED, &STUCK, &PIKE, &CRAMPED, &HOP, &SPAWNING, &LUSH_SPAWNING, &NETHER_SPAWNING, &END_SPAWNING, &NOISE_SPAWNING, &NOISE_TICKS];
+pub const ALL: [&Wild; 99] = [&BEARS, &FOXES, &PANDAS, &CATS, &ENDERMEN, &SLIMES, &DROWNED, &RAIDERS, &UNDEAD, &FARM, &VILLAGE, &NETHER, &HERDS, &POND, &MEADOW, &SEA, &DARK, &RARE, &BRUTES, &SKY, &ODD, &WARDEN, &STEEDS, &SHELLS, &DEEP, &CASTERS, &CHORES, &WITHER, &WOLOLO, &RAID, &BEDTIME, &AMBUSH, &SUMMONERS, &FIRE, &GUSTS, &STARE, &ROAR, &DAYLIGHT, &SWARM, &FROST, &STATUES, &CUBS, &BERRIES, &CHARGE, &GOO, &BOARS, &HEALERS, &BLINK, &EGGS, &BELL, &VICTORY, &TRIDENT, &HOLD, &FADING, &TRUST, &SNEEZE, &GRUMPY, &LURE, &MIMIC, &BULLETS, &SHOULDER, &SPLIT, &CARAVAN, &CREEP, &SHY, &DREAD, &TOW, &VOLLEY, &BARTER, &BEG, &TONGUE, &SWOOP, &NAP, &HEXES, &GIFT, &HIVE, &RAM, &KILLER, &FLUTTER, &DIVE, &SNATCH, &FROGSPAWN, &MELEE, &DIG, &HEED, &SURFACE, &WORRIED, &STUCK, &PIKE, &CRAMPED, &HOP, &WINGS, &STRAFE, &SPAWNING, &LUSH_SPAWNING, &NETHER_SPAWNING, &END_SPAWNING, &NOISE_SPAWNING, &NOISE_TICKS];
 
 pub const BEARS: Wild = Wild {
     group: BEARS_GROUP,
@@ -1547,6 +1549,71 @@ const HOP_ACTS: &[Act] = &[
     Act::Run(HOP_EAST),
     Act::Step(HOP_TICKS),
     Act::Run(HOP.looks),
+];
+
+pub const WINGS: Wild = Wild {
+    group: WINGS_GROUP,
+    scene: &["gamemode creative", "gamerule mob_griefing false"],
+    masked: None,
+    mobs: &[r#"summon ender_dragon 20.5 -30 20.5 {UUID:[I;9,9,106,1],DragonPhase:0,PersistenceRequired:1b,Tags:["wild"]}"#],
+    looks: &[
+        "data get entity 00000009-0000-0009-0000-006a00000001 Pos",
+        "data get entity 00000009-0000-0009-0000-006a00000001 DragonPhase",
+        "data get entity 00000009-0000-0009-0000-006a00000001 Motion",
+    ],
+    script: |session| play_acts(session, &WINGS, WINGS_ACTS),
+};
+
+const WINGS_TICKS: u64 = 100;
+const WINGS_ACTS: &[Act] = &[
+    Act::Step(WINGS_TICKS),
+    Act::Run(WINGS.looks),
+    Act::Step(WINGS_TICKS),
+    Act::Run(WINGS.looks),
+    Act::Step(WINGS_TICKS),
+    Act::Run(WINGS.looks),
+    Act::Step(WINGS_TICKS),
+    Act::Run(WINGS.looks),
+    Act::Step(WINGS_TICKS),
+    Act::Run(WINGS.looks),
+    Act::Step(WINGS_TICKS),
+    Act::Run(WINGS.looks),
+    Act::Step(WINGS_TICKS),
+    Act::Run(WINGS.looks),
+    Act::Step(WINGS_TICKS),
+    Act::Run(WINGS.looks),
+];
+
+pub const STRAFE: Wild = Wild {
+    group: STRAFE_GROUP,
+    scene: &["difficulty normal", "effect give @s resistance infinite 4 true", "gamerule mob_griefing false"],
+    masked: None,
+    mobs: &[r#"summon ender_dragon 20.5 -30 20.5 {UUID:[I;9,9,107,1],DragonPhase:0,PersistenceRequired:1b,Tags:["wild"]}"#],
+    looks: &[
+        "data get entity @s Health",
+        "data get entity 00000009-0000-0009-0000-006b00000001 Pos",
+        "data get entity 00000009-0000-0009-0000-006b00000001 DragonPhase",
+    ],
+    script: |session| play_acts(session, &STRAFE, STRAFE_ACTS),
+};
+
+const STRAFE_ACTS: &[Act] = &[
+    Act::Step(WINGS_TICKS),
+    Act::Run(STRAFE.looks),
+    Act::Step(WINGS_TICKS),
+    Act::Run(STRAFE.looks),
+    Act::Step(WINGS_TICKS),
+    Act::Run(STRAFE.looks),
+    Act::Step(WINGS_TICKS),
+    Act::Run(STRAFE.looks),
+    Act::Step(WINGS_TICKS),
+    Act::Run(STRAFE.looks),
+    Act::Step(WINGS_TICKS),
+    Act::Run(STRAFE.looks),
+    Act::Step(WINGS_TICKS),
+    Act::Run(STRAFE.looks),
+    Act::Step(WINGS_TICKS),
+    Act::Run(STRAFE.looks),
 ];
 
 pub const NAP: Wild = Wild {
