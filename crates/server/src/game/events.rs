@@ -129,8 +129,8 @@ impl Game {
                     Reply::Join(joining) => self.join(id, *joining, now),
                 }
             }
-            Event::Play { id, packet } => {
-                if self.intercept_plugin_play_packet(id, &packet) {
+            Event::Play { id, mut packet } => {
+                if self.intercept_plugin_play_packet(id, &mut packet) {
                     return;
                 }
                 self.sync_vehicle_movement(id);

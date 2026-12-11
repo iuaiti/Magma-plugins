@@ -107,7 +107,11 @@ pub fn save(entity: &Entity, fields: SavedFields, put: &mut dyn FnMut(&str, Tag)
     put("alignment", Tag::String(ALIGNMENTS[alignment(flags)].to_owned()));
 }
 
-fn set_text(entity: &mut Entity, text: Component) {
+pub(in crate::game) fn text(entity: &Entity) -> Option<&Component> {
+    state(entity).map(|s| &s.text)
+}
+
+pub(in crate::game) fn set_text(entity: &mut Entity, text: Component) {
     entity.data.set(TEXT_DISPLAY_DATA_TEXT_ID, EntityValue::Component(i32::from(COMPONENT), component::encode(&text)));
     if let Some(state) = state_mut(entity) {
         state.text = text;

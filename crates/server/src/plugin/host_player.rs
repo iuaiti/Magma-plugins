@@ -31,8 +31,11 @@ use crate::plugin::bindings::generated::pumpkin::plugin::{
     world::{Entity, RayTraceBlockResult, RayTraceEntityResult, World},
 };
 use crate::plugin::bridge::{
-    AbilitiesUpdate, ExpOp, HostQuery, HostReply, LivePlayerState, ParticleRequest,
-    ResourcePackRequest, SoundRequest, StatusEffectWire, TitleKind,
+    AbilitiesUpdate, EntityTarget, ExpOp, HostQuery, HostReply, LivePlayerState, ParticleRequest,
+    RaycastBlockHit, ResourcePackRequest, SoundRequest, StatusEffectWire, TitleKind,
+};
+use crate::plugin::host_entity::{
+    entity_handle_from_snapshot, handle_to_target, ray_block_hit_to_wit, ray_entity_hit_to_wit,
 };
 use crate::plugin::host_inventory::{
     equip_slot_from_hand, query_equip_get, query_equip_set, query_inventory_get_item,
@@ -120,6 +123,20 @@ fn damage_type_name(damage_type: DamageType) -> &'static str {
     }
 }
 
+fn projectile_type_name(kind: ProjectileType) -> &'static str {
+    match kind {
+        ProjectileType::Arrow => "minecraft:arrow",
+        ProjectileType::Snowball => "minecraft:snowball",
+        ProjectileType::Egg => "minecraft:egg",
+        ProjectileType::EnderPearl => "minecraft:ender_pearl",
+        ProjectileType::SplashPotion => "minecraft:splash_potion",
+        ProjectileType::Fireball => "minecraft:fireball",
+        ProjectileType::SmallFireball => "minecraft:small_fireball",
+        ProjectileType::Trident => "minecraft:trident",
+        ProjectileType::WindCharge => "minecraft:wind_charge",
+    }
+}
+
 fn validate_teleport_args(
     position: (f64, f64, f64),
     yaw: Option<f32>,
@@ -189,22 +206,34 @@ fn drain_dialog_texts(state: &mut PluginState, dialog: Dialog) {
     }
 }
 
+const SKIN_PART_MASKS: [(u8, SkinParts); 7] = [
+    (0x01, SkinParts::CAPE),
+    (0x02, SkinParts::JACKET),
+    (0x04, SkinParts::LEFT_SLEEVE),
+    (0x08, SkinParts::RIGHT_SLEEVE),
+    (0x10, SkinParts::LEFT_PANTS_LEG),
+    (0x20, SkinParts::RIGHT_PANTS_LEG),
+    (0x40, SkinParts::HAT),
+];
+
 fn skin_parts_from_u8(bits: u8) -> SkinParts {
     let mut parts = SkinParts::empty();
-    for (mask, flag) in [
-        (0x01, SkinParts::CAPE),
-        (0x02, SkinParts::JACKET),
-        (0x04, SkinParts::LEFT_SLEEVE),
-        (0x08, SkinParts::RIGHT_SLEEVE),
-        (0x10, SkinParts::LEFT_PANTS_LEG),
-        (0x20, SkinParts::RIGHT_PANTS_LEG),
-        (0x40, SkinParts::HAT),
-    ] {
+    for (mask, flag) in SKIN_PART_MASKS {
         if bits & mask != 0 {
             parts |= flag;
         }
     }
     parts
+}
+
+fn skin_parts_to_u8(parts: SkinParts) -> u8 {
+    let mut bits = 0u8;
+    for (mask, flag) in SKIN_PART_MASKS {
+        if parts.contains(flag) {
+            bits |= mask;
+        }
+    }
+    bits
 }
 
 impl PluginState {
@@ -254,6 +283,27 @@ impl PluginState {
         }
     }
 
+    fn player_raycast_block(
+        &self,
+        method: &str,
+        handle: &Resource<Player>,
+        max_distance: f64,
+        include_fluids: bool,
+    ) -> wasmtime::Result<Option<RaycastBlockHit>> {
+        let conn_id = self.get_player(handle)?.conn_id;
+        match self.require_live(
+            method,
+            HostQuery::EntityRaycastBlock {
+                target: EntityTarget::Player(conn_id),
+                max_distance,
+                include_fluids,
+            },
+        )? {
+            HostReply::RaycastBlock(opt) => Ok(opt),
+            other => Err(unexpected_reply(method, other)),
+        }
+    }
+
     fn player_ban_action(
         &mut self,
         self_: Resource<Player>,
@@ -294,7 +344,7 @@ impl Host for PluginState {
 impl HostPlayer for PluginState {
     fn as_entity(&mut self, self_: Resource<Player>) -> wasmtime::Result<Resource<Entity>> {
         let snap = self.player_snapshot_or_err(&self_)?;
-        Ok(self.push_entity(snap))
+        Ok(self.push_player_entity(snap))
     }
 
     fn get_id(&mut self, self_: Resource<Player>) -> wasmtime::Result<Uuid> {
@@ -669,18 +719,39 @@ impl HostPlayer for PluginState {
 
     fn set_camera(
         &mut self,
-        _self_: Resource<Player>,
-        _entity: Option<Resource<Entity>>,
+        self_: Resource<Player>,
+        entity: Option<Resource<Entity>>,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-camera"))
+        let target = entity
+            .map(|ent| {
+                self.entities
+                    .remove(ent.rep())
+                    .ok_or_else(|| wasmtime::format_err!("stale entity handle"))
+                    .map(|h| handle_to_target(&h))
+            })
+            .transpose()?;
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.set-camera",
+            HostQuery::PlayerSetCamera { conn_id, target },
+        )
     }
 
     fn set_camera_entity_id(
         &mut self,
-        _self_: Resource<Player>,
-        _entity_id: u32,
+        self_: Resource<Player>,
+        entity_id: u32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-camera-entity-id"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.set-camera-entity-id",
+            HostQuery::PlayerSetCameraEntityId {
+                conn_id,
+                entity_id: i32::try_from(entity_id).unwrap_or(0),
+            },
+        )
     }
 
     fn get_camera_entity_id(&mut self, self_: Resource<Player>) -> wasmtime::Result<u32> {
@@ -689,8 +760,16 @@ impl HostPlayer for PluginState {
             .camera_entity_id)
     }
 
-    fn reset_camera(&mut self, _self_: Resource<Player>) -> wasmtime::Result<()> {
-        Err(unsupported("player.reset-camera"))
+    fn reset_camera(&mut self, self_: Resource<Player>) -> wasmtime::Result<()> {
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.reset-camera",
+            HostQuery::PlayerSetCamera {
+                conn_id,
+                target: None,
+            },
+        )
     }
 
     fn play_sound(
@@ -911,17 +990,37 @@ impl HostPlayer for PluginState {
         )
     }
 
-    fn open_book(&mut self, _self_: Resource<Player>, _hand: Hand) -> wasmtime::Result<()> {
-        Err(unsupported("player.open-book"))
+    fn open_book(&mut self, self_: Resource<Player>, hand: Hand) -> wasmtime::Result<()> {
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.open-book",
+            HostQuery::PlayerOpenBook {
+                conn_id,
+                hand: match hand {
+                    Hand::Right => 0,
+                    Hand::Left => 1,
+                },
+            },
+        )
     }
 
     fn open_sign_editor(
         &mut self,
-        _self_: Resource<Player>,
-        _pos: BlockPos,
-        _is_front_text: bool,
+        self_: Resource<Player>,
+        pos: BlockPos,
+        is_front_text: bool,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.open-sign-editor"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.open-sign-editor",
+            HostQuery::PlayerOpenSignEditor {
+                conn_id,
+                pos: [pos.x, pos.y, pos.z],
+                is_front_text,
+            },
+        )
     }
 
     fn set_velocity(
@@ -962,14 +1061,23 @@ impl HostPlayer for PluginState {
 
     fn set_movement_locked(
         &mut self,
-        _self_: Resource<Player>,
-        _locked: bool,
+        self_: Resource<Player>,
+        locked: bool,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-movement-locked"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.set-movement-locked",
+            HostQuery::PlayerSetMovementLocked { conn_id, locked },
+        )
     }
 
-    fn is_movement_locked(&mut self, _self_: Resource<Player>) -> wasmtime::Result<bool> {
-        Err(unsupported("player.is-movement-locked"))
+    fn is_movement_locked(&mut self, self_: Resource<Player>) -> wasmtime::Result<bool> {
+        let conn_id = self.get_player(&self_)?.conn_id;
+        self.require_player_bool(
+            "player.is-movement-locked",
+            HostQuery::PlayerIsMovementLocked(conn_id),
+        )
     }
 
     fn set_freeze_ticks(&mut self, self_: Resource<Player>, ticks: i32) -> wasmtime::Result<()> {
@@ -1071,11 +1179,20 @@ impl HostPlayer for PluginState {
 
     fn transfer(
         &mut self,
-        _self_: Resource<Player>,
-        _host: String,
-        _port: u16,
+        self_: Resource<Player>,
+        host: String,
+        port: u16,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.transfer"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.transfer",
+            HostQuery::PlayerTransfer {
+                conn_id,
+                host,
+                port,
+            },
+        )
     }
 
     fn add_effect(
@@ -1299,23 +1416,35 @@ impl HostPlayer for PluginState {
 
     fn start_cooldown(
         &mut self,
-        _self_: Resource<Player>,
-        _group: String,
-        _duration_ticks: i32,
+        self_: Resource<Player>,
+        group: String,
+        duration_ticks: i32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.start-cooldown"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.start-cooldown",
+            HostQuery::PlayerStartCooldown {
+                conn_id,
+                group,
+                ticks: duration_ticks,
+            },
+        )
     }
 
-    fn get_cooldown(&mut self, _self_: Resource<Player>, _group: String) -> wasmtime::Result<f32> {
-        Err(unsupported("player.get-cooldown"))
+    fn get_cooldown(&mut self, self_: Resource<Player>, group: String) -> wasmtime::Result<f32> {
+        let conn_id = self.get_player(&self_)?.conn_id;
+        match self.require_live(
+            "player.get-cooldown",
+            HostQuery::PlayerGetCooldown { conn_id, group },
+        )? {
+            HostReply::F32(v) => Ok(v),
+            other => Err(unexpected_reply("player.get-cooldown", other)),
+        }
     }
 
-    fn is_on_cooldown(
-        &mut self,
-        _self_: Resource<Player>,
-        _group: String,
-    ) -> wasmtime::Result<bool> {
-        Err(unsupported("player.is-on-cooldown"))
+    fn is_on_cooldown(&mut self, self_: Resource<Player>, group: String) -> wasmtime::Result<bool> {
+        Ok(self.get_cooldown(self_, group)? > 0.0)
     }
 
     fn set_allow_flight(&mut self, self_: Resource<Player>, allowed: bool) -> wasmtime::Result<()> {
@@ -1820,12 +1949,27 @@ impl HostPlayer for PluginState {
         Ok(self.require_player_state("player.get-ip", &self_)?.ip)
     }
 
-    fn get_skin(&mut self, _self_: Resource<Player>) -> wasmtime::Result<Option<PlayerSkin>> {
-        Err(unsupported("player.get-skin"))
+    fn get_skin(&mut self, self_: Resource<Player>) -> wasmtime::Result<Option<PlayerSkin>> {
+        let conn_id = self.get_player(&self_)?.conn_id;
+        match self.require_live("player.get-skin", HostQuery::PlayerGetSkin(conn_id))? {
+            HostReply::Skin(opt) => {
+                Ok(opt.map(|(value, signature)| PlayerSkin { value, signature }))
+            }
+            other => Err(unexpected_reply("player.get-skin", other)),
+        }
     }
 
-    fn set_skin(&mut self, _self_: Resource<Player>, _skin: PlayerSkin) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-skin"))
+    fn set_skin(&mut self, self_: Resource<Player>, skin: PlayerSkin) -> wasmtime::Result<()> {
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.set-skin",
+            HostQuery::PlayerSetSkin {
+                conn_id,
+                value: skin.value,
+                signature: skin.signature,
+            },
+        )
     }
 
     fn get_skin_parts(&mut self, self_: Resource<Player>) -> wasmtime::Result<SkinParts> {
@@ -1837,10 +1981,18 @@ impl HostPlayer for PluginState {
 
     fn set_skin_parts(
         &mut self,
-        _self_: Resource<Player>,
-        _parts: SkinParts,
+        self_: Resource<Player>,
+        parts: SkinParts,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-skin-parts"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.set-skin-parts",
+            HostQuery::PlayerSetSkinParts {
+                conn_id,
+                parts: skin_parts_to_u8(parts),
+            },
+        )
     }
 
     fn set_player_time(
@@ -2051,77 +2203,144 @@ impl HostPlayer for PluginState {
 
     fn set_item_cooldown(
         &mut self,
-        _self_: Resource<Player>,
-        _item_id: String,
-        _ticks: i32,
+        self_: Resource<Player>,
+        item_id: String,
+        ticks: i32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-item-cooldown"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.set-item-cooldown",
+            HostQuery::PlayerSetItemCooldown {
+                conn_id,
+                item_id,
+                ticks,
+            },
+        )
     }
 
     fn get_item_cooldown(
         &mut self,
-        _self_: Resource<Player>,
-        _item_id: String,
+        self_: Resource<Player>,
+        item_id: String,
     ) -> wasmtime::Result<Option<i32>> {
-        Err(unsupported("player.get-item-cooldown"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        match self.require_live(
+            "player.get-item-cooldown",
+            HostQuery::PlayerGetItemCooldown { conn_id, item_id },
+        )? {
+            HostReply::OptI32(opt) => Ok(opt),
+            other => Err(unexpected_reply("player.get-item-cooldown", other)),
+        }
     }
 
     fn has_item_cooldown(
         &mut self,
-        _self_: Resource<Player>,
-        _item_id: String,
+        self_: Resource<Player>,
+        item_id: String,
     ) -> wasmtime::Result<bool> {
-        Err(unsupported("player.has-item-cooldown"))
+        Ok(self
+            .get_item_cooldown(self_, item_id)?
+            .is_some_and(|t| t > 0))
     }
 
     fn ray_trace_block(
         &mut self,
-        _self_: Resource<Player>,
-        _max_distance: f64,
-        _include_fluids: bool,
+        self_: Resource<Player>,
+        max_distance: f64,
+        include_fluids: bool,
     ) -> wasmtime::Result<Option<RayTraceBlockResult>> {
-        Err(unsupported("player.ray-trace-block"))
+        self.player_raycast_block(
+            "player.ray-trace-block",
+            &self_,
+            max_distance,
+            include_fluids,
+        )
+        .map(|opt| opt.map(ray_block_hit_to_wit))
     }
 
     fn ray_trace_entity(
         &mut self,
-        _self_: Resource<Player>,
-        _max_distance: f64,
+        self_: Resource<Player>,
+        max_distance: f64,
     ) -> wasmtime::Result<Option<RayTraceEntityResult>> {
-        Err(unsupported("player.ray-trace-entity"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        match self.require_live(
+            "player.ray-trace-entity",
+            HostQuery::EntityRaycastEntity {
+                target: EntityTarget::Player(conn_id),
+                max_distance,
+            },
+        )? {
+            HostReply::RaycastEntities(mut list) => Ok(if list.is_empty() {
+                None
+            } else {
+                Some(ray_entity_hit_to_wit(self, list.swap_remove(0)))
+            }),
+            other => Err(unexpected_reply("player.ray-trace-entity", other)),
+        }
     }
 
     fn get_target_entity(
         &mut self,
-        _self_: Resource<Player>,
-        _max_distance: f64,
+        self_: Resource<Player>,
+        max_distance: f64,
     ) -> wasmtime::Result<Option<Resource<Entity>>> {
-        Err(unsupported("player.get-target-entity"))
+        Ok(self
+            .ray_trace_entity(self_, max_distance)?
+            .map(|hit| hit.entity))
     }
 
     fn get_target_block(
         &mut self,
-        _self_: Resource<Player>,
-        _max_distance: u32,
+        self_: Resource<Player>,
+        max_distance: u32,
     ) -> wasmtime::Result<Option<(f64, f64, f64)>> {
-        Err(unsupported("player.get-target-block"))
+        self.player_raycast_block(
+            "player.get-target-block",
+            &self_,
+            f64::from(max_distance),
+            false,
+        )
+        .map(|opt| {
+            opt.map(|hit| {
+                (
+                    f64::from(hit.pos[0]),
+                    f64::from(hit.pos[1]),
+                    f64::from(hit.pos[2]),
+                )
+            })
+        })
     }
 
     fn get_target_block_exact(
         &mut self,
-        _self_: Resource<Player>,
-        _max_distance: f64,
-        _include_fluids: bool,
+        self_: Resource<Player>,
+        max_distance: f64,
+        include_fluids: bool,
     ) -> wasmtime::Result<Option<RayTraceBlockResult>> {
-        Err(unsupported("player.get-target-block-exact"))
+        self.ray_trace_block(self_, max_distance, include_fluids)
     }
 
     fn launch_projectile(
         &mut self,
-        _self_: Resource<Player>,
-        _type_: ProjectileType,
+        self_: Resource<Player>,
+        type_: ProjectileType,
     ) -> wasmtime::Result<Option<Resource<Entity>>> {
-        Err(unsupported("player.launch-projectile"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        let entity_type = projectile_type_name(type_).to_owned();
+        match self.require_live(
+            "player.launch-projectile",
+            HostQuery::PlayerLaunchProjectile {
+                conn_id,
+                entity_type,
+            },
+        )? {
+            HostReply::Entity(opt) => {
+                Ok(opt.map(|snap| self.push_entity(entity_handle_from_snapshot(&snap))))
+            }
+            other => Err(unexpected_reply("player.launch-projectile", other)),
+        }
     }
 
     fn get_advancement_progress(
@@ -2232,8 +2451,15 @@ impl HostJavaPlayer for PluginState {
             .brand)
     }
 
-    fn get_server_address(&mut self, _self_: Resource<JavaPlayer>) -> wasmtime::Result<String> {
-        Err(unsupported("java-player.get-server-address"))
+    fn get_server_address(&mut self, self_: Resource<JavaPlayer>) -> wasmtime::Result<String> {
+        let conn_id = self.get_java_player(&self_)?.conn_id;
+        match self.require_live(
+            "java-player.get-server-address",
+            HostQuery::PlayerGetServerAddress(conn_id),
+        )? {
+            HostReply::String(s) => Ok(s),
+            other => Err(unexpected_reply("java-player.get-server-address", other)),
+        }
     }
 
     fn get_settings(
@@ -2259,10 +2485,15 @@ impl HostJavaPlayer for PluginState {
 
     fn send_packet(
         &mut self,
-        _self_: Resource<JavaPlayer>,
-        _packet: JavaPacket,
+        self_: Resource<JavaPlayer>,
+        packet: JavaPacket,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("java-player.send-packet"))
+        match packet {
+            JavaPacket::CCustomPayload(payload) => {
+                self.send_custom_payload(self_, payload.channel, payload.data)
+            }
+            _ => Err(unsupported("java-player.send-packet")),
+        }
     }
 
     fn send_custom_payload(
@@ -2528,8 +2759,58 @@ mod tests {
 
     use super::*;
     use crate::plugin::IpcRouter;
-    use crate::plugin::bridge::HostBridge;
-    use crate::plugin::state::ServerSnapshot;
+    use crate::plugin::bindings::generated::pumpkin::plugin::{
+        java_packets::CCustomPayload, world::BlockDirection,
+    };
+    use crate::plugin::bridge::{EntitySnapshot, HostBridge, RaycastEntityHit};
+    use crate::plugin::state::{EntityHandle, ServerSnapshot};
+
+    fn sample_entity_snapshot(entity_id: i32, entity_type: &str) -> EntitySnapshot {
+        EntitySnapshot {
+            entity_id,
+            uuid: 99,
+            entity_type: entity_type.to_owned(),
+            level_index: 0,
+            world_name: "minecraft:overworld".to_owned(),
+            position: [1.0, 65.0, 2.0],
+            velocity: [0.0, 0.0, 0.0],
+            yaw: 0.0,
+            pitch: 0.0,
+            head_yaw: 0.0,
+            eye_height: 0.25,
+            width: 0.25,
+            height: 0.25,
+            on_ground: false,
+            sneaking: false,
+            sprinting: false,
+            swimming: false,
+            glowing: false,
+            invisible: false,
+            fall_flying: false,
+            silent: false,
+            no_gravity: false,
+            invulnerable: false,
+            on_fire: false,
+            has_visual_fire: false,
+            fire_ticks: 0,
+            air: 300,
+            max_air: 300,
+            fall_distance: 0.0,
+            portal_cooldown: 0,
+            ticks_lived: 0,
+            pose: 0,
+            name: entity_type.to_owned(),
+            custom_name: None,
+            custom_name_visible: false,
+            vehicle: None,
+            passengers: Vec::new(),
+            in_water: false,
+            in_lava: false,
+            is_living: false,
+            is_mob: false,
+            player_snapshot: None,
+        }
+    }
 
     fn sample_live_player() -> LivePlayerState {
         LivePlayerState {
@@ -2730,5 +3011,355 @@ mod tests {
         assert!(log.iter().any(|entry| entry == "gamemode:1"));
         assert!(log.iter().any(|entry| entry == "kick:true"));
         assert!(log.iter().any(|entry| entry.starts_with("tp:0:")));
+    }
+
+    #[test]
+    fn phase_4_3_player_and_java_player_routes_work() {
+        let log_queries: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let recorded = Arc::clone(&log_queries);
+        let bridge = HostBridge::from_fn(move |query| {
+            let mut log = recorded.lock().expect("lock recorded queries");
+            match query {
+                HostQuery::PlayerSetCamera { conn_id: 7, target } => {
+                    log.push(format!("cam:{target:?}"));
+                    HostReply::Unit
+                }
+                HostQuery::PlayerSetCameraEntityId {
+                    conn_id: 7,
+                    entity_id,
+                } => {
+                    log.push(format!("cam_id:{entity_id}"));
+                    HostReply::Unit
+                }
+                HostQuery::PlayerOpenBook { conn_id: 7, hand } => {
+                    log.push(format!("book:{hand}"));
+                    HostReply::Unit
+                }
+                HostQuery::PlayerOpenSignEditor {
+                    conn_id: 7,
+                    pos,
+                    is_front_text,
+                } => {
+                    log.push(format!("sign:{pos:?}:{is_front_text}"));
+                    HostReply::Unit
+                }
+                HostQuery::PlayerSetMovementLocked { conn_id: 7, locked } => {
+                    log.push(format!("lock:{locked}"));
+                    HostReply::Unit
+                }
+                HostQuery::PlayerIsMovementLocked(7) => HostReply::Bool(true),
+                HostQuery::PlayerTransfer {
+                    conn_id: 7,
+                    host,
+                    port,
+                } => {
+                    log.push(format!("transfer:{host}:{port}"));
+                    HostReply::Unit
+                }
+                HostQuery::PlayerStartCooldown {
+                    conn_id: 7,
+                    group,
+                    ticks,
+                } => {
+                    log.push(format!("cd_start:{group}:{ticks}"));
+                    HostReply::Unit
+                }
+                HostQuery::PlayerGetCooldown { conn_id: 7, group } => {
+                    log.push(format!("cd_get:{group}"));
+                    HostReply::F32(0.5)
+                }
+                HostQuery::PlayerSetItemCooldown {
+                    conn_id: 7,
+                    item_id,
+                    ticks,
+                } => {
+                    log.push(format!("item_cd_set:{item_id}:{ticks}"));
+                    HostReply::Unit
+                }
+                HostQuery::PlayerGetItemCooldown {
+                    conn_id: 7,
+                    item_id,
+                } => {
+                    log.push(format!("item_cd_get:{item_id}"));
+                    HostReply::OptI32(Some(12))
+                }
+                HostQuery::PlayerGetSkin(7) => {
+                    HostReply::Skin(Some(("skin_val".to_owned(), Some("skin_sig".to_owned()))))
+                }
+                HostQuery::PlayerSetSkin {
+                    conn_id: 7,
+                    value,
+                    signature,
+                } => {
+                    log.push(format!("skin_set:{value}:{signature:?}"));
+                    HostReply::Unit
+                }
+                HostQuery::PlayerSetSkinParts { conn_id: 7, parts } => {
+                    log.push(format!("skin_parts:{parts:#04x}"));
+                    HostReply::Unit
+                }
+                HostQuery::EntityRaycastBlock {
+                    target: EntityTarget::Player(7),
+                    max_distance,
+                    include_fluids,
+                } => {
+                    log.push(format!("ray_block:{max_distance}:{include_fluids}"));
+                    HostReply::RaycastBlock(Some(RaycastBlockHit {
+                        pos: [1, 64, 2],
+                        face: 1,
+                        hit_pos: [1.5, 65.0, 2.5],
+                    }))
+                }
+                HostQuery::EntityRaycastEntity {
+                    target: EntityTarget::Player(7),
+                    max_distance,
+                } => {
+                    log.push(format!("ray_ent:{max_distance}"));
+                    HostReply::RaycastEntities(vec![RaycastEntityHit {
+                        entity: sample_entity_snapshot(100, "minecraft:pig"),
+                        hit_pos: [2.0, 64.5, 3.0],
+                        distance: 4.0,
+                    }])
+                }
+                HostQuery::PlayerLaunchProjectile {
+                    conn_id: 7,
+                    entity_type,
+                } => {
+                    log.push(format!("launch:{entity_type}"));
+                    HostReply::Entity(Some(Box::new(sample_entity_snapshot(99, &entity_type))))
+                }
+                HostQuery::PlayerGetServerAddress(7) => {
+                    HostReply::String("play.example.com:25565".to_owned())
+                }
+                HostQuery::PlayerSendCustomPayload {
+                    conn_id: 7,
+                    channel,
+                    data,
+                } => {
+                    log.push(format!("payload:{channel}:{}", data.len()));
+                    HostReply::Unit
+                }
+                _ => HostReply::Unavailable,
+            }
+        });
+
+        let mut state = PluginState::new(
+            "player_4_3_test".to_owned(),
+            None,
+            ServerSnapshot::default(),
+            false,
+            IpcRouter::default(),
+            Some(bridge),
+        )
+        .expect("create PluginState");
+
+        let player_res = state.push_player(sample_live_player().snapshot);
+        let cam_ent = state.push_entity(EntityHandle::World {
+            level_index: 0,
+            entity_id: 55,
+            uuid: 77,
+            entity_type: "minecraft:armor_stand".to_owned(),
+            is_living: false,
+            is_mob: false,
+        });
+        HostPlayer::set_camera(
+            &mut state,
+            Resource::new_borrow(player_res.rep()),
+            Some(cam_ent),
+        )
+        .expect("set camera");
+        HostPlayer::set_camera_entity_id(&mut state, Resource::new_borrow(player_res.rep()), 56)
+            .expect("set camera entity id");
+        HostPlayer::reset_camera(&mut state, Resource::new_borrow(player_res.rep()))
+            .expect("reset camera");
+
+        HostPlayer::open_book(
+            &mut state,
+            Resource::new_borrow(player_res.rep()),
+            Hand::Right,
+        )
+        .expect("open book");
+        HostPlayer::open_sign_editor(
+            &mut state,
+            Resource::new_borrow(player_res.rep()),
+            BlockPos { x: 4, y: 64, z: -2 },
+            true,
+        )
+        .expect("open sign editor");
+
+        HostPlayer::set_movement_locked(&mut state, Resource::new_borrow(player_res.rep()), true)
+            .expect("set movement locked");
+        assert!(
+            HostPlayer::is_movement_locked(&mut state, Resource::new_borrow(player_res.rep()))
+                .expect("is movement locked")
+        );
+        HostPlayer::transfer(
+            &mut state,
+            Resource::new_borrow(player_res.rep()),
+            "lobby.example.com".to_owned(),
+            25565,
+        )
+        .expect("transfer");
+
+        HostPlayer::start_cooldown(
+            &mut state,
+            Resource::new_borrow(player_res.rep()),
+            "ender_pearl".to_owned(),
+            40,
+        )
+        .expect("start cooldown");
+        let cooldown = HostPlayer::get_cooldown(
+            &mut state,
+            Resource::new_borrow(player_res.rep()),
+            "ender_pearl".to_owned(),
+        )
+        .expect("get cooldown");
+        assert!((cooldown - 0.5).abs() < f32::EPSILON);
+        assert!(
+            HostPlayer::is_on_cooldown(
+                &mut state,
+                Resource::new_borrow(player_res.rep()),
+                "ender_pearl".to_owned(),
+            )
+            .expect("is on cooldown")
+        );
+
+        HostPlayer::set_item_cooldown(
+            &mut state,
+            Resource::new_borrow(player_res.rep()),
+            "minecraft:wind_charge".to_owned(),
+            12,
+        )
+        .expect("set item cooldown");
+        assert_eq!(
+            HostPlayer::get_item_cooldown(
+                &mut state,
+                Resource::new_borrow(player_res.rep()),
+                "minecraft:wind_charge".to_owned(),
+            )
+            .expect("get item cooldown"),
+            Some(12)
+        );
+        assert!(
+            HostPlayer::has_item_cooldown(
+                &mut state,
+                Resource::new_borrow(player_res.rep()),
+                "minecraft:wind_charge".to_owned(),
+            )
+            .expect("has item cooldown")
+        );
+
+        let skin = HostPlayer::get_skin(&mut state, Resource::new_borrow(player_res.rep()))
+            .expect("get skin")
+            .expect("some skin");
+        assert_eq!(skin.value, "skin_val");
+        assert_eq!(skin.signature.as_deref(), Some("skin_sig"));
+        HostPlayer::set_skin(&mut state, Resource::new_borrow(player_res.rep()), skin)
+            .expect("set skin");
+
+        let parts = SkinParts::CAPE | SkinParts::HAT;
+        assert_eq!(skin_parts_to_u8(parts), 0x41);
+        assert_eq!(skin_parts_from_u8(0x41), parts);
+        HostPlayer::set_skin_parts(&mut state, Resource::new_borrow(player_res.rep()), parts)
+            .expect("set skin parts");
+
+        let block_hit = HostPlayer::ray_trace_block(
+            &mut state,
+            Resource::new_borrow(player_res.rep()),
+            5.0,
+            true,
+        )
+        .expect("ray trace block")
+        .expect("block hit");
+        assert_eq!(block_hit.pos.x, 1);
+        assert_eq!(block_hit.face, BlockDirection::Up);
+        assert_eq!(
+            HostPlayer::get_target_block(&mut state, Resource::new_borrow(player_res.rep()), 5)
+                .expect("get target block"),
+            Some((1.0, 64.0, 2.0))
+        );
+        let exact_hit = HostPlayer::get_target_block_exact(
+            &mut state,
+            Resource::new_borrow(player_res.rep()),
+            5.0,
+            false,
+        )
+        .expect("get target block exact")
+        .expect("exact hit");
+        assert_eq!(exact_hit.hit_pos, (1.5, 65.0, 2.5));
+
+        let ent_hit =
+            HostPlayer::ray_trace_entity(&mut state, Resource::new_borrow(player_res.rep()), 8.0)
+                .expect("ray trace entity")
+                .expect("entity hit");
+        assert!((ent_hit.distance - 4.0).abs() < f64::EPSILON);
+        assert!(state.entities.remove(ent_hit.entity.rep()).is_some());
+        let target_ent =
+            HostPlayer::get_target_entity(&mut state, Resource::new_borrow(player_res.rep()), 8.0)
+                .expect("get target entity")
+                .expect("target entity");
+        assert!(state.entities.remove(target_ent.rep()).is_some());
+
+        let proj = HostPlayer::launch_projectile(
+            &mut state,
+            Resource::new_borrow(player_res.rep()),
+            ProjectileType::WindCharge,
+        )
+        .expect("launch projectile")
+        .expect("projectile entity");
+        let proj_handle = state
+            .entities
+            .remove(proj.rep())
+            .expect("projectile handle stored");
+        assert_eq!(proj_handle.entity_type(), "minecraft:wind_charge");
+
+        let java_player = HostPlayer::as_java(&mut state, Resource::new_borrow(player_res.rep()))
+            .expect("as java")
+            .expect("java handle");
+        assert_eq!(
+            HostJavaPlayer::get_server_address(&mut state, Resource::new_borrow(java_player.rep()))
+                .expect("server address"),
+            "play.example.com:25565"
+        );
+        HostJavaPlayer::send_packet(
+            &mut state,
+            Resource::new_borrow(java_player.rep()),
+            JavaPacket::CCustomPayload(CCustomPayload {
+                channel: "demo:chan".to_owned(),
+                data: vec![1, 2, 3],
+            }),
+        )
+        .expect("send custom payload packet");
+        assert!(
+            HostJavaPlayer::send_packet(
+                &mut state,
+                Resource::new_borrow(java_player.rep()),
+                JavaPacket::Unknown,
+            )
+            .is_err()
+        );
+
+        HostJavaPlayer::drop(&mut state, java_player).expect("drop java");
+        HostPlayer::drop(&mut state, player_res).expect("drop player");
+
+        let log = log_queries.lock().expect("lock recorded");
+        assert!(
+            log.iter()
+                .any(|e| e == "cam:Some(Entity { level_index: 0, entity_id: 55 })")
+        );
+        assert!(log.iter().any(|e| e == "cam:None"));
+        assert!(log.iter().any(|e| e == "cam_id:56"));
+        assert!(log.iter().any(|e| e == "book:0"));
+        assert!(log.iter().any(|e| e == "sign:[4, 64, -2]:true"));
+        assert!(log.iter().any(|e| e == "lock:true"));
+        assert!(log.iter().any(|e| e == "transfer:lobby.example.com:25565"));
+        assert!(log.iter().any(|e| e == "cd_start:ender_pearl:40"));
+        assert!(
+            log.iter()
+                .any(|e| e == "item_cd_set:minecraft:wind_charge:12")
+        );
+        assert!(log.iter().any(|e| e == "skin_parts:0x41"));
+        assert!(log.iter().any(|e| e == "launch:minecraft:wind_charge"));
+        assert!(log.iter().any(|e| e == "payload:demo:chan:3"));
     }
 }

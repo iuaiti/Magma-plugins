@@ -204,8 +204,49 @@ impl EntityData {
         self.set_flag(FALL_FLYING_FLAG, fall_flying);
     }
 
+    pub fn set_invisible(&mut self, invisible: bool) {
+        self.set_flag(INVISIBLE_FLAG, invisible);
+    }
+
+    pub fn glowing(&self) -> bool {
+        self.flag(GLOWING_FLAG)
+    }
+
+    pub fn set_glowing(&mut self, glowing: bool) {
+        self.glowing_tag = glowing;
+        self.set_flag(GLOWING_FLAG, glowing);
+    }
+
+    pub fn custom_name(&self) -> Option<&Component> {
+        self.custom_name.value.as_ref()
+    }
+
+    pub fn set_custom_name(&mut self, name: Option<Component>) {
+        self.custom_name.set(name);
+    }
+
+    pub fn custom_name_visible(&self) -> bool {
+        self.custom_name_visible.value
+    }
+
+    pub fn set_custom_name_visible(&mut self, visible: bool) {
+        self.custom_name_visible.set(visible);
+    }
+
     pub fn silent(&self) -> bool {
         self.silent.value
+    }
+
+    pub fn set_silent(&mut self, silent: bool) {
+        self.silent.set(silent);
+    }
+
+    pub fn no_gravity(&self) -> bool {
+        self.no_gravity.value
+    }
+
+    pub fn set_no_gravity(&mut self, no_gravity: bool) {
+        self.no_gravity.set(no_gravity);
     }
 
     pub fn air(&self) -> i32 {
@@ -314,6 +355,10 @@ impl EntityData {
 
     pub fn skin_parts(&self) -> u8 {
         self.skin_parts.value
+    }
+
+    pub fn set_skin_parts(&mut self, parts: u8) {
+        self.skin_parts.set(parts);
     }
 
     pub fn absorption(&self) -> f32 {

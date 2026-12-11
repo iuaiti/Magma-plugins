@@ -94,6 +94,11 @@ pub(super) struct PluginRuntimeState {
     pub active_plugin_guis: HashMap<ConnectionId, ActivePluginGui>,
     pub pending_visibility_events: Vec<(ConnectionId, i32, bool)>,
     pub draining_visibility: bool,
+    pub entity_custom_data: HashMap<(u128, String, String), StoredNbtTree>,
+    pub block_entity_custom_data: HashMap<(usize, [i32; 3], String, String), StoredNbtTree>,
+    pub block_entity_maps: HashMap<(usize, [i32; 3]), (i32, Vec<u8>)>,
+    pub block_entity_dirty_cleared: HashSet<(usize, [i32; 3])>,
+    pub movement_locked_players: HashSet<ConnectionId>,
 }
 
 impl PluginRuntimeState {
@@ -107,6 +112,7 @@ impl PluginRuntimeState {
         self.compass_targets.remove(&id);
         self.active_plugin_guis.remove(&id);
         self.hidden_players.remove(&id);
+        self.movement_locked_players.remove(&id);
         self.pending_visibility_events
             .retain(|(viewer, _, _)| *viewer != id);
         for hidden in self.hidden_players.values_mut() {
@@ -128,7 +134,7 @@ impl PluginRuntimeState {
     }
 }
 
-fn component_from_tag(tag: &Tag) -> component::Component {
+pub(super) fn component_from_tag(tag: &Tag) -> component::Component {
     component::decode(&Decoding::new(), tag)
         .into_result()
         .unwrap_or_else(|_| component::Component::literal(plain_text(tag)))
@@ -263,7 +269,7 @@ fn build_server_links_packet(links: &[ServerLinkWire]) -> Option<Vec<u8>> {
     play::server_links(&encoded).ok()
 }
 
-fn canonical_ip(address: SocketAddr) -> String {
+pub(super) fn canonical_ip(address: SocketAddr) -> String {
     match address.ip().to_canonical() {
         IpAddr::V4(ip) => ip.to_string(),
         IpAddr::V6(ip) => ip.to_string(),
@@ -453,6 +459,50 @@ impl Game {
             | HostQuery::WorldSpawnParticle { .. }
             | HostQuery::WorldCreateExplosion { .. }
             | HostQuery::WorldStrikeLightning { .. } => self.query_world(query),
+
+            HostQuery::SpawnEntity { .. }
+            | HostQuery::WorldGetEntities(_)
+            | HostQuery::GetEntity(_)
+            | HostQuery::EntityGetNearby { .. }
+            | HostQuery::EntityGetCustomData { .. }
+            | HostQuery::EntityHasCustomData { .. }
+            | HostQuery::MutateEntity { .. }
+            | HostQuery::GetLiving(_)
+            | HostQuery::LivingGetAttribute { .. }
+            | HostQuery::LivingGetEquipment { .. }
+            | HostQuery::GetMob(_)
+            | HostQuery::MobCanReach { .. }
+            | HostQuery::MobGetPathfindingMalus { .. }
+            | HostQuery::RaycastBlock { .. }
+            | HostQuery::RaycastEntities { .. }
+            | HostQuery::EntityRaycastBlock { .. }
+            | HostQuery::EntityRaycastEntity { .. }
+            | HostQuery::GetBlockEntity { .. }
+            | HostQuery::GetBlockEntityNbt { .. }
+            | HostQuery::SetBlockEntityNbt { .. }
+            | HostQuery::BlockEntityGetCustomData { .. }
+            | HostQuery::BlockEntityHasCustomData { .. }
+            | HostQuery::BlockEntityMapGet { .. }
+            | HostQuery::MutateBlockEntity { .. }
+            | HostQuery::GetDisplayEntity(_)
+            | HostQuery::MutateDisplayEntity { .. } => self.query_entity_and_block_entity(query),
+
+            HostQuery::PlayerSetCamera { .. }
+            | HostQuery::PlayerSetCameraEntityId { .. }
+            | HostQuery::PlayerOpenBook { .. }
+            | HostQuery::PlayerOpenSignEditor { .. }
+            | HostQuery::PlayerSetMovementLocked { .. }
+            | HostQuery::PlayerIsMovementLocked(_)
+            | HostQuery::PlayerTransfer { .. }
+            | HostQuery::PlayerStartCooldown { .. }
+            | HostQuery::PlayerGetCooldown { .. }
+            | HostQuery::PlayerSetItemCooldown { .. }
+            | HostQuery::PlayerGetItemCooldown { .. }
+            | HostQuery::PlayerGetSkin(_)
+            | HostQuery::PlayerSetSkin { .. }
+            | HostQuery::PlayerSetSkinParts { .. }
+            | HostQuery::PlayerLaunchProjectile { .. }
+            | HostQuery::PlayerGetServerAddress(_) => self.query_player_phase43(query),
 
             _ => self.query_player(query),
         }
@@ -1299,7 +1349,7 @@ impl Game {
         self.plugin_state.player_scoreboards.get_mut(&conn_id)
     }
 
-    fn send_to_peer(&self, conn_id: ConnectionId, packet: Vec<u8>) {
+    pub(super) fn send_to_peer(&self, conn_id: ConnectionId, packet: Vec<u8>) {
         if let Some(peer) = self.peers.get(&conn_id) {
             send(&peer.commands, packet);
         }
@@ -3209,6 +3259,9 @@ impl Game {
                 let gui = self.plugin_state.plugin_guis.get(&gui_id)?;
                 Some(gui.slots.clone())
             }
+            InventoryTarget::BlockEntity { level_index, pos } => {
+                self.block_entity_inventory_snapshot(level_index, pos)
+            }
         }
     }
 
@@ -3256,6 +3309,9 @@ impl Game {
                 self.sync_virtual_gui_viewers(gui_id);
                 Some(prev)
             }
+            InventoryTarget::BlockEntity { level_index, pos } => {
+                self.block_entity_inventory_swap_slot(level_index, pos, slot, cleaned)
+            }
         }
     }
 
@@ -3300,6 +3356,9 @@ impl Game {
                 gui.slots.fill(None);
                 self.sync_virtual_gui_viewers(gui_id);
                 true
+            }
+            InventoryTarget::BlockEntity { level_index, pos } => {
+                self.block_entity_inventory_clear(level_index, pos)
             }
         }
     }
@@ -3354,6 +3413,9 @@ impl Game {
                 }
                 self.sync_virtual_gui_viewers(gui_id);
                 true
+            }
+            InventoryTarget::BlockEntity { level_index, pos } => {
+                self.block_entity_inventory_set_all(level_index, pos, items)
             }
         }
     }

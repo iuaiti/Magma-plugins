@@ -1,9 +1,15 @@
 pub(crate) mod bindings;
 pub mod bridge;
 pub mod dynamic_event;
+#[deny(clippy::all)]
+mod host_block_entity;
 mod host_boss_bar;
 pub mod host_command;
 mod host_context;
+#[deny(clippy::all)]
+mod host_display;
+#[deny(clippy::all)]
+mod host_entity;
 pub(crate) mod host_gui;
 mod host_inventory;
 mod host_ipc;
@@ -495,6 +501,8 @@ impl PluginHost {
             |state| state,
         )?;
         host_world::register_world(&mut linker)?;
+        host_block_entity::register_block_entity(&mut linker)?;
+        host_display::register_display(&mut linker)?;
         host_player::register_player(&mut linker)?;
         host_scoreboard::register_scoreboard(&mut linker)?;
         host_boss_bar::register_boss_bar(&mut linker)?;
@@ -1057,6 +1065,7 @@ impl PluginHost {
         current_tick: u64,
     ) -> Vec<HostAction> {
         let mut remaining = Vec::new();
+        let mut ignored_events: HashMap<usize, Vec<EventType>> = HashMap::new();
         for action in raw_actions {
             match action {
                 HostAction::RegisterEvent {
@@ -1077,13 +1086,11 @@ impl PluginHost {
                             order,
                         });
                         list.sort_by_key(|h| (priority_rank(h.priority), h.order));
-                    } else if let Some(entry) = self.plugins.get(plugin_id)
-                        && let Ok(guard) = entry.lock()
-                    {
-                        crate::log::warn(&format!(
-                            "[plugin:{}] ignoring unsupported event type {event_type:?}",
-                            guard.name
-                        ));
+                    } else {
+                        ignored_events
+                            .entry(plugin_id)
+                            .or_default()
+                            .push(event_type);
                     }
                 }
                 HostAction::ScheduleTask {
@@ -1105,6 +1112,28 @@ impl PluginHost {
                     self.scheduler.cancel(plugin_id, task_id);
                 }
                 other => remaining.push(other),
+            }
+        }
+        for (ignored_plugin_id, event_types) in ignored_events {
+            if let Some(entry) = self.plugins.get(ignored_plugin_id)
+                && let Ok(guard) = entry.lock()
+            {
+                let preview = event_types
+                    .iter()
+                    .take(5)
+                    .map(|ty| format!("{ty:?}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let suffix = if event_types.len() > 5 {
+                    format!(", +{} more", event_types.len() - 5)
+                } else {
+                    String::new()
+                };
+                crate::log::warn(&format!(
+                    "[plugin:{}] ignoring {} unsupported event type(s): [{preview}{suffix}]",
+                    guard.name,
+                    event_types.len(),
+                ));
             }
         }
         remaining

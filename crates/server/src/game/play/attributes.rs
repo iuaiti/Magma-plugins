@@ -316,6 +316,40 @@ impl Attributes {
         }
         updated
     }
+
+    pub fn plugin_modifiers(&self, attribute: usize) -> Vec<(String, f64, u8)> {
+        self.instances
+            .get(attribute)
+            .into_iter()
+            .flat_map(|instance| {
+                instance
+                    .modifiers
+                    .iter()
+                    .map(|m| (m.id.clone(), m.amount, m.operation))
+            })
+            .collect()
+    }
+
+    pub fn plugin_reset_attribute(&mut self, id: usize) -> bool {
+        let mut changed = self.reset_base(id);
+        let ids: Vec<String> = self
+            .modifier_ids(id)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        for mod_id in ids {
+            changed |= self.remove_modifier(id, &mod_id);
+        }
+        changed
+    }
+
+    pub fn plugin_reset_all(&mut self) {
+        for id in 0..self.instances.len() {
+            if self.has_attribute(id) {
+                let _ = self.plugin_reset_attribute(id);
+            }
+        }
+    }
 }
 
 fn snapshot(entity_id: i32, changed: &[(usize, &Instance)]) -> Option<Vec<u8>> {

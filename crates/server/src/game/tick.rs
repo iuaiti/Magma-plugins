@@ -81,6 +81,7 @@ impl Game {
                     self.debug.chunk_sent(&self.shared.world.levels[level], level, uuid, chunk, &peer.commands);
                 }
             }
+            self.filter_plugin_outgoing_packets(*id);
             if let Some(peer) = self.peers.get(id) {
                 peer.commands.release();
             }

@@ -141,6 +141,8 @@ mod shared;
 #[deny(clippy::all)]
 mod plugin_bridge;
 #[deny(clippy::all)]
+mod plugin_entity_query;
+#[deny(clippy::all)]
 pub(crate) mod plugin_gui;
 #[deny(clippy::all)]
 mod plugin_query;
