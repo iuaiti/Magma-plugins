@@ -130,6 +130,7 @@ pub const PROTECTOR_GROUP: &str = "wild-protector";
 pub const SUMMON_GROUP: &str = "wild-summon";
 pub const STOMP_GROUP: &str = "wild-stomp";
 pub const CRACK_GROUP: &str = "wild-crack";
+pub const RIDE_GROUP: &str = "wild-ride";
 pub const SPAWNING_GROUP: &str = "wild-spawning";
 pub const LUSH_SPAWNING_GROUP: &str = "wild-lush-spawning";
 pub const NETHER_SPAWNING_GROUP: &str = "wild-nether-spawning";
@@ -150,7 +151,7 @@ pub struct Wild {
     script: Script,
 }
 
-pub const ALL: [&Wild; 105] = [&BEARS, &FOXES, &PANDAS, &CATS, &ENDERMEN, &SLIMES, &DROWNED, &RAIDERS, &UNDEAD, &FARM, &VILLAGE, &NETHER, &HERDS, &POND, &MEADOW, &SEA, &DARK, &RARE, &BRUTES, &SKY, &ODD, &WARDEN, &STEEDS, &SHELLS, &DEEP, &CASTERS, &CHORES, &WITHER, &WOLOLO, &RAID, &BEDTIME, &AMBUSH, &SUMMONERS, &FIRE, &GUSTS, &STARE, &ROAR, &DAYLIGHT, &SWARM, &FROST, &STATUES, &CUBS, &BERRIES, &CHARGE, &GOO, &BOARS, &HEALERS, &BLINK, &EGGS, &BELL, &VICTORY, &TRIDENT, &HOLD, &FADING, &TRUST, &SNEEZE, &GRUMPY, &LURE, &MIMIC, &BULLETS, &SHOULDER, &SPLIT, &CARAVAN, &CREEP, &SHY, &DREAD, &TOW, &VOLLEY, &BARTER, &BEG, &TONGUE, &SWOOP, &NAP, &HEXES, &GIFT, &HIVE, &RAM, &KILLER, &FLUTTER, &DIVE, &SNATCH, &FROGSPAWN, &MELEE, &DIG, &HEED, &SURFACE, &WORRIED, &STUCK, &PIKE, &CRAMPED, &HOP, &WINGS, &STRAFE, &SIEGE, &TRADER, &PROTECTOR, &SUMMON, &STOMP, &CRACK, &SPAWNING, &LUSH_SPAWNING, &NETHER_SPAWNING, &END_SPAWNING, &NOISE_SPAWNING, &NOISE_TICKS];
+pub const ALL: [&Wild; 106] = [&BEARS, &FOXES, &PANDAS, &CATS, &ENDERMEN, &SLIMES, &DROWNED, &RAIDERS, &UNDEAD, &FARM, &VILLAGE, &NETHER, &HERDS, &POND, &MEADOW, &SEA, &DARK, &RARE, &BRUTES, &SKY, &ODD, &WARDEN, &STEEDS, &SHELLS, &DEEP, &CASTERS, &CHORES, &WITHER, &WOLOLO, &RAID, &BEDTIME, &AMBUSH, &SUMMONERS, &FIRE, &GUSTS, &STARE, &ROAR, &DAYLIGHT, &SWARM, &FROST, &STATUES, &CUBS, &BERRIES, &CHARGE, &GOO, &BOARS, &HEALERS, &BLINK, &EGGS, &BELL, &VICTORY, &TRIDENT, &HOLD, &FADING, &TRUST, &SNEEZE, &GRUMPY, &LURE, &MIMIC, &BULLETS, &SHOULDER, &SPLIT, &CARAVAN, &CREEP, &SHY, &DREAD, &TOW, &VOLLEY, &BARTER, &BEG, &TONGUE, &SWOOP, &NAP, &HEXES, &GIFT, &HIVE, &RAM, &KILLER, &FLUTTER, &DIVE, &SNATCH, &FROGSPAWN, &MELEE, &DIG, &HEED, &SURFACE, &WORRIED, &STUCK, &PIKE, &CRAMPED, &HOP, &WINGS, &STRAFE, &SIEGE, &TRADER, &PROTECTOR, &SUMMON, &STOMP, &CRACK, &RIDE, &SPAWNING, &LUSH_SPAWNING, &NETHER_SPAWNING, &END_SPAWNING, &NOISE_SPAWNING, &NOISE_TICKS];
 
 pub const BEARS: Wild = Wild {
     group: BEARS_GROUP,
@@ -1800,6 +1801,56 @@ pub const CRACK: Wild = Wild {
     looks: &["execute if block 24 -60 12 minecraft:turtle_egg[eggs=4]", "execute if block 22 -60 12 minecraft:turtle_egg[eggs=4]"],
     script: |session| play_acts_killing(session, &CRACK, CRACK_ACTS, CRACK_KILL),
 };
+
+pub const RIDE: Wild = Wild {
+    group: RIDE_GROUP,
+    scene: &[
+        "gamemode creative",
+        "time set noon",
+        "fill 10 -60 12 16 -58 18 minecraft:glass hollow",
+        "fill 11 -58 13 15 -58 17 minecraft:air",
+    ],
+    masked: None,
+    mobs: &[
+        r#"summon piglin 11.5 -59 13.5 {UUID:[I;9,9,114,1],IsBaby:1b,PersistenceRequired:1b,IsImmuneToZombification:1b,Tags:["wild"]}"#,
+        r#"summon hoglin 15.5 -59 17.5 {UUID:[I;9,9,114,2],Age:-24000,PersistenceRequired:1b,IsImmuneToZombification:1b,Tags:["wild"]}"#,
+    ],
+    looks: &[
+        "data get entity 00000009-0000-0009-0000-007200000001 Pos",
+        "data get entity 00000009-0000-0009-0000-007200000002 Pos",
+        "execute as 00000009-0000-0009-0000-007200000001 on vehicle if entity @s[type=hoglin]",
+    ],
+    script: |session| play_acts_killing(session, &RIDE, RIDE_ACTS, RIDE_KILL),
+};
+
+const RIDE_TICKS: u64 = 150;
+const RIDE_KILL: &[&str] = &["kill @e[tag=wild]", "fill 10 -60 12 16 -58 18 minecraft:air"];
+const RIDE_ACTS: &[Act] = &[
+    Act::Step(RIDE_TICKS),
+    Act::Run(RIDE.looks),
+    Act::Step(RIDE_TICKS),
+    Act::Run(RIDE.looks),
+    Act::Step(RIDE_TICKS),
+    Act::Run(RIDE.looks),
+    Act::Step(RIDE_TICKS),
+    Act::Run(RIDE.looks),
+    Act::Step(RIDE_TICKS),
+    Act::Run(RIDE.looks),
+    Act::Step(RIDE_TICKS),
+    Act::Run(RIDE.looks),
+    Act::Step(RIDE_TICKS),
+    Act::Run(RIDE.looks),
+    Act::Step(RIDE_TICKS),
+    Act::Run(RIDE.looks),
+    Act::Step(RIDE_TICKS),
+    Act::Run(RIDE.looks),
+    Act::Step(RIDE_TICKS),
+    Act::Run(RIDE.looks),
+    Act::Step(RIDE_TICKS),
+    Act::Run(RIDE.looks),
+    Act::Step(RIDE_TICKS),
+    Act::Run(RIDE.looks),
+];
 
 const CRACK_TICKS: u64 = 60;
 const CRACK_KILL: &[&str] = &["kill @e[tag=wild]", "fill 10 -60 12 24 -60 12 minecraft:air"];
