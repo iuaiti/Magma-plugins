@@ -126,6 +126,7 @@ pub const WINGS_GROUP: &str = "wild-wings";
 pub const STRAFE_GROUP: &str = "wild-strafe";
 pub const SIEGE_GROUP: &str = "wild-siege";
 pub const TRADER_GROUP: &str = "wild-trader";
+pub const PROTECTOR_GROUP: &str = "wild-protector";
 pub const SPAWNING_GROUP: &str = "wild-spawning";
 pub const LUSH_SPAWNING_GROUP: &str = "wild-lush-spawning";
 pub const NETHER_SPAWNING_GROUP: &str = "wild-nether-spawning";
@@ -146,7 +147,7 @@ pub struct Wild {
     script: Script,
 }
 
-pub const ALL: [&Wild; 101] = [&BEARS, &FOXES, &PANDAS, &CATS, &ENDERMEN, &SLIMES, &DROWNED, &RAIDERS, &UNDEAD, &FARM, &VILLAGE, &NETHER, &HERDS, &POND, &MEADOW, &SEA, &DARK, &RARE, &BRUTES, &SKY, &ODD, &WARDEN, &STEEDS, &SHELLS, &DEEP, &CASTERS, &CHORES, &WITHER, &WOLOLO, &RAID, &BEDTIME, &AMBUSH, &SUMMONERS, &FIRE, &GUSTS, &STARE, &ROAR, &DAYLIGHT, &SWARM, &FROST, &STATUES, &CUBS, &BERRIES, &CHARGE, &GOO, &BOARS, &HEALERS, &BLINK, &EGGS, &BELL, &VICTORY, &TRIDENT, &HOLD, &FADING, &TRUST, &SNEEZE, &GRUMPY, &LURE, &MIMIC, &BULLETS, &SHOULDER, &SPLIT, &CARAVAN, &CREEP, &SHY, &DREAD, &TOW, &VOLLEY, &BARTER, &BEG, &TONGUE, &SWOOP, &NAP, &HEXES, &GIFT, &HIVE, &RAM, &KILLER, &FLUTTER, &DIVE, &SNATCH, &FROGSPAWN, &MELEE, &DIG, &HEED, &SURFACE, &WORRIED, &STUCK, &PIKE, &CRAMPED, &HOP, &WINGS, &STRAFE, &SIEGE, &TRADER, &SPAWNING, &LUSH_SPAWNING, &NETHER_SPAWNING, &END_SPAWNING, &NOISE_SPAWNING, &NOISE_TICKS];
+pub const ALL: [&Wild; 102] = [&BEARS, &FOXES, &PANDAS, &CATS, &ENDERMEN, &SLIMES, &DROWNED, &RAIDERS, &UNDEAD, &FARM, &VILLAGE, &NETHER, &HERDS, &POND, &MEADOW, &SEA, &DARK, &RARE, &BRUTES, &SKY, &ODD, &WARDEN, &STEEDS, &SHELLS, &DEEP, &CASTERS, &CHORES, &WITHER, &WOLOLO, &RAID, &BEDTIME, &AMBUSH, &SUMMONERS, &FIRE, &GUSTS, &STARE, &ROAR, &DAYLIGHT, &SWARM, &FROST, &STATUES, &CUBS, &BERRIES, &CHARGE, &GOO, &BOARS, &HEALERS, &BLINK, &EGGS, &BELL, &VICTORY, &TRIDENT, &HOLD, &FADING, &TRUST, &SNEEZE, &GRUMPY, &LURE, &MIMIC, &BULLETS, &SHOULDER, &SPLIT, &CARAVAN, &CREEP, &SHY, &DREAD, &TOW, &VOLLEY, &BARTER, &BEG, &TONGUE, &SWOOP, &NAP, &HEXES, &GIFT, &HIVE, &RAM, &KILLER, &FLUTTER, &DIVE, &SNATCH, &FROGSPAWN, &MELEE, &DIG, &HEED, &SURFACE, &WORRIED, &STUCK, &PIKE, &CRAMPED, &HOP, &WINGS, &STRAFE, &SIEGE, &TRADER, &PROTECTOR, &SPAWNING, &LUSH_SPAWNING, &NETHER_SPAWNING, &END_SPAWNING, &NOISE_SPAWNING, &NOISE_TICKS];
 
 pub const BEARS: Wild = Wild {
     group: BEARS_GROUP,
@@ -1692,6 +1693,51 @@ const TRADER_KILL: &[&str] = &["gamerule spawn_mobs false", "kill @e[type=!playe
 const NORMAL_RATE: &[&str] = &["tick rate 20"];
 const TRADER_SETTLE: &[&str] = &["kill @e[type=item]", "fill -64 -64 -64 79 -64 79 minecraft:stone replace minecraft:bedrock", "save-all flush"];
 const TRADER_WAIT: Act = Act::Step(TRADER_WAIT_TICKS);
+
+pub const PROTECTOR: Wild = Wild {
+    group: PROTECTOR_GROUP,
+    scene: &[
+        "gamemode creative",
+        "time set midnight",
+        "setblock 20 -60 20 minecraft:pale_oak_log[axis=y]",
+        "setblock 20 -58 20 minecraft:pale_oak_log[axis=y]",
+        "setblock 20 -59 20 minecraft:creaking_heart[axis=y,natural=true]",
+        "gamerule spawn_mobs true",
+        "difficulty normal",
+    ],
+    masked: None,
+    mobs: &[
+        r#"summon cow -10.5 -60 -40.5 {UUID:[I;9,9,110,1],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow -8.5 -60 -40.5 {UUID:[I;9,9,110,2],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow -6.5 -60 -40.5 {UUID:[I;9,9,110,3],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow -4.5 -60 -40.5 {UUID:[I;9,9,110,4],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow -2.5 -60 -40.5 {UUID:[I;9,9,110,5],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow 0.5 -60 -40.5 {UUID:[I;9,9,110,6],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow 2.5 -60 -40.5 {UUID:[I;9,9,110,7],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow 4.5 -60 -40.5 {UUID:[I;9,9,110,8],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow 6.5 -60 -40.5 {UUID:[I;9,9,110,9],NoAI:1b,Tags:["wild"]}"#,
+        r#"summon cow 8.5 -60 -40.5 {UUID:[I;9,9,110,10],NoAI:1b,Tags:["wild"]}"#,
+    ],
+    looks: &[
+        "execute if block 20 -59 20 minecraft:creaking_heart[creaking_heart_state=awake]",
+        "execute if entity @e[type=creaking]",
+        "data get entity @e[type=creaking,limit=1] Pos",
+        "data get entity @e[type=creaking,limit=1] home_pos",
+    ],
+    script: |session| play_acts_ending(session, &PROTECTOR, PROTECTOR_ACTS, PROTECTOR_KILL, &[PROTECTOR_SETTLE]),
+};
+
+pub const PROTECTOR_FAR: FarSpawning = FarSpawning { wild: &PROTECTOR, ..SIEGE_FAR };
+
+const PROTECTOR_TICKS: u64 = 120;
+const PROTECTOR_KILL: &[&str] = &["gamerule spawn_mobs false", "kill @e[type=!player]", "setblock 20 -59 20 minecraft:air", "setblock 20 -60 20 minecraft:air", "setblock 20 -58 20 minecraft:air"];
+const PROTECTOR_SETTLE: &[&str] = &["kill @e[type=item]", "fill -48 -64 -48 63 -64 63 minecraft:stone replace minecraft:bedrock", "save-all flush"];
+const PROTECTOR_ACTS: &[Act] = &[
+    Act::Step(PROTECTOR_TICKS),
+    Act::Run(PROTECTOR.looks),
+    Act::Step(PROTECTOR_TICKS),
+    Act::Run(PROTECTOR.looks),
+];
 const TRADER_ACTS: &[Act] = &[
     TRADER_WAIT, TRADER_WAIT, TRADER_WAIT, TRADER_WAIT, TRADER_WAIT, TRADER_WAIT, TRADER_WAIT, TRADER_WAIT, TRADER_WAIT, TRADER_WAIT, TRADER_WAIT,
     Act::Step(BEFORE_TRADER_TICKS),
