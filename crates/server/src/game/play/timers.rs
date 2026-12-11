@@ -121,4 +121,12 @@ impl Timers {
             self.impulse_grace -= 1;
         }
     }
+
+    pub fn has_visual_fire(&self) -> bool {
+        self.has_visual_fire
+    }
+
+    pub fn set_visual_fire(&mut self, value: bool) {
+        self.has_visual_fire = value;
+    }
 }

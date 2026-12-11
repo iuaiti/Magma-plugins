@@ -219,6 +219,18 @@ impl ItemUse {
     pub fn is_on_cooldown(&self, stack: &ItemStack) -> bool {
         self.cooldowns.is_on_cooldown(stack)
     }
+
+    pub fn cooldown_remaining_ticks(&self, group: &str) -> i32 {
+        self.cooldowns.remaining_ticks(group)
+    }
+
+    pub fn cooldown_progress(&self, group: &str) -> f32 {
+        self.cooldowns.progress_for_group(group)
+    }
+
+    pub fn set_cooldown_group(&mut self, group: String, ticks: i32) -> Vec<u8> {
+        self.cooldowns.add(group, ticks)
+    }
 }
 
 fn filled_use(filled: Filled, stack: &mut ItemStack) -> UseResult {

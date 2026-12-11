@@ -24,7 +24,7 @@ jobs:
           components: rustfmt
       # Upstream Calcite carries 22k+ pre-existing rustfmt diff lines across untouched crates;
       # enforce rustfmt on fork-authored Rust files here without churning upstream code.
-      - run: rustfmt --edition 2024 --check crates/server/src/plugin/*.rs crates/server/src/connection/velocity.rs crates/server/src/game/plugin_bridge.rs crates/server/src/game/plugin_gui.rs crates/server/src/game/plugin_query.rs crates/server/src/game/play/plugin_access.rs
+      - run: rustfmt --edition 2024 --check crates/server/src/plugin/*.rs crates/server/src/connection/velocity.rs crates/server/src/game/plugin_bridge.rs crates/server/src/game/plugin_entity_query.rs crates/server/src/game/plugin_gui.rs crates/server/src/game/plugin_query.rs crates/server/src/game/entities/mob/plugin_data.rs crates/server/src/game/play/plugin_access.rs
 
   clippy:
     runs-on: ubuntu-latest

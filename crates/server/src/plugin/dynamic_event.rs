@@ -6,20 +6,24 @@ use wasmtime::component::{Func, Resource, ResourceAny, Type, TypedFunc, Val};
 use crate::plugin::bindings::generated::pumpkin::plugin::{
     common::{BlockPos, ClickType, GameMode},
     event::{
-        BlockBreakEventData, BlockPlaceEventData, Event, EventPriority, EventType, InteractAction,
-        InventoryClickEventData, InventoryCloseEventData, InventoryOpenEventData,
-        PlayerChatEventData, PlayerCommandSendEventData, PlayerCustomPayloadEventData,
-        PlayerDropItemEventData, PlayerGamemodeChangeEventData, PlayerHideEntityEventData,
-        PlayerInteractEventData, PlayerItemHeldEventData, PlayerJoinEventData,
-        PlayerLeaveEventData, PlayerMoveEventData, PlayerResourcePackStatusEventData,
-        PlayerShowEntityEventData, PlayerSwapHandsEventData, PlayerTeleportEventData,
-        PlayerToggleFlightEventData, PlayerToggleSneakEventData, PlayerToggleSprintEventData,
-        ServerBroadcastEventData, ServerCommandEventData, ServerTickEndEventData,
-        ServerTickStartEventData,
+        BlockBreakEventData, BlockPlaceEventData, ClientboundPacket, Event, EventPriority,
+        EventType, InteractAction, InventoryClickEventData, InventoryCloseEventData,
+        InventoryOpenEventData, PacketReceivedEventData, PacketSentEventData, PlayerChatEventData,
+        PlayerCommandSendEventData, PlayerCustomPayloadEventData, PlayerDropItemEventData,
+        PlayerGamemodeChangeEventData, PlayerHideEntityEventData, PlayerInteractEventData,
+        PlayerItemHeldEventData, PlayerJoinEventData, PlayerLeaveEventData, PlayerMoveEventData,
+        PlayerResourcePackStatusEventData, PlayerShowEntityEventData, PlayerSwapHandsEventData,
+        PlayerTeleportEventData, PlayerToggleFlightEventData, PlayerToggleSneakEventData,
+        PlayerToggleSprintEventData, ServerBroadcastEventData, ServerCommandEventData,
+        ServerTickEndEventData, ServerTickStartEventData, ServerboundPacket,
     },
     gui::Gui,
     inventory::{Inventory, PlayerInventory},
     item_stack::ItemStack as WitItemStack,
+    java_packets::{
+        CCustomPayload, ClientboundPacket as JavaClientboundPacket, SCustomPayload,
+        ServerboundPacket as JavaServerboundPacket,
+    },
     player::Player,
     server::Server,
     text::TextComponent,
@@ -191,6 +195,20 @@ pub enum PluginEvent {
         entity_id: i32,
         cancelled: bool,
     },
+    PacketReceived {
+        player: PlayerSnapshot,
+        packet_id: i32,
+        raw_payload: Vec<u8>,
+        custom_payload: Option<(String, Vec<u8>)>,
+        cancelled: bool,
+    },
+    PacketSent {
+        player: PlayerSnapshot,
+        packet_id: i32,
+        raw_payload: Vec<u8>,
+        custom_payload: Option<(String, Vec<u8>)>,
+        cancelled: bool,
+    },
 }
 
 impl PluginEvent {
@@ -223,6 +241,8 @@ impl PluginEvent {
             Self::PlayerCustomPayload { .. } => EventType::PlayerCustomPayloadEvent,
             Self::PlayerHideEntity { .. } => EventType::PlayerHideEntityEvent,
             Self::PlayerShowEntity { .. } => EventType::PlayerShowEntityEvent,
+            Self::PacketReceived { .. } => EventType::PacketReceivedEvent,
+            Self::PacketSent { .. } => EventType::PacketSentEvent,
         }
     }
 
@@ -254,7 +274,9 @@ impl PluginEvent {
             | Self::PlayerToggleFlight { cancelled, .. }
             | Self::PlayerResourcePackStatus { cancelled, .. }
             | Self::PlayerHideEntity { cancelled, .. }
-            | Self::PlayerShowEntity { cancelled, .. } => *cancelled,
+            | Self::PlayerShowEntity { cancelled, .. }
+            | Self::PacketReceived { cancelled, .. }
+            | Self::PacketSent { cancelled, .. } => *cancelled,
         }
     }
 
@@ -287,6 +309,8 @@ impl PluginEvent {
             Self::PlayerCustomPayload { .. } => "player-custom-payload-event",
             Self::PlayerHideEntity { .. } => "player-hide-entity-event",
             Self::PlayerShowEntity { .. } => "player-show-entity-event",
+            Self::PacketReceived { .. } => "packet-received-event",
+            Self::PacketSent { .. } => "packet-sent-event",
         }
     }
 
@@ -581,6 +605,48 @@ impl PluginEvent {
                 entity_id: *entity_id,
                 cancelled: *cancelled,
             }),
+            Self::PacketReceived {
+                player,
+                packet_id,
+                raw_payload,
+                custom_payload,
+                cancelled,
+            } => Event::PacketReceivedEvent(PacketReceivedEventData {
+                player: state.push_player(player.clone()),
+                packet: match custom_payload {
+                    Some((channel, data)) => ServerboundPacket::Java(
+                        JavaServerboundPacket::SCustomPayload(SCustomPayload {
+                            channel: channel.clone(),
+                            data: data.clone(),
+                        }),
+                    ),
+                    None => ServerboundPacket::Unknown,
+                },
+                packet_id: *packet_id,
+                raw_payload: raw_payload.clone(),
+                cancelled: *cancelled,
+            }),
+            Self::PacketSent {
+                player,
+                packet_id,
+                raw_payload,
+                custom_payload,
+                cancelled,
+            } => Event::PacketSentEvent(PacketSentEventData {
+                player: state.push_player(player.clone()),
+                packet: match custom_payload {
+                    Some((channel, data)) => ClientboundPacket::Java(
+                        JavaClientboundPacket::CCustomPayload(CCustomPayload {
+                            channel: channel.clone(),
+                            data: data.clone(),
+                        }),
+                    ),
+                    None => ClientboundPacket::Unknown,
+                },
+                packet_id: *packet_id,
+                raw_payload: raw_payload.clone(),
+                cancelled: *cancelled,
+            }),
         }
     }
 
@@ -837,8 +903,15 @@ impl PluginEvent {
                     *cancelled = data.cancelled;
                 }
             }
-            (Self::PlayerCustomPayload { .. }, Event::PlayerCustomPayloadEvent(data)) => {
-                let _ = state.players.remove(data.player.rep());
+            (
+                Self::PlayerCustomPayload { channel, data, .. },
+                Event::PlayerCustomPayloadEvent(ev),
+            ) => {
+                let _ = state.players.remove(ev.player.rep());
+                if apply_changes {
+                    *channel = ev.channel;
+                    *data = ev.data;
+                }
             }
             (Self::PlayerHideEntity { cancelled, .. }, Event::PlayerHideEntityEvent(data)) => {
                 let _ = state.players.remove(data.player.rep());
@@ -850,6 +923,48 @@ impl PluginEvent {
                 let _ = state.players.remove(data.player.rep());
                 if apply_changes {
                     *cancelled = data.cancelled;
+                }
+            }
+            (
+                Self::PacketReceived {
+                    raw_payload,
+                    custom_payload,
+                    cancelled,
+                    ..
+                },
+                Event::PacketReceivedEvent(ev),
+            ) => {
+                let _ = state.players.remove(ev.player.rep());
+                if apply_changes {
+                    *cancelled = ev.cancelled;
+                    *raw_payload = ev.raw_payload;
+                    *custom_payload = match ev.packet {
+                        ServerboundPacket::Java(JavaServerboundPacket::SCustomPayload(p)) => {
+                            Some((p.channel, p.data))
+                        }
+                        _ => None,
+                    };
+                }
+            }
+            (
+                Self::PacketSent {
+                    raw_payload,
+                    custom_payload,
+                    cancelled,
+                    ..
+                },
+                Event::PacketSentEvent(ev),
+            ) => {
+                let _ = state.players.remove(ev.player.rep());
+                if apply_changes {
+                    *cancelled = ev.cancelled;
+                    *raw_payload = ev.raw_payload;
+                    *custom_payload = match ev.packet {
+                        ClientboundPacket::Java(JavaClientboundPacket::CCustomPayload(p)) => {
+                            Some((p.channel, p.data))
+                        }
+                        _ => None,
+                    };
                 }
             }
             _ => {}
@@ -935,6 +1050,8 @@ pub(crate) fn is_supported_event_type(ty: EventType) -> bool {
             | EventType::PlayerCustomPayloadEvent
             | EventType::PlayerHideEntityEvent
             | EventType::PlayerShowEntityEvent
+            | EventType::PacketReceivedEvent
+            | EventType::PacketSentEvent
     )
 }
 
@@ -1026,6 +1143,10 @@ fn game_mode_val(mode: u8) -> Val {
     Val::Enum(name.to_owned())
 }
 
+fn u8_list_val(bytes: &[u8]) -> Val {
+    Val::List(bytes.iter().copied().map(Val::U8).collect())
+}
+
 fn build_dynamic_event_val(
     store: &mut Store<PluginState>,
     event: &PluginEvent,
@@ -1077,10 +1198,11 @@ fn build_dynamic_event_val(
             for recipient in recipients {
                 recipient_vals.push(push_player_val(store, recipient)?);
             }
-            let sig_val =
-                Val::Option(signature.as_ref().map(|bytes| {
-                    Box::new(Val::List(bytes.iter().copied().map(Val::U8).collect()))
-                }));
+            let sig_val = Val::Option(
+                signature
+                    .as_deref()
+                    .map(|bytes| Box::new(u8_list_val(bytes))),
+            );
             Val::Record(vec![
                 ("player".to_owned(), push_player_val(store, player)?),
                 ("message".to_owned(), Val::String(message.clone())),
@@ -1327,10 +1449,7 @@ fn build_dynamic_event_val(
         } => Val::Record(vec![
             ("player".to_owned(), push_player_val(store, player)?),
             ("channel".to_owned(), Val::String(channel.clone())),
-            (
-                "data".to_owned(),
-                Val::List(data.iter().copied().map(Val::U8).collect()),
-            ),
+            ("data".to_owned(), u8_list_val(data)),
         ]),
         PluginEvent::PlayerHideEntity {
             player,
@@ -1346,6 +1465,46 @@ fn build_dynamic_event_val(
             ("entity-id".to_owned(), Val::S32(*entity_id)),
             ("cancelled".to_owned(), Val::Bool(*cancelled)),
         ]),
+        PluginEvent::PacketReceived {
+            player,
+            packet_id,
+            raw_payload,
+            custom_payload,
+            cancelled,
+        }
+        | PluginEvent::PacketSent {
+            player,
+            packet_id,
+            raw_payload,
+            custom_payload,
+            cancelled,
+        } => {
+            let payload_case = if matches!(event, PluginEvent::PacketReceived { .. }) {
+                "s-custom-payload"
+            } else {
+                "c-custom-payload"
+            };
+            let packet_val = match custom_payload {
+                Some((channel, data)) => Val::Variant(
+                    "java".to_owned(),
+                    Some(Box::new(Val::Variant(
+                        payload_case.to_owned(),
+                        Some(Box::new(Val::Record(vec![
+                            ("channel".to_owned(), Val::String(channel.clone())),
+                            ("data".to_owned(), u8_list_val(data)),
+                        ]))),
+                    ))),
+                ),
+                None => Val::Variant("unknown".to_owned(), None),
+            };
+            Val::Record(vec![
+                ("player".to_owned(), push_player_val(store, player)?),
+                ("packet".to_owned(), packet_val),
+                ("packet-id".to_owned(), Val::S32(*packet_id)),
+                ("raw-payload".to_owned(), u8_list_val(raw_payload)),
+                ("cancelled".to_owned(), Val::Bool(*cancelled)),
+            ])
+        }
     };
     Ok(Val::Variant(case_name, Some(Box::new(payload))))
 }
@@ -1457,6 +1616,132 @@ fn take_player_from_val(val: Val, store: &mut Store<PluginState>) -> Option<Play
     }
     drop_val_resources(val, store);
     None
+}
+
+fn take_u8_list(val: Val, store: &mut Store<PluginState>) -> Option<Vec<u8>> {
+    let Val::List(items) = val else {
+        drop_val_resources(val, store);
+        return None;
+    };
+    if !items.iter().all(|item| matches!(item, Val::U8(_))) {
+        drop_val_resources(Val::List(items), store);
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(items.len());
+    for item in items {
+        if let Val::U8(b) = item {
+            bytes.push(b);
+        }
+    }
+    Some(bytes)
+}
+
+enum PacketPayloadUpdate {
+    Unchanged,
+    Clear,
+    Custom(String, Vec<u8>),
+}
+
+fn take_packet_custom_payload(
+    val: Val,
+    expected_payload_case: &str,
+    store: &mut Store<PluginState>,
+) -> PacketPayloadUpdate {
+    let Val::Variant(outer_case, outer_payload) = val else {
+        drop_val_resources(val, store);
+        return PacketPayloadUpdate::Unchanged;
+    };
+    match outer_case.as_str() {
+        "unknown" | "bedrock" => {
+            if let Some(inner) = outer_payload {
+                drop_val_resources(*inner, store);
+            }
+            PacketPayloadUpdate::Clear
+        }
+        "java" => {
+            let Some(inner) = outer_payload else {
+                return PacketPayloadUpdate::Unchanged;
+            };
+            let Val::Variant(inner_case, inner_payload) = *inner else {
+                drop_val_resources(*inner, store);
+                return PacketPayloadUpdate::Unchanged;
+            };
+            if inner_case != expected_payload_case {
+                if let Some(payload) = inner_payload {
+                    drop_val_resources(*payload, store);
+                }
+                return PacketPayloadUpdate::Clear;
+            }
+            let Some(rec) = inner_payload else {
+                return PacketPayloadUpdate::Unchanged;
+            };
+            let Val::Record(fields) = *rec else {
+                drop_val_resources(*rec, store);
+                return PacketPayloadUpdate::Unchanged;
+            };
+            let mut channel = None;
+            let mut data = None;
+            for (k, v) in fields {
+                match k.as_str() {
+                    "channel" => {
+                        if let Val::String(s) = v {
+                            channel = Some(s);
+                        } else {
+                            drop_val_resources(v, store);
+                        }
+                    }
+                    "data" => {
+                        if let Some(bytes) = take_u8_list(v, store) {
+                            data = Some(bytes);
+                        }
+                    }
+                    _ => drop_val_resources(v, store),
+                }
+            }
+            match (channel, data) {
+                (Some(ch), Some(bytes)) => PacketPayloadUpdate::Custom(ch, bytes),
+                _ => PacketPayloadUpdate::Unchanged,
+            }
+        }
+        _ => {
+            if let Some(inner) = outer_payload {
+                drop_val_resources(*inner, store);
+            }
+            PacketPayloadUpdate::Unchanged
+        }
+    }
+}
+
+fn apply_packet_dynamic_result(
+    fields: Vec<(String, Val)>,
+    expected_payload_case: &str,
+    raw_payload: &mut Vec<u8>,
+    custom_payload: &mut Option<(String, Vec<u8>)>,
+    cancelled: &mut bool,
+    store: &mut Store<PluginState>,
+) {
+    for (k, v) in fields {
+        match k.as_str() {
+            "packet" => match take_packet_custom_payload(v, expected_payload_case, store) {
+                PacketPayloadUpdate::Unchanged => {}
+                PacketPayloadUpdate::Clear => *custom_payload = None,
+                PacketPayloadUpdate::Custom(ch, bytes) => *custom_payload = Some((ch, bytes)),
+            },
+            "raw-payload" => {
+                if let Some(bytes) = take_u8_list(v, store) {
+                    *raw_payload = bytes;
+                }
+            }
+            "cancelled" => {
+                if let Val::Bool(c) = v {
+                    *cancelled = c;
+                } else {
+                    drop_val_resources(v, store);
+                }
+            }
+            _ => drop_val_resources(v, store),
+        }
+    }
 }
 
 fn apply_dynamic_result(
@@ -1705,9 +1990,54 @@ fn apply_dynamic_result(
             }
             drop_val_resources(Val::Record(fields), store);
         }
-        PluginEvent::InventoryClose { .. } | PluginEvent::PlayerCustomPayload { .. } => {
+        PluginEvent::InventoryClose { .. } => {
             drop_val_resources(Val::Record(fields), store);
         }
+        PluginEvent::PlayerCustomPayload { channel, data, .. } => {
+            for (k, v) in fields {
+                match k.as_str() {
+                    "channel" => {
+                        if let Val::String(s) = v {
+                            *channel = s;
+                        } else {
+                            drop_val_resources(v, store);
+                        }
+                    }
+                    "data" => {
+                        if let Some(bytes) = take_u8_list(v, store) {
+                            *data = bytes;
+                        }
+                    }
+                    _ => drop_val_resources(v, store),
+                }
+            }
+        }
+        PluginEvent::PacketReceived {
+            raw_payload,
+            custom_payload,
+            cancelled,
+            ..
+        } => apply_packet_dynamic_result(
+            fields,
+            "s-custom-payload",
+            raw_payload,
+            custom_payload,
+            cancelled,
+            store,
+        ),
+        PluginEvent::PacketSent {
+            raw_payload,
+            custom_payload,
+            cancelled,
+            ..
+        } => apply_packet_dynamic_result(
+            fields,
+            "c-custom-payload",
+            raw_payload,
+            custom_payload,
+            cancelled,
+            store,
+        ),
         PluginEvent::InventoryClick { cancelled, .. }
         | PluginEvent::InventoryOpen { cancelled, .. }
         | PluginEvent::PlayerDropItem { cancelled, .. }
@@ -1833,6 +2163,8 @@ mod tests {
         assert!(is_supported_event_type(EventType::PlayerCustomPayloadEvent));
         assert!(is_supported_event_type(EventType::PlayerHideEntityEvent));
         assert!(is_supported_event_type(EventType::PlayerShowEntityEvent));
+        assert!(is_supported_event_type(EventType::PacketReceivedEvent));
+        assert!(is_supported_event_type(EventType::PacketSentEvent));
         assert!(!is_supported_event_type(EventType::LightningStrikeEvent));
     }
 
@@ -2164,5 +2496,488 @@ mod tests {
         let rebuilt_show = build_dynamic_event_val(&mut store, &show_evt).expect("dyn show");
         apply_dynamic_result(&mut show_evt, rebuilt_show, &mut store, false);
         assert!(store.data_mut().players.remove(0).is_none());
+    }
+
+    #[test]
+    fn phase4_4_custom_payload_and_packet_events_roundtrip() {
+        let mut config = wasmtime::Config::new();
+        config.wasm_component_model(true);
+        let engine = wasmtime::Engine::new(&config).expect("wasmtime engine");
+        let state = PluginState::new(
+            "evt_phase4_4".to_owned(),
+            None,
+            Default::default(),
+            false,
+            IpcRouter::default(),
+            None,
+        )
+        .expect("PluginState");
+        let mut store = Store::new(&engine, state);
+
+        // PlayerCustomPayload write-back (typed + dynamic)
+        let mut custom_evt = PluginEvent::PlayerCustomPayload {
+            player: test_player("Alice"),
+            channel: "voicechat:secret".to_owned(),
+            data: vec![1, 2, 3, 4],
+        };
+        let built_custom = custom_evt.build_typed(store.data_mut());
+        let Event::PlayerCustomPayloadEvent(mut custom_data) = built_custom else {
+            panic!("expected PlayerCustomPayloadEvent");
+        };
+        custom_data.channel = "ignored:channel".to_owned();
+        custom_data.data = vec![9, 9];
+        custom_evt.apply_typed_result(
+            store.data_mut(),
+            Event::PlayerCustomPayloadEvent(custom_data),
+            false,
+        );
+        let PluginEvent::PlayerCustomPayload { channel, data, .. } = &custom_evt else {
+            panic!("expected PlayerCustomPayload");
+        };
+        assert_eq!(channel, "voicechat:secret");
+        assert_eq!(*data, vec![1, 2, 3, 4]);
+
+        let rebuilt_custom = custom_evt.build_typed(store.data_mut());
+        let Event::PlayerCustomPayloadEvent(mut custom_data2) = rebuilt_custom else {
+            panic!("expected PlayerCustomPayloadEvent");
+        };
+        custom_data2.channel = "voicechat:updated".to_owned();
+        custom_data2.data = vec![5, 6, 7];
+        custom_evt.apply_typed_result(
+            store.data_mut(),
+            Event::PlayerCustomPayloadEvent(custom_data2),
+            true,
+        );
+        let PluginEvent::PlayerCustomPayload { channel, data, .. } = &custom_evt else {
+            panic!("expected PlayerCustomPayload");
+        };
+        assert_eq!(channel, "voicechat:updated");
+        assert_eq!(*data, vec![5, 6, 7]);
+
+        let dyn_custom = build_dynamic_event_val(&mut store, &custom_evt).expect("dyn custom");
+        apply_dynamic_result(&mut custom_evt, dyn_custom, &mut store, false);
+        assert!(store.data_mut().players.remove(0).is_none());
+
+        let dyn_custom_mut = Val::Variant(
+            "player-custom-payload-event".to_owned(),
+            Some(Box::new(Val::Record(vec![
+                (
+                    "player".to_owned(),
+                    push_player_val(&mut store, &test_player("Alice")).expect("player val"),
+                ),
+                (
+                    "channel".to_owned(),
+                    Val::String("mod:dyn_channel".to_owned()),
+                ),
+                ("data".to_owned(), u8_list_val(&[42, 43])),
+            ]))),
+        );
+        apply_dynamic_result(&mut custom_evt, dyn_custom_mut, &mut store, true);
+        let PluginEvent::PlayerCustomPayload { channel, data, .. } = &custom_evt else {
+            panic!("expected PlayerCustomPayload");
+        };
+        assert_eq!(channel, "mod:dyn_channel");
+        assert_eq!(*data, vec![42, 43]);
+        assert!(store.data_mut().players.remove(0).is_none());
+
+        // Malformed dynamic data should leave data unchanged and not leak resources.
+        let dyn_custom_bad = Val::Variant(
+            "player-custom-payload-event".to_owned(),
+            Some(Box::new(Val::Record(vec![
+                (
+                    "player".to_owned(),
+                    push_player_val(&mut store, &test_player("Alice")).expect("player val"),
+                ),
+                ("data".to_owned(), Val::List(vec![Val::Bool(false)])),
+            ]))),
+        );
+        apply_dynamic_result(&mut custom_evt, dyn_custom_bad, &mut store, true);
+        let PluginEvent::PlayerCustomPayload { data, .. } = &custom_evt else {
+            panic!("expected PlayerCustomPayload");
+        };
+        assert_eq!(*data, vec![42, 43]);
+        assert!(store.data_mut().players.remove(0).is_none());
+
+        // PacketReceived roundtrip (typed + dynamic)
+        let mut recv_evt = PluginEvent::PacketReceived {
+            player: test_player("Alice"),
+            packet_id: 21,
+            raw_payload: vec![10, 20],
+            custom_payload: Some(("minecraft:brand".to_owned(), vec![1, 2])),
+            cancelled: false,
+        };
+        assert_eq!(recv_evt.event_type(), EventType::PacketReceivedEvent);
+        assert_eq!(recv_evt.wit_case_name(), "packet-received-event");
+        assert!(!recv_evt.is_cancelled());
+
+        let built_recv = recv_evt.build_typed(store.data_mut());
+        let Event::PacketReceivedEvent(mut recv_data) = built_recv else {
+            panic!("expected PacketReceivedEvent");
+        };
+        assert_eq!(recv_data.packet_id, 21);
+        assert_eq!(recv_data.raw_payload, vec![10, 20]);
+        assert!(!recv_data.cancelled);
+        let ServerboundPacket::Java(JavaServerboundPacket::SCustomPayload(cp)) = &recv_data.packet
+        else {
+            panic!("expected java s-custom-payload");
+        };
+        assert_eq!(cp.channel, "minecraft:brand");
+        assert_eq!(cp.data, vec![1, 2]);
+
+        recv_data.cancelled = true;
+        recv_data.raw_payload = vec![99];
+        recv_data.packet =
+            ServerboundPacket::Java(JavaServerboundPacket::SCustomPayload(SCustomPayload {
+                channel: "custom:in".to_owned(),
+                data: vec![7, 8],
+            }));
+        recv_evt.apply_typed_result(
+            store.data_mut(),
+            Event::PacketReceivedEvent(recv_data),
+            false,
+        );
+        assert!(!recv_evt.is_cancelled());
+        let PluginEvent::PacketReceived {
+            raw_payload,
+            custom_payload,
+            ..
+        } = &recv_evt
+        else {
+            panic!("expected PacketReceived");
+        };
+        assert_eq!(*raw_payload, vec![10, 20]);
+        assert_eq!(
+            custom_payload.as_ref(),
+            Some(&("minecraft:brand".to_owned(), vec![1, 2]))
+        );
+
+        let rebuilt_recv = recv_evt.build_typed(store.data_mut());
+        let Event::PacketReceivedEvent(mut recv_data2) = rebuilt_recv else {
+            panic!("expected PacketReceivedEvent");
+        };
+        recv_data2.cancelled = true;
+        recv_data2.raw_payload = vec![99];
+        recv_data2.packet =
+            ServerboundPacket::Java(JavaServerboundPacket::SCustomPayload(SCustomPayload {
+                channel: "custom:in".to_owned(),
+                data: vec![7, 8],
+            }));
+        recv_evt.apply_typed_result(
+            store.data_mut(),
+            Event::PacketReceivedEvent(recv_data2),
+            true,
+        );
+        assert!(recv_evt.is_cancelled());
+        let PluginEvent::PacketReceived {
+            raw_payload,
+            custom_payload,
+            ..
+        } = &recv_evt
+        else {
+            panic!("expected PacketReceived");
+        };
+        assert_eq!(*raw_payload, vec![99]);
+        assert_eq!(
+            custom_payload.as_ref(),
+            Some(&("custom:in".to_owned(), vec![7, 8]))
+        );
+
+        let built_recv3 = recv_evt.build_typed(store.data_mut());
+        let Event::PacketReceivedEvent(mut recv_data3) = built_recv3 else {
+            panic!("expected PacketReceivedEvent");
+        };
+        recv_data3.packet = ServerboundPacket::Unknown;
+        recv_evt.apply_typed_result(
+            store.data_mut(),
+            Event::PacketReceivedEvent(recv_data3),
+            true,
+        );
+        let PluginEvent::PacketReceived { custom_payload, .. } = &recv_evt else {
+            panic!("expected PacketReceived");
+        };
+        assert!(custom_payload.is_none());
+
+        let built_recv_unknown = recv_evt.build_typed(store.data_mut());
+        let Event::PacketReceivedEvent(recv_unknown_data) = built_recv_unknown else {
+            panic!("expected PacketReceivedEvent");
+        };
+        assert!(matches!(
+            recv_unknown_data.packet,
+            ServerboundPacket::Unknown
+        ));
+        recv_evt.apply_typed_result(
+            store.data_mut(),
+            Event::PacketReceivedEvent(recv_unknown_data),
+            false,
+        );
+
+        let dyn_recv_unknown =
+            build_dynamic_event_val(&mut store, &recv_evt).expect("dyn recv unknown");
+        let Val::Variant(case_name, Some(inner)) = &dyn_recv_unknown else {
+            panic!("expected dynamic variant");
+        };
+        assert_eq!(case_name, "packet-received-event");
+        let Val::Record(fields) = inner.as_ref() else {
+            panic!("expected dynamic record");
+        };
+        assert_eq!(
+            fields.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(),
+            vec!["player", "packet", "packet-id", "raw-payload", "cancelled"]
+        );
+        assert!(matches!(
+            find_field(fields, "packet"),
+            Some(Val::Variant(name, None)) if name == "unknown"
+        ));
+        apply_dynamic_result(&mut recv_evt, dyn_recv_unknown, &mut store, false);
+
+        let dyn_recv_update = Val::Variant(
+            "packet-received-event".to_owned(),
+            Some(Box::new(Val::Record(vec![
+                (
+                    "player".to_owned(),
+                    push_player_val(&mut store, &test_player("Alice")).expect("player val"),
+                ),
+                (
+                    "packet".to_owned(),
+                    Val::Variant(
+                        "java".to_owned(),
+                        Some(Box::new(Val::Variant(
+                            "s-custom-payload".to_owned(),
+                            Some(Box::new(Val::Record(vec![
+                                ("channel".to_owned(), Val::String("dyn:in".to_owned())),
+                                ("data".to_owned(), u8_list_val(&[1, 3, 5])),
+                            ]))),
+                        ))),
+                    ),
+                ),
+                ("packet-id".to_owned(), Val::S32(21)),
+                ("raw-payload".to_owned(), u8_list_val(&[44, 55])),
+                ("cancelled".to_owned(), Val::Bool(false)),
+            ]))),
+        );
+        apply_dynamic_result(&mut recv_evt, dyn_recv_update, &mut store, true);
+        assert!(!recv_evt.is_cancelled());
+        let PluginEvent::PacketReceived {
+            raw_payload,
+            custom_payload,
+            ..
+        } = &recv_evt
+        else {
+            panic!("expected PacketReceived");
+        };
+        assert_eq!(*raw_payload, vec![44, 55]);
+        assert_eq!(
+            custom_payload.as_ref(),
+            Some(&("dyn:in".to_owned(), vec![1, 3, 5]))
+        );
+
+        let dyn_recv_some = build_dynamic_event_val(&mut store, &recv_evt).expect("dyn recv some");
+        let Val::Variant(_, Some(inner_some)) = &dyn_recv_some else {
+            panic!("expected dynamic variant");
+        };
+        let Val::Record(fields_some) = inner_some.as_ref() else {
+            panic!("expected dynamic record");
+        };
+        assert!(matches!(
+            find_field(fields_some, "packet"),
+            Some(Val::Variant(outer, Some(inner_pkt)))
+                if outer == "java"
+                    && matches!(
+                        inner_pkt.as_ref(),
+                        Val::Variant(case, Some(_)) if case == "s-custom-payload"
+                    )
+        ));
+        apply_dynamic_result(&mut recv_evt, dyn_recv_some, &mut store, false);
+
+        let dyn_recv_clear = Val::Variant(
+            "packet-received-event".to_owned(),
+            Some(Box::new(Val::Record(vec![(
+                "packet".to_owned(),
+                Val::Variant("unknown".to_owned(), None),
+            )]))),
+        );
+        apply_dynamic_result(&mut recv_evt, dyn_recv_clear, &mut store, true);
+        let PluginEvent::PacketReceived { custom_payload, .. } = &recv_evt else {
+            panic!("expected PacketReceived");
+        };
+        assert!(custom_payload.is_none());
+
+        // PacketSent roundtrip (typed + dynamic)
+        let mut sent_evt = PluginEvent::PacketSent {
+            player: test_player("Bob"),
+            packet_id: 25,
+            raw_payload: vec![30, 40],
+            custom_payload: Some(("voicechat:audio".to_owned(), vec![3, 4])),
+            cancelled: false,
+        };
+        assert_eq!(sent_evt.event_type(), EventType::PacketSentEvent);
+        assert_eq!(sent_evt.wit_case_name(), "packet-sent-event");
+        assert!(!sent_evt.is_cancelled());
+
+        let built_sent = sent_evt.build_typed(store.data_mut());
+        let Event::PacketSentEvent(mut sent_data) = built_sent else {
+            panic!("expected PacketSentEvent");
+        };
+        assert_eq!(sent_data.packet_id, 25);
+        assert_eq!(sent_data.raw_payload, vec![30, 40]);
+        assert!(!sent_data.cancelled);
+        let ClientboundPacket::Java(JavaClientboundPacket::CCustomPayload(cp)) = &sent_data.packet
+        else {
+            panic!("expected java c-custom-payload");
+        };
+        assert_eq!(cp.channel, "voicechat:audio");
+        assert_eq!(cp.data, vec![3, 4]);
+
+        sent_data.cancelled = true;
+        sent_data.raw_payload = vec![55, 66];
+        sent_data.packet =
+            ClientboundPacket::Java(JavaClientboundPacket::CCustomPayload(CCustomPayload {
+                channel: "voicechat:out".to_owned(),
+                data: vec![11, 12],
+            }));
+        sent_evt.apply_typed_result(store.data_mut(), Event::PacketSentEvent(sent_data), false);
+        assert!(!sent_evt.is_cancelled());
+
+        let rebuilt_sent = sent_evt.build_typed(store.data_mut());
+        let Event::PacketSentEvent(mut sent_data2) = rebuilt_sent else {
+            panic!("expected PacketSentEvent");
+        };
+        sent_data2.cancelled = true;
+        sent_data2.raw_payload = vec![55, 66];
+        sent_data2.packet =
+            ClientboundPacket::Java(JavaClientboundPacket::CCustomPayload(CCustomPayload {
+                channel: "voicechat:out".to_owned(),
+                data: vec![11, 12],
+            }));
+        sent_evt.apply_typed_result(store.data_mut(), Event::PacketSentEvent(sent_data2), true);
+        assert!(sent_evt.is_cancelled());
+        let PluginEvent::PacketSent {
+            raw_payload,
+            custom_payload,
+            ..
+        } = &sent_evt
+        else {
+            panic!("expected PacketSent");
+        };
+        assert_eq!(*raw_payload, vec![55, 66]);
+        assert_eq!(
+            custom_payload.as_ref(),
+            Some(&("voicechat:out".to_owned(), vec![11, 12]))
+        );
+
+        let built_sent3 = sent_evt.build_typed(store.data_mut());
+        let Event::PacketSentEvent(mut sent_data3) = built_sent3 else {
+            panic!("expected PacketSentEvent");
+        };
+        sent_data3.packet = ClientboundPacket::Unknown;
+        sent_evt.apply_typed_result(store.data_mut(), Event::PacketSentEvent(sent_data3), true);
+        let PluginEvent::PacketSent { custom_payload, .. } = &sent_evt else {
+            panic!("expected PacketSent");
+        };
+        assert!(custom_payload.is_none());
+
+        let built_sent_unknown = sent_evt.build_typed(store.data_mut());
+        let Event::PacketSentEvent(sent_unknown_data) = built_sent_unknown else {
+            panic!("expected PacketSentEvent");
+        };
+        assert!(matches!(
+            sent_unknown_data.packet,
+            ClientboundPacket::Unknown
+        ));
+        sent_evt.apply_typed_result(
+            store.data_mut(),
+            Event::PacketSentEvent(sent_unknown_data),
+            false,
+        );
+
+        let dyn_sent_update = Val::Variant(
+            "packet-sent-event".to_owned(),
+            Some(Box::new(Val::Record(vec![
+                (
+                    "player".to_owned(),
+                    push_player_val(&mut store, &test_player("Bob")).expect("player val"),
+                ),
+                (
+                    "packet".to_owned(),
+                    Val::Variant(
+                        "java".to_owned(),
+                        Some(Box::new(Val::Variant(
+                            "c-custom-payload".to_owned(),
+                            Some(Box::new(Val::Record(vec![
+                                ("channel".to_owned(), Val::String("dyn:out".to_owned())),
+                                ("data".to_owned(), u8_list_val(&[8, 9])),
+                            ]))),
+                        ))),
+                    ),
+                ),
+                ("packet-id".to_owned(), Val::S32(25)),
+                ("raw-payload".to_owned(), u8_list_val(&[77, 88])),
+                ("cancelled".to_owned(), Val::Bool(false)),
+            ]))),
+        );
+        apply_dynamic_result(&mut sent_evt, dyn_sent_update, &mut store, true);
+        assert!(!sent_evt.is_cancelled());
+        let PluginEvent::PacketSent {
+            raw_payload,
+            custom_payload,
+            ..
+        } = &sent_evt
+        else {
+            panic!("expected PacketSent");
+        };
+        assert_eq!(*raw_payload, vec![77, 88]);
+        assert_eq!(
+            custom_payload.as_ref(),
+            Some(&("dyn:out".to_owned(), vec![8, 9]))
+        );
+
+        let dyn_sent_some = build_dynamic_event_val(&mut store, &sent_evt).expect("dyn sent some");
+        let Val::Variant(sent_case, Some(sent_inner)) = &dyn_sent_some else {
+            panic!("expected dynamic variant");
+        };
+        assert_eq!(sent_case, "packet-sent-event");
+        let Val::Record(sent_fields) = sent_inner.as_ref() else {
+            panic!("expected dynamic record");
+        };
+        assert!(matches!(
+            find_field(sent_fields, "packet"),
+            Some(Val::Variant(outer, Some(inner_pkt)))
+                if outer == "java"
+                    && matches!(
+                        inner_pkt.as_ref(),
+                        Val::Variant(case, Some(_)) if case == "c-custom-payload"
+                    )
+        ));
+        apply_dynamic_result(&mut sent_evt, dyn_sent_some, &mut store, false);
+
+        let dyn_sent_clear = Val::Variant(
+            "packet-sent-event".to_owned(),
+            Some(Box::new(Val::Record(vec![(
+                "packet".to_owned(),
+                Val::Variant("unknown".to_owned(), None),
+            )]))),
+        );
+        apply_dynamic_result(&mut sent_evt, dyn_sent_clear, &mut store, true);
+        let PluginEvent::PacketSent { custom_payload, .. } = &sent_evt else {
+            panic!("expected PacketSent");
+        };
+        assert!(custom_payload.is_none());
+
+        let dyn_sent_unknown =
+            build_dynamic_event_val(&mut store, &sent_evt).expect("dyn sent unknown");
+        let Val::Variant(_, Some(sent_unknown_inner)) = &dyn_sent_unknown else {
+            panic!("expected dynamic variant");
+        };
+        let Val::Record(sent_unknown_fields) = sent_unknown_inner.as_ref() else {
+            panic!("expected dynamic record");
+        };
+        assert!(matches!(
+            find_field(sent_unknown_fields, "packet"),
+            Some(Val::Variant(name, None)) if name == "unknown"
+        ));
+        apply_dynamic_result(&mut sent_evt, dyn_sent_unknown, &mut store, false);
+
+        assert!(store.data_mut().players.remove(0).is_none());
+        assert!(store.data_mut().players.remove(1).is_none());
     }
 }

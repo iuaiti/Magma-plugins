@@ -306,6 +306,465 @@ pub struct GuiSnapshot {
     pub allow_put: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntityTarget {
+    Player(ConnectionId),
+    Entity { level_index: usize, entity_id: i32 },
+}
+
+#[derive(Debug, Clone)]
+pub struct AttributeModifierWire {
+    pub id: String,
+    pub amount: f64,
+    pub operation: u8,
+}
+
+#[derive(Debug, Clone)]
+pub struct AttributeWire {
+    pub value: f64,
+    pub base: f64,
+    pub modifiers: Vec<AttributeModifierWire>,
+}
+
+#[derive(Debug, Clone)]
+pub struct EntitySnapshot {
+    pub entity_id: i32,
+    pub uuid: u128,
+    pub entity_type: String,
+    pub level_index: usize,
+    pub world_name: String,
+    pub position: [f64; 3],
+    pub velocity: [f64; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub head_yaw: f32,
+    pub eye_height: f32,
+    pub width: f32,
+    pub height: f32,
+    pub on_ground: bool,
+    pub sneaking: bool,
+    pub sprinting: bool,
+    pub swimming: bool,
+    pub glowing: bool,
+    pub invisible: bool,
+    pub fall_flying: bool,
+    pub silent: bool,
+    pub no_gravity: bool,
+    pub invulnerable: bool,
+    pub on_fire: bool,
+    pub has_visual_fire: bool,
+    pub fire_ticks: i32,
+    pub air: i32,
+    pub max_air: i32,
+    pub fall_distance: f32,
+    pub portal_cooldown: u32,
+    pub ticks_lived: i32,
+    pub pose: i32,
+    pub name: String,
+    pub custom_name: Option<Tag>,
+    pub custom_name_visible: bool,
+    pub vehicle: Option<Box<EntitySnapshot>>,
+    pub passengers: Vec<EntitySnapshot>,
+    pub in_water: bool,
+    pub in_lava: bool,
+    pub is_living: bool,
+    pub is_mob: bool,
+    pub player_snapshot: Option<PlayerSnapshot>,
+}
+
+#[derive(Debug, Clone)]
+pub struct LivingSnapshot {
+    pub health: f32,
+    pub max_health: f32,
+    pub is_dead: bool,
+    pub absorption: f32,
+    pub age: i32,
+}
+
+#[derive(Debug, Clone)]
+pub enum MobDataWire {
+    Sheep {
+        color: u8,
+        is_sheared: bool,
+    },
+    Wolf {
+        is_tamed: bool,
+        owner: Option<u128>,
+        is_sitting: bool,
+        collar_color: u8,
+        is_angry: bool,
+        is_begging: bool,
+    },
+    Cat {
+        is_tamed: bool,
+        owner: Option<u128>,
+        is_sitting: bool,
+        collar_color: u8,
+    },
+    Villager {
+        profession: u8,
+        level: u8,
+        experience: u32,
+    },
+    Creeper {
+        is_powered: bool,
+        fuse: i32,
+        is_ignited: bool,
+        explosion_radius: u8,
+    },
+    Slime {
+        size: i32,
+    },
+    Enderman {
+        carried_block_state: Option<u16>,
+        is_screaming: bool,
+        is_staring: bool,
+    },
+    IronGolem {
+        is_player_created: bool,
+    },
+    Fox {
+        is_sitting: bool,
+        is_sleeping: bool,
+        is_crouching: bool,
+    },
+    Ageable {
+        is_baby: bool,
+        age: i32,
+        in_love_ticks: i32,
+    },
+    Zombie {
+        is_baby: bool,
+        can_break_doors: bool,
+    },
+    Shulker {
+        attached_face: u8,
+        peek_amount: u8,
+        color: Option<u8>,
+    },
+    Generic,
+}
+
+#[derive(Debug, Clone)]
+pub struct MobSnapshot {
+    pub ai_disabled: bool,
+    pub target: Option<Box<EntitySnapshot>>,
+    pub is_navigating: bool,
+    pub has_reached_destination: bool,
+    pub freeze_ticks: i32,
+    pub data: MobDataWire,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum BuiltinAiGoalWire {
+    Swim,
+    WanderAround(f32),
+    MeleeAttack(f32),
+    LookAtPlayer(f32),
+    LookAround,
+    EscapeDanger(f32),
+    AvoidEntity(f32),
+    BlazeAttack,
+    CreeperIgnite,
+    EatGrass,
+    ZombieAttack(f32),
+}
+
+#[derive(Debug, Clone)]
+pub enum EntityMutation {
+    Teleport {
+        level_index: usize,
+        pos: [f64; 3],
+    },
+    SetVelocity([f64; 3]),
+    SetCustomName(Tag),
+    SetCustomNameVisible(bool),
+    SetInvulnerable(bool),
+    SetFireTicks(i32),
+    SetFallDistance(f32),
+    SetTicksLived(i32),
+    SetSneaking(bool),
+    SetSprinting(bool),
+    SetSwimming(bool),
+    SetInvisible(bool),
+    SetGlowing(bool),
+    SetFallFlying(bool),
+    SetSilent(bool),
+    SetHasGravity(bool),
+    SetRotation {
+        yaw: f32,
+        pitch: f32,
+    },
+    SetOnFire(bool),
+    SetVisualFire(bool),
+    SetPortalCooldown(u32),
+    SetRemainingAir(i32),
+    SetVehicle(Option<EntityTarget>),
+    AddPassenger(EntityTarget),
+    RemovePassenger(EntityTarget),
+    EjectPassengers,
+    Remove,
+    SetCustomData {
+        namespace: String,
+        key: String,
+        value: Box<StoredNbtTree>,
+    },
+    RemoveCustomData {
+        namespace: String,
+        key: String,
+    },
+    SetHealth(f32),
+    SetMaxHealth(f32),
+    Damage {
+        amount: f32,
+        damage_type: String,
+    },
+    SetAbsorption(f32),
+    SetAttributeBase {
+        attribute: String,
+        value: f64,
+    },
+    AddAttributeModifier {
+        attribute: String,
+        modifier: AttributeModifierWire,
+    },
+    RemoveAttributeModifier {
+        attribute: String,
+        id: String,
+    },
+    ResetAttribute(String),
+    ResetAllAttributes,
+    SetEquipment {
+        slot: u8,
+        item: Option<Box<ItemStack>>,
+    },
+    ClearEquipment,
+    SetAge(i32),
+    SendSystemMessage(Tag),
+    AddAiGoal {
+        priority: u8,
+        goal: BuiltinAiGoalWire,
+    },
+    ClearAiGoals,
+    SetAiDisabled(bool),
+    SetTarget(Option<EntityTarget>),
+    NavigateToPos {
+        pos: [f64; 3],
+        speed: f64,
+    },
+    NavigateToEntity {
+        target: EntityTarget,
+        speed: f64,
+    },
+    StopNavigation,
+    SetNavigationSpeed(f64),
+    SetPathfindingMalus {
+        node_type: u8,
+        malus: f32,
+    },
+    LookAtPos([f64; 3]),
+    LookAtEntity(EntityTarget),
+    SetMobData(MobDataWire),
+    SetFreezeTicks(i32),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct RaycastBlockHit {
+    pub pos: [i32; 3],
+    pub face: u8,
+    pub hit_pos: [f64; 3],
+}
+
+#[derive(Debug, Clone)]
+pub struct RaycastEntityHit {
+    pub entity: EntitySnapshot,
+    pub hit_pos: [f64; 3],
+    pub distance: f64,
+}
+
+#[derive(Debug, Clone)]
+pub struct SignTextWire {
+    pub messages: Vec<String>,
+    pub color: u8,
+    pub has_glowing_text: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct BlockEntitySnapshot {
+    pub level_index: usize,
+    pub pos: [i32; 3],
+    pub kind: String,
+    pub id: u32,
+    pub is_dirty: bool,
+    pub viewer_count: u32,
+    pub command_block: Option<CommandBlockSnapshot>,
+    pub sign: Option<SignSnapshot>,
+    pub jukebox_playing: Option<bool>,
+    pub spawner: Option<(i32, i32, i32)>,
+    pub banner_custom_name: Option<String>,
+    pub beacon: Option<(i32, i32, i32)>,
+    pub bee_count: Option<u32>,
+    pub bell: Option<(bool, i32)>,
+    pub furnace: Option<FurnaceSnapshot>,
+    pub brewing: Option<(i32, i32)>,
+    pub bookshelf_last_slot: Option<i8>,
+    pub comparator_output: Option<u8>,
+    pub crafter: Option<(i32, bool)>,
+    pub creaking_uuid: Option<String>,
+    pub gateway: Option<(i64, bool)>,
+    pub hopper_cooldown: Option<i32>,
+    pub jigsaw: Option<JigsawSnapshot>,
+    pub lectern_page: Option<u32>,
+    pub piston: Option<(f32, bool, bool)>,
+    pub sculk_warning_level: Option<i32>,
+    pub skull_note_sound: Option<String>,
+    pub structure: Option<StructureBlockSnapshot>,
+}
+
+#[derive(Debug, Clone)]
+pub struct CommandBlockSnapshot {
+    pub last_output: String,
+    pub track_output: bool,
+    pub success_count: u32,
+    pub command: String,
+    pub auto: bool,
+    pub condition_met: bool,
+    pub powered: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct SignSnapshot {
+    pub front: SignTextWire,
+    pub back: SignTextWire,
+    pub waxed: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct FurnaceSnapshot {
+    pub cooking_time_spent: u16,
+    pub cooking_total_time: u16,
+    pub lit_time_remaining: u16,
+    pub lit_total_time: u16,
+    pub is_burning: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct JigsawSnapshot {
+    pub name: String,
+    pub target: String,
+    pub pool: String,
+    pub final_state: String,
+    pub selection_priority: i32,
+    pub placement_priority: i32,
+}
+
+#[derive(Debug, Clone)]
+pub struct StructureBlockSnapshot {
+    pub name: String,
+    pub author: String,
+    pub mode: String,
+    pub integrity: f32,
+    pub seed: i64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct DisplayTransformWire {
+    pub translation: [f32; 3],
+    pub scale: [f32; 3],
+    pub left_rotation: [f32; 4],
+    pub right_rotation: [f32; 4],
+}
+
+#[derive(Debug, Clone)]
+pub struct DisplayEntitySnapshot {
+    pub transform: DisplayTransformWire,
+    pub interpolation_duration: i32,
+    pub interpolation_start: i32,
+    pub teleport_duration: i32,
+    pub billboard: u8,
+    pub view_range: f32,
+    pub shadow_radius: f32,
+    pub shadow_strength: f32,
+    pub display_width: f32,
+    pub display_height: f32,
+    pub glow_color_override: i32,
+    pub brightness: i32,
+    pub block_state_id: u16,
+    pub item: Option<Box<ItemStack>>,
+    pub item_display_mode: u8,
+    pub text: Tag,
+    pub line_width: i32,
+    pub background: i32,
+    pub text_opacity: i8,
+    pub shadow: bool,
+    pub see_through: bool,
+    pub default_background: bool,
+    pub alignment: u8,
+    pub interaction_width: f32,
+    pub interaction_height: f32,
+    pub interaction_response: bool,
+    pub last_attacker: Option<u128>,
+    pub last_interaction: Option<u128>,
+}
+
+#[derive(Debug, Clone)]
+pub enum DisplayMutation {
+    Transformation(DisplayTransformWire),
+    InterpolationDuration(i32),
+    InterpolationStart(i32),
+    TeleportDuration(i32),
+    Billboard(u8),
+    ViewRange(f32),
+    ShadowRadius(f32),
+    ShadowStrength(f32),
+    DisplayWidth(f32),
+    DisplayHeight(f32),
+    GlowColorOverride(i32),
+    Brightness(i32),
+    BlockStateId(u16),
+    Item(Option<Box<ItemStack>>),
+    ItemDisplayMode(u8),
+    Text(Tag),
+    LineWidth(i32),
+    Background(i32),
+    TextOpacity(i8),
+    Shadow(bool),
+    SeeThrough(bool),
+    DefaultBackground(bool),
+    Alignment(u8),
+    InteractionWidth(f32),
+    InteractionHeight(f32),
+    InteractionResponse(bool),
+}
+
+#[derive(Debug, Clone)]
+pub enum BlockEntityMutation {
+    ClearDirty,
+    SetCustomData {
+        namespace: String,
+        key: String,
+        value: Box<StoredNbtTree>,
+    },
+    RemoveCustomData {
+        namespace: String,
+        key: String,
+    },
+    SetSignText {
+        front: bool,
+        text: SignTextWire,
+    },
+    SetSignWaxed(bool),
+    JukeboxStartPlaying(u64),
+    JukeboxStopPlaying,
+    SetMapId(i32),
+    SetMapColors(Vec<u8>),
+    SetMapPixel {
+        x: u32,
+        y: u32,
+        color: u8,
+    },
+}
+
 #[derive(Debug, Clone)]
 pub enum HostQuery {
     GetServerSummary,
@@ -895,6 +1354,170 @@ pub enum HostQuery {
         channel: String,
         data: Vec<u8>,
     },
+    SpawnEntity {
+        level: usize,
+        entity_type: String,
+        pos: [f64; 3],
+    },
+    WorldGetEntities(usize),
+    GetEntity(EntityTarget),
+    EntityGetNearby {
+        target: EntityTarget,
+        half_extents: [f64; 3],
+    },
+    EntityGetCustomData {
+        target: EntityTarget,
+        namespace: String,
+        key: String,
+    },
+    EntityHasCustomData {
+        target: EntityTarget,
+        namespace: String,
+        key: String,
+    },
+    MutateEntity {
+        target: EntityTarget,
+        mutation: Box<EntityMutation>,
+    },
+    GetLiving(EntityTarget),
+    LivingGetAttribute {
+        target: EntityTarget,
+        attribute: String,
+    },
+    LivingGetEquipment {
+        target: EntityTarget,
+        slot: u8,
+    },
+    GetMob(EntityTarget),
+    MobCanReach {
+        target: EntityTarget,
+        pos: [f64; 3],
+        max_distance: f32,
+    },
+    MobGetPathfindingMalus {
+        target: EntityTarget,
+        node_type: u8,
+    },
+    RaycastBlock {
+        level: usize,
+        start: [f64; 3],
+        end: [f64; 3],
+        include_fluids: bool,
+    },
+    RaycastEntities {
+        level: usize,
+        start: [f64; 3],
+        end: [f64; 3],
+        exclude_entity_id: Option<i32>,
+    },
+    EntityRaycastBlock {
+        target: EntityTarget,
+        max_distance: f64,
+        include_fluids: bool,
+    },
+    EntityRaycastEntity {
+        target: EntityTarget,
+        max_distance: f64,
+    },
+    GetBlockEntity {
+        level: usize,
+        pos: [i32; 3],
+    },
+    GetBlockEntityNbt {
+        level: usize,
+        pos: [i32; 3],
+    },
+    SetBlockEntityNbt {
+        level: usize,
+        pos: [i32; 3],
+        nbt: Vec<u8>,
+    },
+    BlockEntityGetCustomData {
+        level: usize,
+        pos: [i32; 3],
+        namespace: String,
+        key: String,
+    },
+    BlockEntityHasCustomData {
+        level: usize,
+        pos: [i32; 3],
+        namespace: String,
+        key: String,
+    },
+    BlockEntityMapGet {
+        level: usize,
+        pos: [i32; 3],
+    },
+    MutateBlockEntity {
+        level: usize,
+        pos: [i32; 3],
+        mutation: Box<BlockEntityMutation>,
+    },
+    GetDisplayEntity(EntityTarget),
+    MutateDisplayEntity {
+        target: EntityTarget,
+        mutation: Box<DisplayMutation>,
+    },
+    PlayerSetCamera {
+        conn_id: ConnectionId,
+        target: Option<EntityTarget>,
+    },
+    PlayerSetCameraEntityId {
+        conn_id: ConnectionId,
+        entity_id: i32,
+    },
+    PlayerOpenBook {
+        conn_id: ConnectionId,
+        hand: i32,
+    },
+    PlayerOpenSignEditor {
+        conn_id: ConnectionId,
+        pos: [i32; 3],
+        is_front_text: bool,
+    },
+    PlayerSetMovementLocked {
+        conn_id: ConnectionId,
+        locked: bool,
+    },
+    PlayerIsMovementLocked(ConnectionId),
+    PlayerTransfer {
+        conn_id: ConnectionId,
+        host: String,
+        port: u16,
+    },
+    PlayerStartCooldown {
+        conn_id: ConnectionId,
+        group: String,
+        ticks: i32,
+    },
+    PlayerGetCooldown {
+        conn_id: ConnectionId,
+        group: String,
+    },
+    PlayerSetItemCooldown {
+        conn_id: ConnectionId,
+        item_id: String,
+        ticks: i32,
+    },
+    PlayerGetItemCooldown {
+        conn_id: ConnectionId,
+        item_id: String,
+    },
+    PlayerGetSkin(ConnectionId),
+    PlayerSetSkin {
+        conn_id: ConnectionId,
+        value: String,
+        signature: Option<String>,
+    },
+    PlayerSetSkinParts {
+        conn_id: ConnectionId,
+        parts: u8,
+    },
+    PlayerLaunchProjectile {
+        conn_id: ConnectionId,
+        entity_type: String,
+    },
+    PlayerGetServerAddress(ConnectionId),
 }
 
 #[derive(Debug, Clone)]
@@ -903,15 +1526,29 @@ pub enum HostReply {
     Unit,
     Bool(bool),
     OptBool(Option<bool>),
+    OptI32(Option<i32>),
+    Skin(Option<(String, Option<String>)>),
+    DisplayEntity(Option<Box<DisplayEntitySnapshot>>),
     U8(u8),
     U16(u16),
     I32(i32),
     U32(u32),
     U64(u64),
+    F32(f32),
+    Bytes(Option<Vec<u8>>),
+    MapData((i32, Vec<u8>)),
     String(String),
     OptString(Option<String>),
     Strings(Vec<String>),
     Result(Result<(), String>),
+    Entity(Option<Box<EntitySnapshot>>),
+    Entities(Vec<EntitySnapshot>),
+    Living(Option<Box<LivingSnapshot>>),
+    Attribute(Option<Box<AttributeWire>>),
+    Mob(Option<Box<MobSnapshot>>),
+    RaycastBlock(Option<RaycastBlockHit>),
+    RaycastEntities(Vec<RaycastEntityHit>),
+    BlockEntity(Option<Box<BlockEntitySnapshot>>),
     ServerSummary(Box<ServerSummary>),
     Player(Option<PlayerSnapshot>),
     Players(Vec<PlayerSnapshot>),

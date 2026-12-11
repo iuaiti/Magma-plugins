@@ -3,7 +3,7 @@ mod copper_brain;
 mod copper_interact;
 mod copper_life;
 mod copper_view;
-mod iron;
+pub(super) mod iron;
 mod life;
 pub(super) mod shulker;
 mod shulker_life;

@@ -1776,6 +1776,7 @@ fn phase4_2_inventory_player_inventory_and_gui_host_roundtrip() {
         main: Vec<Option<ItemStack>>,
         ender: Vec<Option<ItemStack>>,
         gui: Vec<Option<ItemStack>>,
+        block_entity: Vec<Option<ItemStack>>,
         gui_title: Tag,
         allow_grab: bool,
         allow_put: bool,
@@ -1793,6 +1794,7 @@ fn phase4_2_inventory_player_inventory_and_gui_host_roundtrip() {
         main: vec![None; 36],
         ender: vec![None; 27],
         gui: vec![None; 27],
+        block_entity: vec![None; 27],
         gui_title: Tag::String("Shop".to_owned()),
         allow_grab: true,
         allow_put: true,
@@ -1811,6 +1813,7 @@ fn phase4_2_inventory_player_inventory_and_gui_host_roundtrip() {
             InventoryTarget::PlayerMain(_) => &mut s.main,
             InventoryTarget::PlayerEnder(_) => &mut s.ender,
             InventoryTarget::Gui(_) => &mut s.gui,
+            InventoryTarget::BlockEntity { .. } => &mut s.block_entity,
         }
     }
 
@@ -2915,4 +2918,459 @@ fn voice_chat_custom_payload_camera_entity_and_events() {
 
     HostEntity::drop(&mut state, entity_res).expect("drop entity");
     assert!(state.entities.get(e_rep).is_none());
+}
+
+fn push_postcard_varint(out: &mut Vec<u8>, mut val: u64) {
+    loop {
+        let byte = (val & 0x7f) as u8;
+        val >>= 7;
+        if val == 0 {
+            out.push(byte);
+            break;
+        }
+        out.push(byte | 0x80);
+    }
+}
+
+fn push_postcard_str(out: &mut Vec<u8>, s: &str) {
+    push_postcard_varint(out, s.len() as u64);
+    out.extend_from_slice(s.as_bytes());
+}
+
+#[allow(clippy::too_many_arguments)]
+fn encode_tracing_postcard(
+    fields: &[(&str, u64, &[u8])],
+    target: &str,
+    level: u64,
+    module_path: Option<&str>,
+    file: Option<&str>,
+    line: Option<u64>,
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    push_postcard_varint(&mut out, fields.len() as u64);
+    for (key, variant, payload) in fields {
+        push_postcard_str(&mut out, key);
+        push_postcard_varint(&mut out, *variant);
+        out.extend_from_slice(payload);
+    }
+    push_postcard_str(&mut out, "event");
+    push_postcard_str(&mut out, target);
+    push_postcard_varint(&mut out, level);
+    for opt in [module_path, file] {
+        match opt {
+            Some(s) => {
+                out.push(1);
+                push_postcard_str(&mut out, s);
+            }
+            None => out.push(0),
+        }
+    }
+    match line {
+        Some(n) => {
+            out.push(1);
+            push_postcard_varint(&mut out, n);
+        }
+        None => out.push(0),
+    }
+    push_postcard_varint(&mut out, fields.len() as u64);
+    for (key, _, _) in fields {
+        push_postcard_str(&mut out, key);
+    }
+    out.push(0); // is_span
+    out.push(1); // is_event
+    out.push(0); // parent = None
+    out
+}
+
+#[test]
+fn voice_chat_log_tracing_decodes_postcard_and_suppresses_debug_spam() {
+    use crate::plugin::IpcRouter;
+    use crate::plugin::bindings::generated::pumpkin::plugin::logging::{Host, Level};
+    use crate::plugin::host_logging::decode_tracing_event;
+    use crate::plugin::state::PluginState;
+
+    let mut msg_bytes = Vec::new();
+    push_postcard_str(&mut msg_bytes, "tick update");
+    let trace_payload = encode_tracing_postcard(
+        &[("message", 0, &msg_bytes)],
+        "pumpkin_voice::tick",
+        0,
+        Some("pumpkin_voice"),
+        Some("lib.rs"),
+        Some(42),
+    );
+    let decoded_trace = decode_tracing_event(&trace_payload).expect("decode TRACE");
+    assert!(matches!(decoded_trace.level, Level::Trace));
+    assert_eq!(decoded_trace.message, "tick update");
+
+    let mut started_bytes = Vec::new();
+    push_postcard_str(&mut started_bytes, "Voice server started");
+    let mut port_bytes = Vec::new();
+    push_postcard_varint(&mut port_bytes, 24454);
+    let info_payload = encode_tracing_postcard(
+        &[
+            ("message", 0, &started_bytes),
+            ("port", 4, &port_bytes),
+            ("udp", 5, &[1]),
+        ],
+        "pumpkin_voice::net",
+        2,
+        None,
+        None,
+        None,
+    );
+    let decoded_info = decode_tracing_event(&info_payload).expect("decode INFO");
+    assert!(matches!(decoded_info.level, Level::Info));
+    assert_eq!(
+        decoded_info.message,
+        "Voice server started port=24454 udp=true"
+    );
+
+    let warn_target_only = encode_tracing_postcard(&[], "pumpkin_voice::udp", 3, None, None, None);
+    let decoded_warn = decode_tracing_event(&warn_target_only).expect("decode empty-field WARN");
+    assert!(matches!(decoded_warn.level, Level::Warn));
+    assert_eq!(decoded_warn.message, "pumpkin_voice::udp");
+
+    let mut state = PluginState::new(
+        "voice".to_owned(),
+        None,
+        test_snapshot(Vec::new()),
+        true,
+        IpcRouter::default(),
+        None,
+    )
+    .expect("create PluginState");
+
+    Host::log_tracing(&mut state, trace_payload).expect("trace");
+    Host::log_tracing(&mut state, info_payload).expect("info");
+    Host::log_tracing(&mut state, vec![0xff, 0x00, 0xfe, 0x80]).expect("binary fallback");
+
+    let captured = state.captured_logs.expect("captured logs");
+    assert_eq!(
+        captured,
+        vec![
+            ("TRACE".to_owned(), "tick update".to_owned()),
+            (
+                "INFO".to_owned(),
+                "Voice server started port=24454 udp=true".to_owned(),
+            ),
+            ("DEBUG".to_owned(), "tracing event (4 bytes)".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn phase43_entity_block_entity_display_host_roundtrips() {
+    use std::sync::{Arc, Mutex};
+    use wasmtime::component::Resource;
+
+    use crate::plugin::IpcRouter;
+    use crate::plugin::bindings::generated::pumpkin::plugin::block_entity::{
+        HostBlockEntity, HostSignBlockEntity, SignText,
+    };
+    use crate::plugin::bindings::generated::pumpkin::plugin::damage_types::DamageType;
+    use crate::plugin::bindings::generated::pumpkin::plugin::display::{
+        BillboardMode, HostDisplayEntity, HostTextDisplayEntity, TextAlignment,
+    };
+    use crate::plugin::bindings::generated::pumpkin::plugin::world::{
+        HostEntity, HostLivingEntity, HostMob, MobData,
+    };
+    use crate::plugin::bridge::{
+        BlockEntityMutation, BlockEntitySnapshot, DisplayEntitySnapshot, DisplayMutation,
+        DisplayTransformWire, EntityMutation, EntitySnapshot, EntityTarget, HostBridge, HostQuery,
+        HostReply, LivingSnapshot, MobDataWire, MobSnapshot, SignSnapshot, SignTextWire,
+    };
+    use crate::plugin::state::{BlockEntityHandle, EntityHandle, PluginState};
+
+    let sample_mob = EntitySnapshot {
+        entity_id: 500,
+        uuid: 999,
+        entity_type: "minecraft:sheep".to_owned(),
+        level_index: 0,
+        world_name: "overworld".to_owned(),
+        position: [1.0, 64.0, 2.0],
+        velocity: [0.0; 3],
+        yaw: 0.0,
+        pitch: 0.0,
+        head_yaw: 0.0,
+        eye_height: 1.23,
+        width: 0.9,
+        height: 1.3,
+        on_ground: true,
+        sneaking: false,
+        sprinting: false,
+        swimming: false,
+        glowing: false,
+        invisible: false,
+        fall_flying: false,
+        silent: false,
+        no_gravity: false,
+        invulnerable: false,
+        on_fire: false,
+        has_visual_fire: false,
+        fire_ticks: 0,
+        air: 300,
+        max_air: 300,
+        fall_distance: 0.0,
+        portal_cooldown: 0,
+        ticks_lived: 10,
+        pose: 0,
+        name: "Sheep".to_owned(),
+        custom_name: None,
+        custom_name_visible: false,
+        vehicle: None,
+        passengers: Vec::new(),
+        in_water: false,
+        in_lava: false,
+        is_living: true,
+        is_mob: true,
+        player_snapshot: None,
+    };
+    let sample_be = BlockEntitySnapshot {
+        level_index: 0,
+        pos: [3, 65, 4],
+        kind: "minecraft:sign".to_owned(),
+        id: 7,
+        is_dirty: true,
+        viewer_count: 0,
+        command_block: None,
+        sign: Some(SignSnapshot {
+            front: SignTextWire {
+                messages: vec![
+                    "Line 1".to_owned(),
+                    String::new(),
+                    String::new(),
+                    String::new(),
+                ],
+                color: 14,
+                has_glowing_text: true,
+            },
+            back: SignTextWire {
+                messages: vec![String::new(); 4],
+                color: 15,
+                has_glowing_text: false,
+            },
+            waxed: false,
+        }),
+        jukebox_playing: None,
+        spawner: None,
+        banner_custom_name: None,
+        beacon: None,
+        bee_count: None,
+        bell: None,
+        furnace: None,
+        brewing: None,
+        bookshelf_last_slot: None,
+        comparator_output: None,
+        crafter: None,
+        creaking_uuid: None,
+        gateway: None,
+        hopper_cooldown: None,
+        jigsaw: None,
+        lectern_page: None,
+        piston: None,
+        sculk_warning_level: None,
+        skull_note_sound: None,
+        structure: None,
+    };
+    let sample_display = DisplayEntitySnapshot {
+        transform: DisplayTransformWire {
+            translation: [0.0; 3],
+            scale: [1.0; 3],
+            left_rotation: [0.0, 0.0, 0.0, 1.0],
+            right_rotation: [0.0, 0.0, 0.0, 1.0],
+        },
+        interpolation_duration: 5,
+        interpolation_start: 0,
+        teleport_duration: 2,
+        billboard: 3,
+        view_range: 1.5,
+        shadow_radius: 0.5,
+        shadow_strength: 1.0,
+        display_width: 2.0,
+        display_height: 1.0,
+        glow_color_override: -1,
+        brightness: -1,
+        block_state_id: 0,
+        item: None,
+        item_display_mode: 0,
+        text: Tag::String("Hello Display".to_owned()),
+        line_width: 200,
+        background: 0x4000_0000,
+        text_opacity: -1,
+        shadow: true,
+        see_through: false,
+        default_background: false,
+        alignment: 1,
+        interaction_width: 1.0,
+        interaction_height: 1.0,
+        interaction_response: false,
+        last_attacker: None,
+        last_interaction: None,
+    };
+
+    let mut_log: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let log_ref = Arc::clone(&mut_log);
+    let bridge = HostBridge::from_fn(move |query| match query {
+        HostQuery::GetEntity(EntityTarget::Entity {
+            level_index: 0,
+            entity_id: 500,
+        }) => HostReply::Entity(Some(Box::new(sample_mob.clone()))),
+        HostQuery::GetLiving(EntityTarget::Entity {
+            level_index: 0,
+            entity_id: 500,
+        }) => HostReply::Living(Some(Box::new(LivingSnapshot {
+            health: 8.0,
+            max_health: 8.0,
+            is_dead: false,
+            absorption: 0.0,
+            age: 0,
+        }))),
+        HostQuery::GetMob(EntityTarget::Entity {
+            level_index: 0,
+            entity_id: 500,
+        }) => HostReply::Mob(Some(Box::new(MobSnapshot {
+            ai_disabled: false,
+            target: None,
+            is_navigating: true,
+            has_reached_destination: false,
+            freeze_ticks: 0,
+            data: MobDataWire::Sheep {
+                color: 11,
+                is_sheared: true,
+            },
+        }))),
+        HostQuery::MutateEntity {
+            mutation,
+            target:
+                EntityTarget::Entity {
+                    level_index: 0,
+                    entity_id: 500,
+                },
+        } => {
+            let label = match *mutation {
+                EntityMutation::SetGlowing(true) => "entity:glow",
+                EntityMutation::Damage { .. } => "living:damage",
+                EntityMutation::SetAiDisabled(true) => "mob:no_ai",
+                _ => "entity:other",
+            };
+            log_ref.lock().expect("lock").push(label.to_owned());
+            HostReply::Bool(true)
+        }
+        HostQuery::GetBlockEntity {
+            level: 0,
+            pos: [3, 65, 4],
+        } => HostReply::BlockEntity(Some(Box::new(sample_be.clone()))),
+        HostQuery::MutateBlockEntity { mutation, .. } => {
+            if matches!(*mutation, BlockEntityMutation::SetSignWaxed(true)) {
+                log_ref.lock().expect("lock").push("be:wax".to_owned());
+            }
+            HostReply::Unit
+        }
+        HostQuery::GetDisplayEntity(EntityTarget::Entity {
+            level_index: 0,
+            entity_id: 600,
+        }) => HostReply::DisplayEntity(Some(Box::new(sample_display.clone()))),
+        HostQuery::MutateDisplayEntity { mutation, .. } => {
+            if matches!(*mutation, DisplayMutation::LineWidth(120)) {
+                log_ref
+                    .lock()
+                    .expect("lock")
+                    .push("display:width".to_owned());
+            }
+            HostReply::Unit
+        }
+        _ => HostReply::Unavailable,
+    });
+
+    let mut state = PluginState::new(
+        "phase43".to_owned(),
+        None,
+        test_snapshot(Vec::new()),
+        false,
+        IpcRouter::default(),
+        Some(bridge),
+    )
+    .expect("create PluginState");
+
+    let e_res = state.push_entity(EntityHandle::World {
+        level_index: 0,
+        entity_id: 500,
+        uuid: 999,
+        entity_type: "minecraft:sheep".to_owned(),
+        is_living: true,
+        is_mob: true,
+    });
+    HostEntity::set_glowing(&mut state, Resource::new_borrow(e_res.rep()), true).expect("glow");
+    let l_res = HostEntity::as_living(&mut state, Resource::new_borrow(e_res.rep()))
+        .expect("as_living")
+        .expect("some living");
+    assert_eq!(
+        HostLivingEntity::get_health(&mut state, Resource::new_borrow(l_res.rep())).expect("hp"),
+        8.0
+    );
+    HostLivingEntity::damage(
+        &mut state,
+        Resource::new_borrow(l_res.rep()),
+        2.0,
+        DamageType::Generic,
+    )
+    .expect("damage");
+    let m_res = HostEntity::as_mob(&mut state, Resource::new_borrow(e_res.rep()))
+        .expect("as_mob")
+        .expect("some mob");
+    assert!(matches!(
+        HostMob::get_mob_data(&mut state, Resource::new_borrow(m_res.rep())).expect("mob data"),
+        MobData::Sheep(_)
+    ));
+    HostMob::set_ai_disabled(&mut state, Resource::new_borrow(m_res.rep()), true).expect("no_ai");
+    HostMob::drop(&mut state, m_res).expect("drop mob");
+    HostLivingEntity::drop(&mut state, l_res).expect("drop living");
+    HostEntity::drop(&mut state, e_res).expect("drop entity");
+
+    let be_rep = state.insert_block_entity_handle(BlockEntityHandle {
+        level_index: 0,
+        pos: [3, 65, 4],
+        kind: "minecraft:sign".to_owned(),
+    });
+    assert!(HostBlockEntity::is_dirty(&mut state, Resource::new_borrow(be_rep)).expect("dirty"));
+    let front: SignText =
+        HostSignBlockEntity::get_front_text(&mut state, Resource::new_borrow(be_rep))
+            .expect("front");
+    assert_eq!(front.messages[0], "Line 1");
+    HostSignBlockEntity::set_waxed(&mut state, Resource::new_borrow(be_rep), true).expect("wax");
+    HostBlockEntity::drop(&mut state, Resource::new_own(be_rep)).expect("drop be");
+
+    let d_rep = state.insert_display_handle(EntityHandle::World {
+        level_index: 0,
+        entity_id: 600,
+        uuid: 1000,
+        entity_type: "minecraft:text_display".to_owned(),
+        is_living: false,
+        is_mob: false,
+    });
+    assert!(matches!(
+        HostDisplayEntity::get_billboard(&mut state, Resource::new_borrow(d_rep)).expect("bb"),
+        BillboardMode::Center
+    ));
+    assert!(matches!(
+        HostTextDisplayEntity::get_alignment(&mut state, Resource::new_borrow(d_rep))
+            .expect("align"),
+        TextAlignment::Left
+    ));
+    HostTextDisplayEntity::set_line_width(&mut state, Resource::new_borrow(d_rep), 120)
+        .expect("set width");
+    HostDisplayEntity::drop(&mut state, Resource::new_own(d_rep)).expect("drop display");
+
+    let recorded = mut_log.lock().expect("lock").clone();
+    assert_eq!(
+        recorded,
+        vec![
+            "entity:glow",
+            "living:damage",
+            "mob:no_ai",
+            "be:wax",
+            "display:width"
+        ]
+    );
 }

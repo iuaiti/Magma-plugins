@@ -44,6 +44,8 @@ mod combat;
 mod conversion;
 mod conversion_tracker;
 mod hostile;
+#[deny(clippy::all)]
+pub(in crate::game) mod plugin_data;
 mod cow;
 mod crowding;
 mod death;

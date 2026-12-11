@@ -26,7 +26,7 @@ use crate::plugin::bindings::generated::pumpkin::plugin::{
     player::{JavaPlayer, Player},
     scoreboard::{BedrockScoreboard, Scoreboard},
     server::{BanManager, WhitelistManager},
-    world::{Entity, World, WorldBorder},
+    world::{Entity, LivingEntity, Mob, World, WorldBorder},
 };
 use crate::plugin::bridge::{HostBridge, HostQuery, HostReply};
 use crate::plugin::host_text::PluginText;
@@ -188,11 +188,62 @@ pub struct BossBarHandle {
     pub id: u128,
 }
 
+#[derive(Debug, Clone)]
+pub enum EntityHandle {
+    Player(PlayerSnapshot),
+    World {
+        level_index: usize,
+        entity_id: i32,
+        uuid: u128,
+        entity_type: String,
+        is_living: bool,
+        is_mob: bool,
+    },
+}
+
+impl EntityHandle {
+    pub fn uuid(&self) -> u128 {
+        match self {
+            Self::Player(player) => player.uuid,
+            Self::World { uuid, .. } => *uuid,
+        }
+    }
+
+    pub fn entity_type(&self) -> &str {
+        match self {
+            Self::Player(_) => "minecraft:player",
+            Self::World { entity_type, .. } => entity_type.as_str(),
+        }
+    }
+
+    pub fn is_living(&self) -> bool {
+        match self {
+            Self::Player(_) => true,
+            Self::World { is_living, .. } => *is_living,
+        }
+    }
+
+    pub fn is_mob(&self) -> bool {
+        match self {
+            Self::Player(_) => false,
+            Self::World { is_mob, .. } => *is_mob,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct BlockEntityHandle {
+    pub level_index: usize,
+    pub pos: [i32; 3],
+    pub kind: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InventoryTarget {
     PlayerMain(ConnectionId),
     PlayerEnder(ConnectionId),
     Gui(u64),
+    BlockEntity { level_index: usize, pos: [i32; 3] },
 }
 
 #[derive(Debug, Clone)]
@@ -461,7 +512,11 @@ pub struct PluginState {
     pub consumed_args: Slab<HashMap<String, PluginCommandArgValue>>,
     pub players: Slab<PlayerSnapshot>,
     pub java_players: Slab<PlayerSnapshot>,
-    pub entities: Slab<PlayerSnapshot>,
+    pub entities: Slab<EntityHandle>,
+    pub living_entities: Slab<EntityHandle>,
+    pub mobs: Slab<EntityHandle>,
+    pub block_entities: Slab<BlockEntityHandle>,
+    pub display_entities: Slab<EntityHandle>,
     pub worlds: Slab<WorldHandle>,
     pub world_borders: Slab<usize>,
     pub scoreboards: Slab<ScoreboardTarget>,
@@ -530,6 +585,10 @@ impl PluginState {
             players: Slab::default(),
             java_players: Slab::default(),
             entities: Slab::default(),
+            living_entities: Slab::default(),
+            mobs: Slab::default(),
+            block_entities: Slab::default(),
+            display_entities: Slab::default(),
             worlds: Slab::default(),
             world_borders: Slab::default(),
             scoreboards: Slab::default(),
@@ -625,14 +684,69 @@ impl PluginState {
             .ok_or_else(|| wasmtime::format_err!("stale java-player handle"))
     }
 
-    pub fn push_entity(&mut self, player: PlayerSnapshot) -> Resource<Entity> {
-        Resource::new_own(self.entities.insert(player))
+    pub fn push_entity(&mut self, handle: EntityHandle) -> Resource<Entity> {
+        Resource::new_own(self.entities.insert(handle))
     }
 
-    pub fn get_entity(&self, entity: &Resource<Entity>) -> wasmtime::Result<&PlayerSnapshot> {
+    pub fn push_player_entity(&mut self, player: PlayerSnapshot) -> Resource<Entity> {
+        self.push_entity(EntityHandle::Player(player))
+    }
+
+    pub fn get_entity(&self, entity: &Resource<Entity>) -> wasmtime::Result<&EntityHandle> {
         self.entities
             .get(entity.rep())
             .ok_or_else(|| wasmtime::format_err!("stale entity handle"))
+    }
+
+    pub fn push_living_entity(&mut self, handle: EntityHandle) -> Resource<LivingEntity> {
+        Resource::new_own(self.living_entities.insert(handle))
+    }
+
+    pub fn get_living_entity(
+        &self,
+        living: &Resource<LivingEntity>,
+    ) -> wasmtime::Result<&EntityHandle> {
+        self.living_entities
+            .get(living.rep())
+            .ok_or_else(|| wasmtime::format_err!("stale living-entity handle"))
+    }
+
+    pub fn push_mob(&mut self, handle: EntityHandle) -> Resource<Mob> {
+        Resource::new_own(self.mobs.insert(handle))
+    }
+
+    pub fn get_mob(&self, mob: &Resource<Mob>) -> wasmtime::Result<&EntityHandle> {
+        self.mobs
+            .get(mob.rep())
+            .ok_or_else(|| wasmtime::format_err!("stale mob handle"))
+    }
+
+    pub fn insert_block_entity_handle(&mut self, handle: BlockEntityHandle) -> u32 {
+        self.block_entities.insert(handle)
+    }
+
+    pub fn get_block_entity_handle(&self, rep: u32) -> wasmtime::Result<&BlockEntityHandle> {
+        self.block_entities
+            .get(rep)
+            .ok_or_else(|| wasmtime::format_err!("stale block-entity handle"))
+    }
+
+    pub fn remove_block_entity_handle(&mut self, rep: u32) {
+        self.block_entities.remove(rep);
+    }
+
+    pub fn insert_display_handle(&mut self, handle: EntityHandle) -> u32 {
+        self.display_entities.insert(handle)
+    }
+
+    pub fn get_display_handle(&self, rep: u32) -> wasmtime::Result<&EntityHandle> {
+        self.display_entities
+            .get(rep)
+            .ok_or_else(|| wasmtime::format_err!("stale display-entity handle"))
+    }
+
+    pub fn remove_display_handle(&mut self, rep: u32) {
+        self.display_entities.remove(rep);
     }
 
     pub fn push_scoreboard(&mut self, target: ScoreboardTarget) -> Resource<Scoreboard> {

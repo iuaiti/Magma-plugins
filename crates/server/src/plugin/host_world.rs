@@ -10,38 +10,32 @@ use calcite_worldgen::feature::traits::{burn_odds, can_be_replaced, ignite_odds,
 use wasmtime::component::{HasSelf, Linker, Resource};
 
 use crate::plugin::bindings::generated::pumpkin::plugin::{
-    attributes::{Attribute, AttributeModifier},
     biomes::Biome,
     block_entity::BlockEntityType,
-    common::{BlockPos, EntityPose, NbtEntry, NbtTag, NbtTree},
-    damage_types::DamageType,
+    common::{BlockPos, NbtEntry, NbtTag, NbtTree},
     entity_types::EntityType,
     game_rules::{GameRule, GameRuleValue},
-    item_stack::ItemStack,
     particles::Particle,
     scoreboard::Scoreboard,
     sounds::{Sound, SoundCategory},
     text::TextComponent,
-    uuid::Uuid,
     world::{
-        self, Block, BlockFlags, BlockState, BlockStateInfo, BoundingBox, BuiltinAiGoal, Chunk,
-        ChunkBuffer, Entity, EquipmentSlot, ExplosionInteraction, Flammable, Host, HostChunk,
-        HostChunkBuffer, HostEntity, HostLivingEntity, HostMob, HostWorld, HostWorldBorder,
-        LivingEntity, Mob, MobData, NoteblockInstrument, PathNodeType, PistonBehavior,
-        RayTraceBlockResult, RayTraceEntityResult, RaycastResult, World, WorldBorder,
-        WorldSpawnLocation,
+        self, Block, BlockFlags, BlockState, BlockStateInfo, BoundingBox, Chunk, ChunkBuffer,
+        Entity, ExplosionInteraction, Flammable, Host, HostChunk, HostChunkBuffer, HostWorld,
+        HostWorldBorder, NoteblockInstrument, PistonBehavior, RayTraceBlockResult,
+        RayTraceEntityResult, World, WorldBorder, WorldSpawnLocation,
     },
 };
 use crate::plugin::bridge::{
-    BorderSnapshot, GameRuleQueryValue, HostQuery, HostReply, LivePlayerState, ParticleRequest,
-    SoundRequest, WorldSnapshot,
+    BorderSnapshot, GameRuleQueryValue, HostQuery, HostReply, ParticleRequest, SoundRequest,
+    WorldSnapshot,
+};
+use crate::plugin::host_block_entity::block_entity_type_from_snapshot;
+use crate::plugin::host_entity::{
+    entity_handle_from_snapshot, entity_type_to_id, ray_block_hit_to_wit, ray_entity_hit_to_wit,
 };
 use crate::plugin::host_media::{particle_name, sound_category_id, sound_name};
-use crate::plugin::host_server::wit_from_u128;
-use crate::plugin::host_text::PluginText;
-use crate::plugin::state::{
-    PluginState, ScoreboardTarget, StoredNbtTag, StoredNbtTree, WorldHandle,
-};
+use crate::plugin::state::{PluginState, ScoreboardTarget, StoredNbtTag, StoredNbtTree};
 use crate::world::blocks;
 
 const TICKS_PER_SECOND: i32 = 20;
@@ -52,11 +46,11 @@ pub(crate) fn register_world(linker: &mut Linker<PluginState>) -> wasmtime::Resu
     world::add_to_linker::<_, HasSelf<_>>(linker, |state| state)
 }
 
-fn unsupported(method: &str) -> wasmtime::Error {
+pub(crate) fn unsupported(method: &str) -> wasmtime::Error {
     wasmtime::format_err!("unsupported in Magma-plugins (Phase 3): {method}")
 }
 
-fn unexpected_reply(method: &str, reply: HostReply) -> wasmtime::Error {
+pub(crate) fn unexpected_reply(method: &str, reply: HostReply) -> wasmtime::Error {
     wasmtime::format_err!("unexpected host bridge reply for {method}: {reply:?}")
 }
 
@@ -483,7 +477,7 @@ impl PluginState {
             .ok_or_else(|| wasmtime::format_err!("stale world-border handle"))
     }
 
-    fn require_unit(&self, method: &str, query: HostQuery) -> wasmtime::Result<()> {
+    pub(crate) fn require_unit(&self, method: &str, query: HostQuery) -> wasmtime::Result<()> {
         match self.require_live(method, query)? {
             HostReply::Unit | HostReply::Bool(_) | HostReply::Result(Ok(())) => Ok(()),
             HostReply::Result(Err(err)) => Err(wasmtime::format_err!("{method}: {err}")),
@@ -491,35 +485,39 @@ impl PluginState {
         }
     }
 
-    fn require_bool(&self, method: &str, query: HostQuery) -> wasmtime::Result<bool> {
+    pub(crate) fn require_bool(&self, method: &str, query: HostQuery) -> wasmtime::Result<bool> {
         match self.require_live(method, query)? {
             HostReply::Bool(value) => Ok(value),
             other => Err(unexpected_reply(method, other)),
         }
     }
 
-    fn require_u8(&self, method: &str, query: HostQuery) -> wasmtime::Result<u8> {
+    pub(crate) fn require_u8(&self, method: &str, query: HostQuery) -> wasmtime::Result<u8> {
         match self.require_live(method, query)? {
             HostReply::U8(value) => Ok(value),
             other => Err(unexpected_reply(method, other)),
         }
     }
 
-    fn require_i32(&self, method: &str, query: HostQuery) -> wasmtime::Result<i32> {
+    pub(crate) fn require_i32(&self, method: &str, query: HostQuery) -> wasmtime::Result<i32> {
         match self.require_live(method, query)? {
             HostReply::I32(value) => Ok(value),
             other => Err(unexpected_reply(method, other)),
         }
     }
 
-    fn require_u64(&self, method: &str, query: HostQuery) -> wasmtime::Result<u64> {
+    pub(crate) fn require_u64(&self, method: &str, query: HostQuery) -> wasmtime::Result<u64> {
         match self.require_live(method, query)? {
             HostReply::U64(value) => Ok(value),
             other => Err(unexpected_reply(method, other)),
         }
     }
 
-    fn require_string(&self, method: &str, query: HostQuery) -> wasmtime::Result<String> {
+    pub(crate) fn require_string(
+        &self,
+        method: &str,
+        query: HostQuery,
+    ) -> wasmtime::Result<String> {
         match self.require_live(method, query)? {
             HostReply::String(value) => Ok(value),
             other => Err(unexpected_reply(method, other)),
@@ -1120,15 +1118,39 @@ impl HostWorld for PluginState {
 
     fn spawn_entity(
         &mut self,
-        _self_: Resource<World>,
-        _entity_type: EntityType,
-        _pos: (f64, f64, f64),
+        self_: Resource<World>,
+        entity_type: EntityType,
+        pos: (f64, f64, f64),
     ) -> wasmtime::Result<Resource<Entity>> {
-        Err(unsupported("world.spawn-entity"))
+        let level = self.world_ref(&self_)?.level_index;
+        let entity_type = entity_type_to_id(entity_type);
+        match self.require_live(
+            "world.spawn-entity",
+            HostQuery::SpawnEntity {
+                level,
+                entity_type: entity_type.clone(),
+                pos: [pos.0, pos.1, pos.2],
+            },
+        )? {
+            HostReply::Entity(Some(snap)) => {
+                Ok(self.push_entity(entity_handle_from_snapshot(&snap)))
+            }
+            HostReply::Entity(None) => Err(wasmtime::format_err!(
+                "world.spawn-entity: unable to spawn `{entity_type}`"
+            )),
+            other => Err(unexpected_reply("world.spawn-entity", other)),
+        }
     }
 
-    fn get_entities(&mut self, _self_: Resource<World>) -> wasmtime::Result<Vec<Resource<Entity>>> {
-        Err(unsupported("world.get-entities"))
+    fn get_entities(&mut self, self_: Resource<World>) -> wasmtime::Result<Vec<Resource<Entity>>> {
+        let level = self.world_ref(&self_)?.level_index;
+        match self.require_live("world.get-entities", HostQuery::WorldGetEntities(level))? {
+            HostReply::Entities(list) => Ok(list
+                .into_iter()
+                .map(|snap| self.push_entity(entity_handle_from_snapshot(&snap)))
+                .collect()),
+            other => Err(unexpected_reply("world.get-entities", other)),
+        }
     }
 
     fn strike_lightning(
@@ -1150,64 +1172,131 @@ impl HostWorld for PluginState {
 
     fn ray_trace_blocks(
         &mut self,
-        _self_: Resource<World>,
-        _start: (f64, f64, f64),
-        _end: (f64, f64, f64),
+        self_: Resource<World>,
+        start: (f64, f64, f64),
+        end: (f64, f64, f64),
     ) -> wasmtime::Result<Option<(f64, f64, f64)>> {
-        Err(unsupported("world.ray-trace-blocks"))
+        Ok(self
+            .ray_trace_block(self_, start, end, false)?
+            .map(|hit| hit.hit_pos))
     }
 
     fn ray_trace_block(
         &mut self,
-        _self_: Resource<World>,
-        _start: (f64, f64, f64),
-        _end: (f64, f64, f64),
-        _include_fluids: bool,
+        self_: Resource<World>,
+        start: (f64, f64, f64),
+        end: (f64, f64, f64),
+        include_fluids: bool,
     ) -> wasmtime::Result<Option<RayTraceBlockResult>> {
-        Err(unsupported("world.ray-trace-block"))
+        let level = self.world_ref(&self_)?.level_index;
+        match self.require_live(
+            "world.ray-trace-block",
+            HostQuery::RaycastBlock {
+                level,
+                start: [start.0, start.1, start.2],
+                end: [end.0, end.1, end.2],
+                include_fluids,
+            },
+        )? {
+            HostReply::RaycastBlock(opt) => Ok(opt.map(ray_block_hit_to_wit)),
+            other => Err(unexpected_reply("world.ray-trace-block", other)),
+        }
     }
 
     fn ray_trace_entity(
         &mut self,
-        _self_: Resource<World>,
-        _start: (f64, f64, f64),
-        _end: (f64, f64, f64),
+        self_: Resource<World>,
+        start: (f64, f64, f64),
+        end: (f64, f64, f64),
     ) -> wasmtime::Result<Option<RayTraceEntityResult>> {
-        Err(unsupported("world.ray-trace-entity"))
+        let mut hits = self.ray_trace_entities(self_, start, end)?;
+        Ok(if hits.is_empty() {
+            None
+        } else {
+            Some(hits.swap_remove(0))
+        })
     }
 
     fn ray_trace_entities(
         &mut self,
-        _self_: Resource<World>,
-        _start: (f64, f64, f64),
-        _end: (f64, f64, f64),
+        self_: Resource<World>,
+        start: (f64, f64, f64),
+        end: (f64, f64, f64),
     ) -> wasmtime::Result<Vec<RayTraceEntityResult>> {
-        Err(unsupported("world.ray-trace-entities"))
+        let level = self.world_ref(&self_)?.level_index;
+        match self.require_live(
+            "world.ray-trace-entities",
+            HostQuery::RaycastEntities {
+                level,
+                start: [start.0, start.1, start.2],
+                end: [end.0, end.1, end.2],
+                exclude_entity_id: None,
+            },
+        )? {
+            HostReply::RaycastEntities(hits) => Ok(hits
+                .into_iter()
+                .map(|hit| ray_entity_hit_to_wit(self, hit))
+                .collect()),
+            other => Err(unexpected_reply("world.ray-trace-entities", other)),
+        }
     }
 
     fn get_block_entity(
         &mut self,
-        _self_: Resource<World>,
-        _pos: BlockPos,
+        self_: Resource<World>,
+        pos: BlockPos,
     ) -> wasmtime::Result<Option<BlockEntityType>> {
-        Err(unsupported("world.get-block-entity"))
+        let level = self.world_ref(&self_)?.level_index;
+        match self.require_live(
+            "world.get-block-entity",
+            HostQuery::GetBlockEntity {
+                level,
+                pos: [pos.x, pos.y, pos.z],
+            },
+        )? {
+            HostReply::BlockEntity(opt) => {
+                Ok(opt.map(|snap| block_entity_type_from_snapshot(self, *snap)))
+            }
+            other => Err(unexpected_reply("world.get-block-entity", other)),
+        }
     }
 
     fn get_block_entity_nbt(
         &mut self,
-        _self_: Resource<World>,
-        _pos: BlockPos,
+        self_: Resource<World>,
+        pos: BlockPos,
     ) -> wasmtime::Result<Option<Vec<u8>>> {
-        Err(unsupported("world.get-block-entity-nbt"))
+        let level = self.world_ref(&self_)?.level_index;
+        match self.require_live(
+            "world.get-block-entity-nbt",
+            HostQuery::GetBlockEntityNbt {
+                level,
+                pos: [pos.x, pos.y, pos.z],
+            },
+        )? {
+            HostReply::Bytes(opt) => Ok(opt),
+            other => Err(unexpected_reply("world.get-block-entity-nbt", other)),
+        }
     }
 
     fn set_block_entity_nbt(
         &mut self,
-        _self_: Resource<World>,
-        _pos: BlockPos,
-        _nbt_data: Vec<u8>,
+        self_: Resource<World>,
+        pos: BlockPos,
+        nbt_data: Vec<u8>,
     ) -> wasmtime::Result<Result<(), String>> {
-        Err(unsupported("world.set-block-entity-nbt"))
+        let level = self.world_ref(&self_)?.level_index;
+        match self.require_live(
+            "world.set-block-entity-nbt",
+            HostQuery::SetBlockEntityNbt {
+                level,
+                pos: [pos.x, pos.y, pos.z],
+                nbt: nbt_data,
+            },
+        )? {
+            HostReply::Result(res) => Ok(res),
+            other => Err(unexpected_reply("world.set-block-entity-nbt", other)),
+        }
     }
 
     fn get_name(&mut self, self_: Resource<World>) -> wasmtime::Result<String> {
@@ -1589,790 +1678,6 @@ impl HostWorldBorder for PluginState {
 
     fn drop(&mut self, rep: Resource<WorldBorder>) -> wasmtime::Result<()> {
         self.world_borders.remove(rep.rep());
-        Ok(())
-    }
-}
-
-fn player_entity_state(
-    state: &PluginState,
-    method: &str,
-    handle: &Resource<Entity>,
-) -> wasmtime::Result<Box<LivePlayerState>> {
-    let conn_id = state.get_entity(handle)?.conn_id;
-    match state.require_live(method, HostQuery::PlayerGetState(conn_id))? {
-        HostReply::PlayerState(Some(live)) => Ok(live),
-        HostReply::PlayerState(None) => Err(wasmtime::format_err!("player is offline")),
-        other => Err(unexpected_reply(method, other)),
-    }
-}
-
-impl HostEntity for PluginState {
-    fn get_id(&mut self, self_: Resource<Entity>) -> wasmtime::Result<u32> {
-        Ok(player_entity_state(self, "entity.get-id", &self_)?.entity_id)
-    }
-
-    fn get_uuid(&mut self, self_: Resource<Entity>) -> wasmtime::Result<Uuid> {
-        Ok(wit_from_u128(self.get_entity(&self_)?.uuid))
-    }
-
-    fn get_type(&mut self, self_: Resource<Entity>) -> wasmtime::Result<EntityType> {
-        self.get_entity(&self_)?;
-        Ok(EntityType::Player)
-    }
-
-    fn get_position(&mut self, self_: Resource<Entity>) -> wasmtime::Result<(f64, f64, f64)> {
-        Ok(player_entity_state(self, "entity.get-position", &self_)?.position)
-    }
-
-    fn get_world(&mut self, self_: Resource<Entity>) -> wasmtime::Result<Resource<World>> {
-        let live = player_entity_state(self, "entity.get-world", &self_)?;
-        Ok(self.push_world(WorldHandle {
-            level_index: live.level_index,
-            name: live.world_name,
-        }))
-    }
-
-    fn get_yaw(&mut self, self_: Resource<Entity>) -> wasmtime::Result<f32> {
-        Ok(player_entity_state(self, "entity.get-yaw", &self_)?.yaw)
-    }
-
-    fn get_pitch(&mut self, self_: Resource<Entity>) -> wasmtime::Result<f32> {
-        Ok(player_entity_state(self, "entity.get-pitch", &self_)?.pitch)
-    }
-
-    fn get_head_yaw(&mut self, self_: Resource<Entity>) -> wasmtime::Result<f32> {
-        Ok(player_entity_state(self, "entity.get-head-yaw", &self_)?.head_yaw)
-    }
-
-    fn teleport(
-        &mut self,
-        _self_: Resource<Entity>,
-        _pos: (f64, f64, f64),
-        world_ref: Resource<World>,
-    ) -> wasmtime::Result<()> {
-        self.worlds.remove(world_ref.rep());
-        Err(unsupported("entity.teleport"))
-    }
-
-    fn set_velocity(
-        &mut self,
-        _self_: Resource<Entity>,
-        _velocity: (f64, f64, f64),
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-velocity"))
-    }
-
-    fn get_velocity(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<(f64, f64, f64)> {
-        Err(unsupported("entity.get-velocity"))
-    }
-
-    fn get_pose(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<EntityPose> {
-        Err(unsupported("entity.get-pose"))
-    }
-
-    fn get_name(&mut self, self_: Resource<Entity>) -> wasmtime::Result<Resource<TextComponent>> {
-        let name = player_entity_state(self, "entity.get-name", &self_)?
-            .snapshot
-            .name;
-        Ok(self.push_text(PluginText::plain(name)))
-    }
-
-    fn set_custom_name(
-        &mut self,
-        _self_: Resource<Entity>,
-        name: Resource<TextComponent>,
-    ) -> wasmtime::Result<()> {
-        self.texts.remove(name.rep());
-        Err(unsupported("entity.set-custom-name"))
-    }
-
-    fn get_custom_name(
-        &mut self,
-        _self_: Resource<Entity>,
-    ) -> wasmtime::Result<Option<Resource<TextComponent>>> {
-        Err(unsupported("entity.get-custom-name"))
-    }
-
-    fn set_custom_name_visible(
-        &mut self,
-        _self_: Resource<Entity>,
-        _visible: bool,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-custom-name-visible"))
-    }
-
-    fn is_custom_name_visible(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Err(unsupported("entity.is-custom-name-visible"))
-    }
-
-    fn is_invulnerable(&mut self, self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Ok(player_entity_state(self, "entity.is-invulnerable", &self_)?.invulnerable)
-    }
-
-    fn set_invulnerable(
-        &mut self,
-        _self_: Resource<Entity>,
-        _invulnerable: bool,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-invulnerable"))
-    }
-
-    fn get_fire_ticks(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<i32> {
-        Err(unsupported("entity.get-fire-ticks"))
-    }
-
-    fn set_fire_ticks(&mut self, _self_: Resource<Entity>, _ticks: i32) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-fire-ticks"))
-    }
-
-    fn get_fall_distance(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<f32> {
-        Err(unsupported("entity.get-fall-distance"))
-    }
-
-    fn set_fall_distance(
-        &mut self,
-        _self_: Resource<Entity>,
-        _distance: f32,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-fall-distance"))
-    }
-
-    fn get_ticks_lived(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<i32> {
-        Err(unsupported("entity.get-ticks-lived"))
-    }
-
-    fn set_ticks_lived(&mut self, _self_: Resource<Entity>, _ticks: i32) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-ticks-lived"))
-    }
-
-    fn is_sneaking(&mut self, self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Ok(player_entity_state(self, "entity.is-sneaking", &self_)?.sneaking)
-    }
-
-    fn set_sneaking(&mut self, _self_: Resource<Entity>, _sneaking: bool) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-sneaking"))
-    }
-
-    fn is_sprinting(&mut self, self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Ok(player_entity_state(self, "entity.is-sprinting", &self_)?.sprinting)
-    }
-
-    fn set_sprinting(
-        &mut self,
-        _self_: Resource<Entity>,
-        _sprinting: bool,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-sprinting"))
-    }
-
-    fn is_swimming(&mut self, self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Ok(player_entity_state(self, "entity.is-swimming", &self_)?.swimming)
-    }
-
-    fn set_swimming(&mut self, _self_: Resource<Entity>, _swimming: bool) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-swimming"))
-    }
-
-    fn is_invisible(&mut self, self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Ok(player_entity_state(self, "entity.is-invisible", &self_)?.invisible)
-    }
-
-    fn set_invisible(
-        &mut self,
-        _self_: Resource<Entity>,
-        _invisible: bool,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-invisible"))
-    }
-
-    fn is_glowing(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Err(unsupported("entity.is-glowing"))
-    }
-
-    fn set_glowing(&mut self, _self_: Resource<Entity>, _glowing: bool) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-glowing"))
-    }
-
-    fn is_fall_flying(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Err(unsupported("entity.is-fall-flying"))
-    }
-
-    fn set_fall_flying(
-        &mut self,
-        _self_: Resource<Entity>,
-        _fall_flying: bool,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-fall-flying"))
-    }
-
-    fn is_silent(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Err(unsupported("entity.is-silent"))
-    }
-
-    fn set_silent(&mut self, _self_: Resource<Entity>, _silent: bool) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-silent"))
-    }
-
-    fn has_gravity(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Err(unsupported("entity.has-gravity"))
-    }
-
-    fn set_has_gravity(
-        &mut self,
-        _self_: Resource<Entity>,
-        _gravity: bool,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-has-gravity"))
-    }
-
-    fn get_width(&mut self, self_: Resource<Entity>) -> wasmtime::Result<f32> {
-        Ok(player_entity_state(self, "entity.get-width", &self_)?.width)
-    }
-
-    fn get_height(&mut self, self_: Resource<Entity>) -> wasmtime::Result<f32> {
-        Ok(player_entity_state(self, "entity.get-height", &self_)?.height)
-    }
-
-    fn set_rotation(
-        &mut self,
-        _self_: Resource<Entity>,
-        _yaw: f32,
-        _pitch: f32,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-rotation"))
-    }
-
-    fn is_on_ground(&mut self, self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Ok(player_entity_state(self, "entity.is-on-ground", &self_)?.on_ground)
-    }
-
-    fn is_on_fire(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Err(unsupported("entity.is-on-fire"))
-    }
-
-    fn set_on_fire(&mut self, _self_: Resource<Entity>, _on_fire: bool) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-on-fire"))
-    }
-
-    fn has_visual_fire(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Err(unsupported("entity.has-visual-fire"))
-    }
-
-    fn set_visual_fire(
-        &mut self,
-        _self_: Resource<Entity>,
-        _visual_fire: bool,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-visual-fire"))
-    }
-
-    fn get_portal_cooldown(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<u32> {
-        Err(unsupported("entity.get-portal-cooldown"))
-    }
-
-    fn set_portal_cooldown(
-        &mut self,
-        _self_: Resource<Entity>,
-        _cooldown: u32,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-portal-cooldown"))
-    }
-
-    fn get_remaining_air(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<i32> {
-        Err(unsupported("entity.get-remaining-air"))
-    }
-
-    fn set_remaining_air(&mut self, _self_: Resource<Entity>, _air: i32) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-remaining-air"))
-    }
-
-    fn get_max_air(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<i32> {
-        Err(unsupported("entity.get-max-air"))
-    }
-
-    fn get_eye_height(&mut self, self_: Resource<Entity>) -> wasmtime::Result<f32> {
-        Ok(player_entity_state(self, "entity.get-eye-height", &self_)?.eye_height)
-    }
-
-    fn get_eye_position(&mut self, self_: Resource<Entity>) -> wasmtime::Result<(f64, f64, f64)> {
-        let live = player_entity_state(self, "entity.get-eye-position", &self_)?;
-        let (x, y, z) = live.position;
-        Ok((x, y + f64::from(live.eye_height), z))
-    }
-
-    fn get_nearby_entities(
-        &mut self,
-        _self_: Resource<Entity>,
-        _x: f64,
-        _y: f64,
-        _z: f64,
-    ) -> wasmtime::Result<Vec<Resource<Entity>>> {
-        Err(unsupported("entity.get-nearby-entities"))
-    }
-
-    fn get_vehicle(
-        &mut self,
-        _self_: Resource<Entity>,
-    ) -> wasmtime::Result<Option<Resource<Entity>>> {
-        Err(unsupported("entity.get-vehicle"))
-    }
-
-    fn set_vehicle(
-        &mut self,
-        _self_: Resource<Entity>,
-        _vehicle: Option<Resource<Entity>>,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-vehicle"))
-    }
-
-    fn get_passengers(
-        &mut self,
-        _self_: Resource<Entity>,
-    ) -> wasmtime::Result<Vec<Resource<Entity>>> {
-        Err(unsupported("entity.get-passengers"))
-    }
-
-    fn add_passenger(
-        &mut self,
-        _self_: Resource<Entity>,
-        _passenger: Resource<Entity>,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("entity.add-passenger"))
-    }
-
-    fn remove_passenger(
-        &mut self,
-        _self_: Resource<Entity>,
-        _passenger: Resource<Entity>,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("entity.remove-passenger"))
-    }
-
-    fn eject_passengers(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<()> {
-        Err(unsupported("entity.eject-passengers"))
-    }
-
-    fn get_bounding_box(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<BoundingBox> {
-        Err(unsupported("entity.get-bounding-box"))
-    }
-
-    fn is_in_water(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Err(unsupported("entity.is-in-water"))
-    }
-
-    fn is_in_lava(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        Err(unsupported("entity.is-in-lava"))
-    }
-
-    fn remove(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<()> {
-        Err(unsupported("entity.remove"))
-    }
-
-    fn raycast(
-        &mut self,
-        _self_: Resource<Entity>,
-        _max_distance: f64,
-        _fluid_handling: bool,
-    ) -> wasmtime::Result<Option<RaycastResult>> {
-        Err(unsupported("entity.raycast"))
-    }
-
-    fn ray_trace_block(
-        &mut self,
-        _self_: Resource<Entity>,
-        _max_distance: f64,
-        _include_fluids: bool,
-    ) -> wasmtime::Result<Option<RayTraceBlockResult>> {
-        Err(unsupported("entity.ray-trace-block"))
-    }
-
-    fn ray_trace_entity(
-        &mut self,
-        _self_: Resource<Entity>,
-        _max_distance: f64,
-    ) -> wasmtime::Result<Option<RayTraceEntityResult>> {
-        Err(unsupported("entity.ray-trace-entity"))
-    }
-
-    fn get_target_entity(
-        &mut self,
-        _self_: Resource<Entity>,
-        _max_distance: f64,
-    ) -> wasmtime::Result<Option<Resource<Entity>>> {
-        Err(unsupported("entity.get-target-entity"))
-    }
-
-    fn set_custom_data(
-        &mut self,
-        _self_: Resource<Entity>,
-        _namespace: String,
-        _key: String,
-        _value: NbtTree,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("entity.set-custom-data"))
-    }
-
-    fn get_custom_data(
-        &mut self,
-        _self_: Resource<Entity>,
-        _namespace: String,
-        _key: String,
-    ) -> wasmtime::Result<Option<NbtTree>> {
-        Err(unsupported("entity.get-custom-data"))
-    }
-
-    fn remove_custom_data(
-        &mut self,
-        _self_: Resource<Entity>,
-        _namespace: String,
-        _key: String,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("entity.remove-custom-data"))
-    }
-
-    fn has_custom_data(
-        &mut self,
-        _self_: Resource<Entity>,
-        _namespace: String,
-        _key: String,
-    ) -> wasmtime::Result<bool> {
-        Err(unsupported("entity.has-custom-data"))
-    }
-
-    fn as_living(
-        &mut self,
-        _self_: Resource<Entity>,
-    ) -> wasmtime::Result<Option<Resource<LivingEntity>>> {
-        Err(unsupported("entity.as-living"))
-    }
-
-    fn as_mob(&mut self, _self_: Resource<Entity>) -> wasmtime::Result<Option<Resource<Mob>>> {
-        Err(unsupported("entity.as-mob"))
-    }
-
-    fn is_living(&mut self, self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        self.get_entity(&self_)?;
-        Ok(true)
-    }
-
-    fn is_mob(&mut self, self_: Resource<Entity>) -> wasmtime::Result<bool> {
-        self.get_entity(&self_)?;
-        Ok(false)
-    }
-
-    fn drop(&mut self, rep: Resource<Entity>) -> wasmtime::Result<()> {
-        self.entities.remove(rep.rep());
-        Ok(())
-    }
-}
-
-impl HostLivingEntity for PluginState {
-    fn as_entity(&mut self, _self_: Resource<LivingEntity>) -> wasmtime::Result<Resource<Entity>> {
-        Err(unsupported("living-entity.as-entity"))
-    }
-
-    fn as_mob(
-        &mut self,
-        _self_: Resource<LivingEntity>,
-    ) -> wasmtime::Result<Option<Resource<Mob>>> {
-        Err(unsupported("living-entity.as-mob"))
-    }
-
-    fn is_mob(&mut self, _self_: Resource<LivingEntity>) -> wasmtime::Result<bool> {
-        Err(unsupported("living-entity.is-mob"))
-    }
-
-    fn get_health(&mut self, _self_: Resource<LivingEntity>) -> wasmtime::Result<f32> {
-        Err(unsupported("living-entity.get-health"))
-    }
-
-    fn set_health(&mut self, _self_: Resource<LivingEntity>, _health: f32) -> wasmtime::Result<()> {
-        Err(unsupported("living-entity.set-health"))
-    }
-
-    fn get_max_health(&mut self, _self_: Resource<LivingEntity>) -> wasmtime::Result<f32> {
-        Err(unsupported("living-entity.get-max-health"))
-    }
-
-    fn set_max_health(
-        &mut self,
-        _self_: Resource<LivingEntity>,
-        _max_health: f32,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("living-entity.set-max-health"))
-    }
-
-    fn damage(
-        &mut self,
-        _self_: Resource<LivingEntity>,
-        _amount: f32,
-        _damage_type: DamageType,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("living-entity.damage"))
-    }
-
-    fn is_dead(&mut self, _self_: Resource<LivingEntity>) -> wasmtime::Result<bool> {
-        Err(unsupported("living-entity.is-dead"))
-    }
-
-    fn get_absorption(&mut self, _self_: Resource<LivingEntity>) -> wasmtime::Result<f32> {
-        Err(unsupported("living-entity.get-absorption"))
-    }
-
-    fn set_absorption(
-        &mut self,
-        _self_: Resource<LivingEntity>,
-        _amount: f32,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("living-entity.set-absorption"))
-    }
-
-    fn get_attribute_value(
-        &mut self,
-        _self_: Resource<LivingEntity>,
-        _attr: Attribute,
-    ) -> wasmtime::Result<f64> {
-        Err(unsupported("living-entity.get-attribute-value"))
-    }
-
-    fn get_attribute_base(
-        &mut self,
-        _self_: Resource<LivingEntity>,
-        _attr: Attribute,
-    ) -> wasmtime::Result<f64> {
-        Err(unsupported("living-entity.get-attribute-base"))
-    }
-
-    fn set_attribute_base(
-        &mut self,
-        _self_: Resource<LivingEntity>,
-        _attr: Attribute,
-        _value: f64,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("living-entity.set-attribute-base"))
-    }
-
-    fn add_attribute_modifier(
-        &mut self,
-        _self_: Resource<LivingEntity>,
-        _attr: Attribute,
-        _modifier: AttributeModifier,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("living-entity.add-attribute-modifier"))
-    }
-
-    fn remove_attribute_modifier(
-        &mut self,
-        _self_: Resource<LivingEntity>,
-        _attr: Attribute,
-        _id: String,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("living-entity.remove-attribute-modifier"))
-    }
-
-    fn get_attribute_modifiers(
-        &mut self,
-        _self_: Resource<LivingEntity>,
-        _attr: Attribute,
-    ) -> wasmtime::Result<Vec<AttributeModifier>> {
-        Err(unsupported("living-entity.get-attribute-modifiers"))
-    }
-
-    fn reset_attribute(
-        &mut self,
-        _self_: Resource<LivingEntity>,
-        _attr: Attribute,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("living-entity.reset-attribute"))
-    }
-
-    fn reset_all_attributes(&mut self, _self_: Resource<LivingEntity>) -> wasmtime::Result<()> {
-        Err(unsupported("living-entity.reset-all-attributes"))
-    }
-
-    fn get_equipment(
-        &mut self,
-        _self_: Resource<LivingEntity>,
-        _slot: EquipmentSlot,
-    ) -> wasmtime::Result<Option<Resource<ItemStack>>> {
-        Err(unsupported("living-entity.get-equipment"))
-    }
-
-    fn set_equipment(
-        &mut self,
-        _self_: Resource<LivingEntity>,
-        _slot: EquipmentSlot,
-        _stack: Option<Resource<ItemStack>>,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("living-entity.set-equipment"))
-    }
-
-    fn clear_equipment(&mut self, _self_: Resource<LivingEntity>) -> wasmtime::Result<()> {
-        Err(unsupported("living-entity.clear-equipment"))
-    }
-
-    fn get_age(&mut self, _self_: Resource<LivingEntity>) -> wasmtime::Result<i32> {
-        Err(unsupported("living-entity.get-age"))
-    }
-
-    fn set_age(&mut self, _self_: Resource<LivingEntity>, _age: i32) -> wasmtime::Result<()> {
-        Err(unsupported("living-entity.set-age"))
-    }
-
-    fn send_system_message(
-        &mut self,
-        _self_: Resource<LivingEntity>,
-        message: Resource<TextComponent>,
-    ) -> wasmtime::Result<()> {
-        self.texts.remove(message.rep());
-        Err(unsupported("living-entity.send-system-message"))
-    }
-
-    fn drop(&mut self, _rep: Resource<LivingEntity>) -> wasmtime::Result<()> {
-        Ok(())
-    }
-}
-
-impl HostMob for PluginState {
-    fn as_entity(&mut self, _self_: Resource<Mob>) -> wasmtime::Result<Resource<Entity>> {
-        Err(unsupported("mob.as-entity"))
-    }
-
-    fn as_living(&mut self, _self_: Resource<Mob>) -> wasmtime::Result<Resource<LivingEntity>> {
-        Err(unsupported("mob.as-living"))
-    }
-
-    fn add_ai_goal(
-        &mut self,
-        _self_: Resource<Mob>,
-        _priority: u8,
-        _goal: BuiltinAiGoal,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("mob.add-ai-goal"))
-    }
-
-    fn add_custom_ai_goal(
-        &mut self,
-        _self_: Resource<Mob>,
-        _priority: u8,
-        _goal_id: u32,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("mob.add-custom-ai-goal"))
-    }
-
-    fn clear_ai_goals(&mut self, _self_: Resource<Mob>) -> wasmtime::Result<()> {
-        Err(unsupported("mob.clear-ai-goals"))
-    }
-
-    fn set_ai_disabled(&mut self, _self_: Resource<Mob>, _disabled: bool) -> wasmtime::Result<()> {
-        Err(unsupported("mob.set-ai-disabled"))
-    }
-
-    fn is_ai_disabled(&mut self, _self_: Resource<Mob>) -> wasmtime::Result<bool> {
-        Err(unsupported("mob.is-ai-disabled"))
-    }
-
-    fn set_target(
-        &mut self,
-        _self_: Resource<Mob>,
-        _target: Option<Resource<Entity>>,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("mob.set-target"))
-    }
-
-    fn get_target(&mut self, _self_: Resource<Mob>) -> wasmtime::Result<Option<Resource<Entity>>> {
-        Err(unsupported("mob.get-target"))
-    }
-
-    fn navigate_to_pos(
-        &mut self,
-        _self_: Resource<Mob>,
-        _pos: (f64, f64, f64),
-        _speed: f64,
-    ) -> wasmtime::Result<bool> {
-        Err(unsupported("mob.navigate-to-pos"))
-    }
-
-    fn navigate_to_entity(
-        &mut self,
-        _self_: Resource<Mob>,
-        _target: Resource<Entity>,
-        _speed: f64,
-    ) -> wasmtime::Result<bool> {
-        Err(unsupported("mob.navigate-to-entity"))
-    }
-
-    fn stop_navigation(&mut self, _self_: Resource<Mob>) -> wasmtime::Result<()> {
-        Err(unsupported("mob.stop-navigation"))
-    }
-
-    fn is_navigating(&mut self, _self_: Resource<Mob>) -> wasmtime::Result<bool> {
-        Err(unsupported("mob.is-navigating"))
-    }
-
-    fn has_reached_destination(&mut self, _self_: Resource<Mob>) -> wasmtime::Result<bool> {
-        Err(unsupported("mob.has-reached-destination"))
-    }
-
-    fn set_navigation_speed(&mut self, _self_: Resource<Mob>, _speed: f64) -> wasmtime::Result<()> {
-        Err(unsupported("mob.set-navigation-speed"))
-    }
-
-    fn can_reach(
-        &mut self,
-        _self_: Resource<Mob>,
-        _pos: (f64, f64, f64),
-        _max_distance: f32,
-    ) -> wasmtime::Result<bool> {
-        Err(unsupported("mob.can-reach"))
-    }
-
-    fn set_pathfinding_malus(
-        &mut self,
-        _self_: Resource<Mob>,
-        _node_type: PathNodeType,
-        _malus: f32,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("mob.set-pathfinding-malus"))
-    }
-
-    fn get_pathfinding_malus(
-        &mut self,
-        _self_: Resource<Mob>,
-        _node_type: PathNodeType,
-    ) -> wasmtime::Result<f32> {
-        Err(unsupported("mob.get-pathfinding-malus"))
-    }
-
-    fn look_at(&mut self, _self_: Resource<Mob>, _pos: (f64, f64, f64)) -> wasmtime::Result<()> {
-        Err(unsupported("mob.look-at"))
-    }
-
-    fn look_at_entity(
-        &mut self,
-        _self_: Resource<Mob>,
-        _target: Resource<Entity>,
-    ) -> wasmtime::Result<()> {
-        Err(unsupported("mob.look-at-entity"))
-    }
-
-    fn get_mob_data(&mut self, _self_: Resource<Mob>) -> wasmtime::Result<MobData> {
-        Err(unsupported("mob.get-mob-data"))
-    }
-
-    fn set_mob_data(&mut self, _self_: Resource<Mob>, _data: MobData) -> wasmtime::Result<bool> {
-        Err(unsupported("mob.set-mob-data"))
-    }
-
-    fn set_freeze_ticks(&mut self, _self_: Resource<Mob>, _ticks: i32) -> wasmtime::Result<()> {
-        Err(unsupported("mob.set-freeze-ticks"))
-    }
-
-    fn get_freeze_ticks(&mut self, _self_: Resource<Mob>) -> wasmtime::Result<i32> {
-        Err(unsupported("mob.get-freeze-ticks"))
-    }
-
-    fn drop(&mut self, _rep: Resource<Mob>) -> wasmtime::Result<()> {
         Ok(())
     }
 }

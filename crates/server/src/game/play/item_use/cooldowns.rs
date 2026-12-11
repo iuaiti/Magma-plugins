@@ -53,13 +53,36 @@ impl Cooldowns {
         (remaining / duration).java_clamp(0.0, 1.0)
     }
 
+    pub fn remaining_ticks(&self, group: &str) -> i32 {
+        let Some(instance) = self.entries.get(&Group(group.to_owned())) else {
+            return 0;
+        };
+        (instance.end - self.tick_count).max(0)
+    }
+
+    pub fn progress_for_group(&self, group: &str) -> f32 {
+        let Some(instance) = self.entries.get(&Group(group.to_owned())) else {
+            return 0.0;
+        };
+        let duration = (instance.end - instance.start) as f32;
+        if duration <= 0.0 {
+            return 0.0;
+        }
+        let remaining = instance.end as f32 - self.tick_count as f32;
+        (remaining / duration).java_clamp(0.0, 1.0)
+    }
+
     pub fn add(&mut self, group: String, ticks: i32) -> Vec<u8> {
         let packet = play::cooldown(&group, ticks);
-        let instance = Instance {
-            start: self.tick_count,
-            end: self.tick_count + ticks,
-        };
-        self.entries.insert(Group(group), instance);
+        if ticks <= 0 {
+            self.entries.remove(&Group(group));
+        } else {
+            let instance = Instance {
+                start: self.tick_count,
+                end: self.tick_count + ticks,
+            };
+            self.entries.insert(Group(group), instance);
+        }
         packet
     }
 
