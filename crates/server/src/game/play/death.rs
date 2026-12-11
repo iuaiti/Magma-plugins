@@ -229,6 +229,7 @@ impl PlayListener {
     }
 
     pub fn remember_hurt_mob(&mut self, target: Option<i32>) {
+        self.stir();
         let age = self.timers.age;
         self.combat.last_hurt_mob = target.map(|id| (id, age));
     }

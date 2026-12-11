@@ -65,6 +65,7 @@ impl PlayListener {
         if from == OVERWORLD && to == NETHER {
             self.set_entered_nether(Some(self.movement.body.position));
         }
+        self.stir();
         self.level = transition.level;
         self.movement.relocate(commands, transition.position, transition.rotation, transition.relatives);
     }

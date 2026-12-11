@@ -145,3 +145,71 @@ pub fn log1p(x: f64) -> f64 {
     let r = z * (LP[0] + z * (LP[1] + z * (LP[2] + z * (LP[3] + z * (LP[4] + z * (LP[5] + z * LP[6]))))));
     if k == 0 { f - (hfsq - s * (hfsq + r)) } else { dk * LN2_HI - ((hfsq - (s * (hfsq + r) + (dk * LN2_LO + c))) - f) }
 }
+
+fn from_high(high: i32) -> f64 {
+    f64::from_bits(u64::from(high as u32) << 32)
+}
+
+pub fn hypot(x: f64, y: f64) -> f64 {
+    let (mut ha, mut hb) = (high(x) & 0x7fff_ffff, high(y) & 0x7fff_ffff);
+    let (mut a, mut b) = if hb > ha {
+        std::mem::swap(&mut ha, &mut hb);
+        (y, x)
+    } else {
+        (x, y)
+    };
+    a = with_high(a, ha);
+    b = with_high(b, hb);
+    if ha - hb > 0x03c0_0000 {
+        return a + b;
+    }
+    let mut k = 0;
+    if ha > 0x5f30_0000 {
+        if ha >= 0x7ff0_0000 {
+            let mut w = a + b;
+            if (ha & 0x000f_ffff) as u32 | low(a) == 0 {
+                w = a;
+            }
+            if (hb ^ 0x7ff0_0000) as u32 | low(b) == 0 {
+                w = b;
+            }
+            return w;
+        }
+        ha -= 0x2580_0000;
+        hb -= 0x2580_0000;
+        k += 600;
+        a = with_high(a, ha);
+        b = with_high(b, hb);
+    }
+    if hb < 0x20b0_0000 {
+        if hb <= 0x000f_ffff {
+            if hb as u32 | low(b) == 0 {
+                return a;
+            }
+            let t1 = from_high(0x7fd0_0000);
+            b *= t1;
+            a *= t1;
+            k -= 1022;
+        } else {
+            ha += 0x2580_0000;
+            hb += 0x2580_0000;
+            k -= 600;
+            a = with_high(a, ha);
+            b = with_high(b, hb);
+        }
+    }
+    let mut w = a - b;
+    if w > b {
+        let t1 = from_high(ha);
+        let t2 = a - t1;
+        w = (t1 * t1 - (b * (-b) - t2 * (a + t1))).sqrt();
+    } else {
+        a += a;
+        let y1 = from_high(hb);
+        let y2 = b - y1;
+        let t1 = from_high(ha + 0x0010_0000);
+        let t2 = a - t1;
+        w = (t1 * y1 - (w * (-w) - (t1 * y2 + t2 * b))).sqrt();
+    }
+    if k == 0 { w } else { with_high(1.0, high(1.0) + (k << 20)) * w }
+}

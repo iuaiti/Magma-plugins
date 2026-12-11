@@ -19,6 +19,8 @@ const PEACEFUL: u8 = 0;
 const GENERIC_SWIM: &str = "minecraft:entity.generic.swim";
 const SWIM_PITCH_SPREAD: f32 = 0.4;
 
+type Sighting = Option<(Onlookers, u32)>;
+
 struct Ticked {
     discarded: Vec<i32>,
     effects: Vec<Effect>,
@@ -38,7 +40,7 @@ impl Game {
         let order = self.entities[level].tick_order();
         let collidables = self.entities[level].of_kinds(|kind| boat::is_boat(kind) || super::minecart::is_minecart(kind) || [mob::SHULKER, mob::HAPPY_GHAST].contains(&calcite_data::entity_types()[kind].name)).next().is_some();
         self.entities[level].collidables = collidables;
-        let mut sighted: Option<(Onlookers, u32)> = None;
+        let mut sighted: Sighting = None;
         for id in order {
             if let Some(connection) = self.entities[level].player_connection(id) {
                 self.profiler.push("checkDespawn");
@@ -50,14 +52,7 @@ impl Game {
             if !runs && self.entities[level].player_passengers(id) == 0 {
                 continue;
             }
-            if sighted.as_ref().is_some_and(|(_, pulse)| *pulse != self.players_pulse()) {
-                sighted = None;
-            }
-            if sighted.is_none() {
-                self.place_players();
-            }
-            let pulse = self.players_pulse();
-            let (onlookers, _) = &*sighted.get_or_insert_with(|| (Onlookers { presences: self.presences(), glimpses: self.player_glimpses(level), pushees: self.player_pushees(level), keepers: self.player_keepers(level), strays: self.player_strays(level), veils: self.player_veils(level) }, pulse));
+            let onlookers = self.sight(level, &mut sighted);
             self.profiler.push("checkDespawn");
             let rest = self.rest_idle(level, id);
             let despawns = rest.is_none()
@@ -95,9 +90,9 @@ impl Game {
             }
             self.profiler.push("tick");
             self.profile_entity(level, id, "tickNonPassenger");
-            self.tick_one(level, id, onlookers, false);
+            self.tick_one(level, id, &mut sighted, false);
             self.profiler.pop();
-            self.tick_passengers(level, id, onlookers);
+            self.tick_passengers(level, id, &mut sighted);
             self.profiler.pop();
         }
         self.recompute_reshaped_paths(level);
@@ -124,7 +119,18 @@ impl Game {
         self.shared.world.levels[level].sitting_cats = cats;
     }
 
-    fn tick_passengers(&mut self, level: usize, vehicle: i32, onlookers: &Onlookers) {
+    fn sight<'s>(&mut self, level: usize, sighting: &'s mut Sighting) -> &'s Onlookers {
+        if sighting.as_ref().is_some_and(|(_, pulse)| *pulse != self.players_pulse()) {
+            *sighting = None;
+        }
+        if sighting.is_none() {
+            self.place_players();
+        }
+        let pulse = self.players_pulse();
+        &sighting.get_or_insert_with(|| (Onlookers { presences: self.presences(), glimpses: self.player_glimpses(level), pushees: self.player_pushees(level), keepers: self.player_keepers(level), strays: self.player_strays(level), veils: self.player_veils(level) }, pulse)).0
+    }
+
+    fn tick_passengers(&mut self, level: usize, vehicle: i32, sighting: &mut Sighting) {
         let passengers = self.entities[level].get(vehicle).map(|entity| entity.passengers.clone()).unwrap_or_default();
         for id in passengers {
             if let Some(connection) = self.entities[level].player_connection(id) {
@@ -142,7 +148,7 @@ impl Game {
                 continue;
             }
             self.profile_entity(level, id, "tickPassenger");
-            self.tick_one(level, id, onlookers, true);
+            self.tick_one(level, id, sighting, true);
             self.profiler.pop();
             let game_time = self.shared.world.levels[level].game_time();
             let seat = self.entities[level].get(id).map(|entity| entity.body.position);
@@ -151,7 +157,7 @@ impl Game {
                 self.update_entity_waypoint(level, id);
             }
             self.entities[level].follow_controlled_vehicle(id);
-            self.tick_passengers(level, id, onlookers);
+            self.tick_passengers(level, id, sighting);
         }
     }
 
@@ -161,7 +167,7 @@ impl Game {
         self.profiler.count(counter);
     }
 
-    fn tick_one(&mut self, level: usize, id: i32, onlookers: &Onlookers, riding: bool) {
+    fn tick_one(&mut self, level: usize, id: i32, sighting: &mut Sighting, riding: bool) {
         self.recompute_reshaped_paths(level);
         if !riding && self.tick_item_in_place(level, id) {
             return;
@@ -203,6 +209,7 @@ impl Game {
         let marks = if matches!(entity.behavior, Behavior::Projectile(_) | Behavior::Arrow(_) | Behavior::Hook(_)) { self.player_marks(level) } else { Vec::new() };
         let shooter = self.arrow_shooter(&entity);
         let experimental_carts = self.experimental_carts();
+        let onlookers = self.sight(level, sighting);
         let Game { entities, shared, scoreboard, .. } = self;
         let around = Around { onlookers, marks: &marks, shooter: shooter.as_ref(), board: scoreboard, rider, experimental_carts };
         let ticked = tick_entity(&mut entity, &mut entities[level], &mut shared.world, level, &around, entity_drops);
@@ -230,6 +237,7 @@ impl Game {
             {
                 self.mob_kinetic_charge(level, id, charge);
             }
+            let onlookers = self.sight(level, sighting);
             let Some(finished) = self.finish_paused_tick(level, id, onlookers, pause) else {
                 return;
             };
@@ -250,8 +258,9 @@ impl Game {
         if let Some(rest) = ticked.item_rest {
             self.finish_item_tick(level, id, &rest);
         }
-        self.push_from_boat(level, id, &onlookers.pushees);
-        self.push_from_cart(level, id, &onlookers.pushees);
+        let pushees = &self.sight(level, sighting).pushees;
+        self.push_from_boat(level, id, pushees);
+        self.push_from_cart(level, id, pushees);
         self.finish_cart_tick(level, id);
         self.keep_pearl_loaded(level, id, before);
     }

@@ -9,7 +9,6 @@ use calcite_protocol::play;
 
 
 use super::pickup::Toucher;
-use crate::game::portal_process::PortalUse;
 use crate::game::sleepers::Dormitory;
 use crate::game::entities::{Hearing, Reach};
 
@@ -123,16 +122,15 @@ impl PlayListener {
         }
     }
 
-    pub fn begin_tick(&mut self, commands: &Outbox, shared: &mut Shared, dormitory: Option<&mut Dormitory>) -> Option<PortalUse> {
+    pub fn begin_tick(&mut self, commands: &Outbox, shared: &mut Shared, dormitory: Option<&mut Dormitory>) {
         self.send_block_ack(commands);
         self.movement.begin_tick();
         if self.spectating_unloaded(shared, commands) {
-            return None;
+            return;
         }
         self.timers.tick_sleep(self.is_sleeping());
         self.tick_bed(dormitory, commands, shared);
         self.swinging.tick();
-        self.handle_portal(shared)
     }
 
     pub fn tick_connection(

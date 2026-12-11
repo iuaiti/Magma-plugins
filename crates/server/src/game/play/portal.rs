@@ -51,7 +51,7 @@ impl PlayListener {
         set_inside(&mut self.portaling.process, kind, pos);
     }
 
-    pub(super) fn handle_portal(&mut self, shared: &Shared) -> Option<PortalUse> {
+    pub(in crate::game) fn handle_portal(&mut self, shared: &Shared) -> Option<PortalUse> {
         if !self.movement.changing_dimension && self.timers.portal_cooldown > 0 {
             self.timers.portal_cooldown -= 1;
         }

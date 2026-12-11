@@ -1,6 +1,8 @@
 use calcite_protocol::Component;
 
-use super::entities::{Hearer, Outlets, Reach};
+use super::entities::pushing::Pushee;
+use super::entities::{Hearer, Outlets, Reach, Rival};
+use crate::physics::Aabb;
 use super::login::Verification;
 use super::play::{MapCarrier, PlayListener, Scores, Stage, StoreFacts};
 use super::sleepers::Dormitory;
@@ -46,7 +48,7 @@ impl Game {
             let mut packets = Vec::new();
             let mut others = Vec::new();
             let mut suggestions = None;
-            let mut portal = None;
+            let mut playing = false;
             let mut followups = Vec::new();
             let reason = match &mut peer.listener {
                 Listener::Login(_) => self.tick_login(id),
@@ -55,47 +57,30 @@ impl Game {
                 }
                 Listener::Play(player) => {
                     let mut dormitory = sleeper.take().map(|(level, mates)| Dormitory::new(&mut self.sleep_status[level], mates));
-                    portal = Some(player.begin_tick(&peer.commands, &mut self.shared, dormitory.as_mut()));
+                    player.begin_tick(&peer.commands, &mut self.shared, dormitory.as_mut());
+                    playing = true;
                     None
                 }
                 Listener::Gone => None,
             };
-            if let Some(portal) = portal {
-                if let Some(used) = portal {
-                    self.use_portal(id, used);
-                }
-                let Some(level) = self.player(id).map(PlayListener::level_index) else {
+            if playing {
+                let Some(mut prepared) = self.prepare_player_tick(id) else {
                     continue;
                 };
-                let obstacles = self.disk_obstacles(id);
-                let rivals = self.spin_rivals(id);
-                let pickables = self.brush_pickables(id);
-                let attackers = self.attackers(id);
-                if let Some(player) = self.player_mut(id) {
-                    player.set_attackers(attackers);
-                }
-                let pushees = self.player_pushees(level);
-                let colliders = self.player_colliders(id, None);
-                let brushing = self.player(id).is_some_and(|player| player.is_using_item() && player.holds_brush());
-                let store_facts = self.store_facts(id, None, brushing);
-                if let Some(player) = self.player_mut(id) {
-                    player.set_colliders(colliders);
-                    player.set_store_facts(store_facts);
-                    player.set_view_pickables(pickables);
-                }
                 let mut stage = Stage::Start;
                 let halfway = loop {
+                    let starting = matches!(stage, Stage::Start);
                     let next = {
                         let mut scores = Scores { board: &mut self.scoreboard, to_others: &mut others };
                         let Some(Peer { listener: Listener::Play(player), commands, .. }) = self.peers.get_mut(&id) else {
                             continue 'peers;
                         };
                         let mut reach = Reach {
-                            obstacles: &obstacles,
-                            rivals: &rivals,
-                            pushees: &pushees,
-                            entities: &mut self.entities[level],
-                            sight: &mut self.sights[level],
+                            obstacles: &prepared.obstacles,
+                            rivals: &prepared.rivals,
+                            pushees: &prepared.pushees,
+                            entities: &mut self.entities[prepared.level],
+                            sight: &mut self.sights[prepared.level],
                             outlets: &outlets,
                             hearers: &hearers,
                             carriers: &carriers,
@@ -110,7 +95,7 @@ impl Game {
                                 player.set_view_pickables(Vec::new());
                             }
                             self.kinetic_charge(id);
-                            self.send_level_events(level);
+                            self.send_level_events(prepared.level);
                         }
                         Stage::Rechecked(_) => {
                             if self.player(id).is_some_and(|player| player.lost_bed(&self.shared)) {
@@ -119,8 +104,23 @@ impl Game {
                         }
                         Stage::Start | Stage::Ticked(_) | Stage::Placed(_) | Stage::Equipped(_) => self.flush_enchanted(id),
                     }
+                    let used = match self.peers.get_mut(&id) {
+                        Some(Peer { listener: Listener::Play(player), .. }) if starting && matches!(next, Stage::Ticked(_)) => player.handle_portal(&self.shared),
+                        _ => None,
+                    };
+                    if let Some(used) = used {
+                        self.use_portal(id, used);
+                        let Some(moved) = self.prepare_player_tick(id) else {
+                            continue 'peers;
+                        };
+                        prepared = moved;
+                    }
                     stage = next;
                 };
+                let level = prepared.level;
+                let obstacles = prepared.obstacles;
+                let rivals = prepared.rivals;
+                let pushees = prepared.pushees;
                 if let Some(player) = self.player_mut(id) {
                     player.set_colliders(Vec::new());
                     player.set_store_facts(StoreFacts::default());
@@ -246,4 +246,32 @@ impl Game {
     fn in_world(&self, profile_id: u128) -> bool {
         self.in_game().any(|(_, player)| player.profile.id == profile_id)
     }
+
+    fn prepare_player_tick(&mut self, id: ConnectionId) -> Option<PlayerTickSetup> {
+        let level = self.player(id).map(PlayListener::level_index)?;
+        let obstacles = self.disk_obstacles(id);
+        let rivals = self.spin_rivals(id);
+        let pickables = self.brush_pickables(id);
+        let attackers = self.attackers(id);
+        if let Some(player) = self.player_mut(id) {
+            player.set_attackers(attackers);
+        }
+        let pushees = self.player_pushees(level);
+        let colliders = self.player_colliders(id, None);
+        let brushing = self.player(id).is_some_and(|player| player.is_using_item() && player.holds_brush());
+        let store_facts = self.store_facts(id, None, brushing);
+        if let Some(player) = self.player_mut(id) {
+            player.set_colliders(colliders);
+            player.set_store_facts(store_facts);
+            player.set_view_pickables(pickables);
+        }
+        Some(PlayerTickSetup { level, obstacles, rivals, pushees })
+    }
+}
+
+struct PlayerTickSetup {
+    level: usize,
+    obstacles: Vec<Aabb>,
+    rivals: Vec<Rival>,
+    pushees: Vec<Pushee>,
 }

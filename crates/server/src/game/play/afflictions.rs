@@ -51,7 +51,7 @@ impl PlayListener {
         if !can_be_affected(player_kind(), instance.effect) {
             return false;
         }
-        self.pulse = self.pulse.wrapping_add(1);
+        self.stir();
         let effect = instance.effect;
         let amplifier = instance.amplifier;
         let changed = match self.effects.get_mut(effect) {

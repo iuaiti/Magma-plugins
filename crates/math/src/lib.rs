@@ -36,7 +36,7 @@ pub fn log1p(x: f64) -> f64 {
 }
 
 pub fn hypot(x: f64, y: f64) -> f64 {
-    libm::hypot(x, y)
+    fdlibm::hypot(x, y)
 }
 
 pub fn cos_from_sin(sin: f32, angle: f32) -> f32 {

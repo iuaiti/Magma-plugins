@@ -14,6 +14,7 @@ impl PlayListener {
         if game_mode == self.game_mode {
             return false;
         }
+        self.stir();
         self.carried.set_previous_game_type(self.game_mode);
         self.game_mode = game_mode;
         self.abilities.update_for(game_mode);

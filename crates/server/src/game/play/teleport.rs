@@ -26,6 +26,7 @@ impl PlayListener {
     }
 
     pub fn teleport_as_passenger(&mut self, commands: &Outbox, change: [f64; 3], rotation: [f32; 2], relatives: Relatives) {
+        self.stir();
         self.movement.relocate(commands, change, rotation, relatives);
     }
 
@@ -66,6 +67,7 @@ impl PlayListener {
         (position, rotation, relatives): ([f64; 3], [f32; 2], Relatives),
         settle: bool,
     ) {
+        self.stir();
         let (change, rotation) = self.command_change((position, rotation, relatives), settle);
         if settle {
             self.movement.teleport_to(commands, change, rotation, relatives);

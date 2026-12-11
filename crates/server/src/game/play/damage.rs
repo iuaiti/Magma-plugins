@@ -145,8 +145,12 @@ impl PlayListener {
         self.pulse
     }
 
-    pub fn hurt(&mut self, source: &DamageSource, amount: f32, arena: &mut Arena) -> bool {
+    pub(in crate::game) fn stir(&mut self) {
         self.pulse = self.pulse.wrapping_add(1);
+    }
+
+    pub fn hurt(&mut self, source: &DamageSource, amount: f32, arena: &mut Arena) -> bool {
+        self.stir();
         if self.invulnerable_to(source, arena) {
             return false;
         }

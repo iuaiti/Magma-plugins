@@ -49,6 +49,7 @@ impl PlayListener {
     }
 
     pub fn board(&mut self, boarding: &Boarding, commands: &Outbox) {
+        self.stir();
         self.vehicle = Some(boarding.vehicle);
         self.movement.body.set_position(boarding.seat);
         let position = self.movement.body.position;
@@ -61,6 +62,7 @@ impl PlayListener {
 
     pub fn alight(&mut self, effects: &[i32], passengers: Vec<u8>, commands: &Outbox) -> Option<i32> {
         let vehicle = self.vehicle.take()?;
+        self.stir();
         self.movement.set_vehicle_movement(None);
         for effect in effects {
             send(commands, play::remove_mob_effect(vehicle, *effect));
@@ -129,10 +131,12 @@ impl PlayListener {
     }
 
     pub fn take_seat(&mut self, seat: [f64; 3]) {
+        self.stir();
         self.movement.body.set_position(seat);
     }
 
     pub fn dismount_to(&mut self, dismounted: &Dismounted<Pose>, commands: &Outbox) {
+        self.stir();
         if let Some(pose) = dismounted.pose {
             self.set_pose(pose);
         }
@@ -168,6 +172,7 @@ impl PlayListener {
     }
 
     pub fn finish_ride_tick(&mut self, seat: Option<[f64; 3]>, start: [f64; 3], vehicle_type: Option<usize>, commands: &Outbox, scores: &mut Scores) {
+        self.stir();
         if let Some(seat) = seat {
             self.movement.body.set_position(seat);
         }

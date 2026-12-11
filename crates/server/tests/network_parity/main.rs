@@ -142,6 +142,7 @@ mod smashing;
 mod enchantments;
 mod end_travel;
 mod gateways;
+mod portal_chimes;
 mod broken_stats;
 mod configuration_tasks;
 mod console;
@@ -3044,6 +3045,15 @@ const GROUPS: &[Group] = &[
         },
     },
     Group {
+        name: wild_mobs::HOP_GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[players::OPERATOR],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            wild_mobs::compare(&wild_mobs::HOP, vanilla, ours)
+        },
+    },
+    Group {
         name: wild_mobs::SPAWNING_GROUP,
         mode: Mode::Offline,
         whitelisted: &[players::OPERATOR],
@@ -4290,6 +4300,15 @@ const GROUPS: &[Group] = &[
             interaction::set_up(pair, portals::SETUP);
             let (vanilla, ours) = pair.addresses();
             portals::compare(vanilla, ours)
+        },
+    },
+    Group {
+        name: portal_chimes::GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[players::OPERATOR],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            portal_chimes::compare(vanilla, ours)
         },
     },
     Group {
