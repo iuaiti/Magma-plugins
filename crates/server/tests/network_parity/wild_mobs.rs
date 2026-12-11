@@ -128,6 +128,7 @@ pub const SIEGE_GROUP: &str = "wild-siege";
 pub const TRADER_GROUP: &str = "wild-trader";
 pub const PROTECTOR_GROUP: &str = "wild-protector";
 pub const SUMMON_GROUP: &str = "wild-summon";
+pub const STOMP_GROUP: &str = "wild-stomp";
 pub const SPAWNING_GROUP: &str = "wild-spawning";
 pub const LUSH_SPAWNING_GROUP: &str = "wild-lush-spawning";
 pub const NETHER_SPAWNING_GROUP: &str = "wild-nether-spawning";
@@ -148,7 +149,7 @@ pub struct Wild {
     script: Script,
 }
 
-pub const ALL: [&Wild; 103] = [&BEARS, &FOXES, &PANDAS, &CATS, &ENDERMEN, &SLIMES, &DROWNED, &RAIDERS, &UNDEAD, &FARM, &VILLAGE, &NETHER, &HERDS, &POND, &MEADOW, &SEA, &DARK, &RARE, &BRUTES, &SKY, &ODD, &WARDEN, &STEEDS, &SHELLS, &DEEP, &CASTERS, &CHORES, &WITHER, &WOLOLO, &RAID, &BEDTIME, &AMBUSH, &SUMMONERS, &FIRE, &GUSTS, &STARE, &ROAR, &DAYLIGHT, &SWARM, &FROST, &STATUES, &CUBS, &BERRIES, &CHARGE, &GOO, &BOARS, &HEALERS, &BLINK, &EGGS, &BELL, &VICTORY, &TRIDENT, &HOLD, &FADING, &TRUST, &SNEEZE, &GRUMPY, &LURE, &MIMIC, &BULLETS, &SHOULDER, &SPLIT, &CARAVAN, &CREEP, &SHY, &DREAD, &TOW, &VOLLEY, &BARTER, &BEG, &TONGUE, &SWOOP, &NAP, &HEXES, &GIFT, &HIVE, &RAM, &KILLER, &FLUTTER, &DIVE, &SNATCH, &FROGSPAWN, &MELEE, &DIG, &HEED, &SURFACE, &WORRIED, &STUCK, &PIKE, &CRAMPED, &HOP, &WINGS, &STRAFE, &SIEGE, &TRADER, &PROTECTOR, &SUMMON, &SPAWNING, &LUSH_SPAWNING, &NETHER_SPAWNING, &END_SPAWNING, &NOISE_SPAWNING, &NOISE_TICKS];
+pub const ALL: [&Wild; 104] = [&BEARS, &FOXES, &PANDAS, &CATS, &ENDERMEN, &SLIMES, &DROWNED, &RAIDERS, &UNDEAD, &FARM, &VILLAGE, &NETHER, &HERDS, &POND, &MEADOW, &SEA, &DARK, &RARE, &BRUTES, &SKY, &ODD, &WARDEN, &STEEDS, &SHELLS, &DEEP, &CASTERS, &CHORES, &WITHER, &WOLOLO, &RAID, &BEDTIME, &AMBUSH, &SUMMONERS, &FIRE, &GUSTS, &STARE, &ROAR, &DAYLIGHT, &SWARM, &FROST, &STATUES, &CUBS, &BERRIES, &CHARGE, &GOO, &BOARS, &HEALERS, &BLINK, &EGGS, &BELL, &VICTORY, &TRIDENT, &HOLD, &FADING, &TRUST, &SNEEZE, &GRUMPY, &LURE, &MIMIC, &BULLETS, &SHOULDER, &SPLIT, &CARAVAN, &CREEP, &SHY, &DREAD, &TOW, &VOLLEY, &BARTER, &BEG, &TONGUE, &SWOOP, &NAP, &HEXES, &GIFT, &HIVE, &RAM, &KILLER, &FLUTTER, &DIVE, &SNATCH, &FROGSPAWN, &MELEE, &DIG, &HEED, &SURFACE, &WORRIED, &STUCK, &PIKE, &CRAMPED, &HOP, &WINGS, &STRAFE, &SIEGE, &TRADER, &PROTECTOR, &SUMMON, &STOMP, &SPAWNING, &LUSH_SPAWNING, &NETHER_SPAWNING, &END_SPAWNING, &NOISE_SPAWNING, &NOISE_TICKS];
 
 pub const BEARS: Wild = Wild {
     group: BEARS_GROUP,
@@ -1745,6 +1746,40 @@ pub const SUMMON: Wild = Wild {
     ],
     script: |session| play_acts_killing(session, &SUMMON, SUMMON_ACTS, SUMMON_KILL),
 };
+
+pub const STOMP: Wild = Wild {
+    group: STOMP_GROUP,
+    scene: &[
+        "gamemode creative",
+        "time set midnight",
+        "difficulty normal",
+        "fill 9 -61 9 21 -56 21 minecraft:glass hollow",
+        "fill 10 -61 10 20 -61 20 minecraft:sand",
+        "setblock 17 -60 17 minecraft:turtle_egg[eggs=3]",
+        "setblock 12 -60 18 minecraft:turtle_egg[eggs=1]",
+        "setblock 18 -60 11 minecraft:turtle_egg[eggs=4]",
+    ],
+    masked: None,
+    mobs: &[r#"summon zombie 14.5 -60 14.5 {UUID:[I;9,9,112,1],PersistenceRequired:1b,Tags:["wild"]}"#],
+    looks: &[
+        "data get entity 00000009-0000-0009-0000-007000000001 Pos",
+        "execute if block 17 -60 17 minecraft:turtle_egg",
+        "execute if block 12 -60 18 minecraft:turtle_egg",
+        "execute if block 18 -60 11 minecraft:turtle_egg",
+    ],
+    script: |session| play_acts_killing(session, &STOMP, STOMP_ACTS, STOMP_KILL),
+};
+
+const STOMP_TICKS: u64 = 200;
+const STOMP_KILL: &[&str] = &["kill @e[tag=wild]", "fill 9 -61 9 21 -56 21 minecraft:air", "fill 9 -61 9 21 -61 21 minecraft:grass_block"];
+const STOMP_ACTS: &[Act] = &[
+    Act::Step(STOMP_TICKS),
+    Act::Run(STOMP.looks),
+    Act::Step(STOMP_TICKS),
+    Act::Run(STOMP.looks),
+    Act::Step(STOMP_TICKS),
+    Act::Run(STOMP.looks),
+];
 
 const WARNING_TICKS: u64 = 240;
 const SUMMON_KILL: &[&str] = &["kill @e[type=warden]", "setblock 16 -60 8 minecraft:air", "setblock 18 -60 8 minecraft:air"];
