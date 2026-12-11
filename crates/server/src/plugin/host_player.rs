@@ -292,8 +292,9 @@ impl Host for PluginState {
 }
 
 impl HostPlayer for PluginState {
-    fn as_entity(&mut self, _self_: Resource<Player>) -> wasmtime::Result<Resource<Entity>> {
-        Err(unsupported("player.as-entity"))
+    fn as_entity(&mut self, self_: Resource<Player>) -> wasmtime::Result<Resource<Entity>> {
+        let snap = self.player_snapshot_or_err(&self_)?;
+        Ok(self.push_entity(snap))
     }
 
     fn get_id(&mut self, self_: Resource<Player>) -> wasmtime::Result<Uuid> {
@@ -682,8 +683,10 @@ impl HostPlayer for PluginState {
         Err(unsupported("player.set-camera-entity-id"))
     }
 
-    fn get_camera_entity_id(&mut self, _self_: Resource<Player>) -> wasmtime::Result<u32> {
-        Err(unsupported("player.get-camera-entity-id"))
+    fn get_camera_entity_id(&mut self, self_: Resource<Player>) -> wasmtime::Result<u32> {
+        Ok(self
+            .require_player_state("player.get-camera-entity-id", &self_)?
+            .camera_entity_id)
     }
 
     fn reset_camera(&mut self, _self_: Resource<Player>) -> wasmtime::Result<()> {
@@ -2264,11 +2267,23 @@ impl HostJavaPlayer for PluginState {
 
     fn send_custom_payload(
         &mut self,
-        _self_: Resource<JavaPlayer>,
-        _channel: String,
-        _data: Vec<u8>,
+        self_: Resource<JavaPlayer>,
+        channel: String,
+        data: Vec<u8>,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("java-player.send-custom-payload"))
+        let conn_id = self.get_java_player(&self_)?.conn_id;
+        match self.require_live(
+            "java-player.send-custom-payload",
+            HostQuery::PlayerSendCustomPayload {
+                conn_id,
+                channel,
+                data,
+            },
+        )? {
+            HostReply::Result(Ok(())) | HostReply::Unit => Ok(()),
+            HostReply::Result(Err(msg)) => Err(wasmtime::format_err!("{msg}")),
+            other => Err(unexpected_reply("java-player.send-custom-payload", other)),
+        }
     }
 
     fn show_dialog(
@@ -2562,6 +2577,17 @@ mod tests {
             main_hand: 1,
             text_filtering: false,
             server_listing: true,
+            entity_id: 7,
+            camera_entity_id: 7,
+            head_yaw: 45.0,
+            eye_height: 1.62,
+            width: 0.6,
+            height: 1.8,
+            sneaking: false,
+            sprinting: false,
+            swimming: false,
+            invisible: false,
+            on_ground: true,
         }
     }
 

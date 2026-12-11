@@ -269,11 +269,7 @@ impl Game {
         id: ConnectionId,
         command: String,
     ) -> Option<String> {
-        if !self
-            .plugins
-            .as_ref()
-            .is_some_and(|client| client.has_event(EventType::PlayerCommandSendEvent))
-        {
+        if !self.plugin_has_event(EventType::PlayerCommandSendEvent) {
             return Some(command);
         }
         let Some(player) = self
@@ -294,6 +290,86 @@ impl Game {
             } if !cancelled => Some(command),
             _ => None,
         }
+    }
+
+    pub(super) fn on_plugin_player_custom_payload(
+        &mut self,
+        id: ConnectionId,
+        channel: String,
+        data: Vec<u8>,
+    ) {
+        if !self.plugin_has_event(EventType::PlayerCustomPayloadEvent) {
+            return;
+        }
+        let Some(player) = self
+            .player(id)
+            .map(|listener| self.player_snapshot_for(id, listener))
+        else {
+            return;
+        };
+        let mut event = PluginEvent::PlayerCustomPayload {
+            player,
+            channel,
+            data,
+        };
+        self.dispatch_plugin_event(&mut event);
+    }
+
+    pub(super) fn notify_plugin_entity_visibility(
+        &mut self,
+        viewer: ConnectionId,
+        entity_id: i32,
+        shown: bool,
+    ) {
+        if self.plugins.is_none() {
+            self.plugin_state
+                .pending_visibility_events
+                .push((viewer, entity_id, shown));
+            return;
+        }
+        let event_type = if shown {
+            EventType::PlayerShowEntityEvent
+        } else {
+            EventType::PlayerHideEntityEvent
+        };
+        if !self.plugin_has_event(event_type) {
+            return;
+        }
+        let Some(player) = self
+            .player(viewer)
+            .map(|listener| self.player_snapshot_for(viewer, listener))
+        else {
+            return;
+        };
+        let mut event = if shown {
+            PluginEvent::PlayerShowEntity {
+                player,
+                entity_id,
+                cancelled: false,
+            }
+        } else {
+            PluginEvent::PlayerHideEntity {
+                player,
+                entity_id,
+                cancelled: false,
+            }
+        };
+        self.dispatch_plugin_event(&mut event);
+    }
+
+    fn drain_pending_visibility_events(&mut self) {
+        if self.plugin_state.draining_visibility
+            || self.plugins.is_none()
+            || self.plugin_state.pending_visibility_events.is_empty()
+        {
+            return;
+        }
+        self.plugin_state.draining_visibility = true;
+        let events = std::mem::take(&mut self.plugin_state.pending_visibility_events);
+        for (viewer, entity_id, shown) in events {
+            self.notify_plugin_entity_visibility(viewer, entity_id, shown);
+        }
+        self.plugin_state.draining_visibility = false;
     }
 
     pub(super) fn on_plugin_server_command(&mut self, command: String) -> Option<String> {
@@ -606,6 +682,7 @@ impl Game {
         if self.apply_plugin_actions(plugin_id, actions) {
             self.broadcast_command_trees();
         }
+        self.drain_pending_visibility_events();
     }
 
     pub(in crate::game) fn execute_plugin_command(
@@ -655,15 +732,16 @@ impl Game {
         self.plugins = Some(client);
         self.sync_plugin_hooks();
 
-        let (result, actions) = match outcome {
-            Ok(pair) => pair,
+        let result = match self.finish_plugin_outcome(
+            binding.plugin_id,
+            outcome.recovery_actions,
+            outcome.result,
+        ) {
+            Ok(result) => result,
             Err(trap) => {
                 return Err(SyntaxError::new(Message::plain(Tag::String(trap))));
             }
         };
-        if self.apply_plugin_actions(binding.plugin_id, actions) {
-            self.broadcast_command_trees();
-        }
 
         match result {
             Ok(code) => Ok(code),
@@ -714,13 +792,11 @@ impl Game {
         self.plugins = Some(client);
         self.sync_plugin_hooks();
 
-        let (result, actions) = match outcome {
-            Ok(pair) => pair,
-            Err(_) => return Suggestions::empty(),
+        let Ok(result) =
+            self.finish_plugin_outcome(binding.plugin_id, outcome.recovery_actions, outcome.result)
+        else {
+            return Suggestions::empty();
         };
-        if self.apply_plugin_actions(binding.plugin_id, actions) {
-            self.broadcast_command_trees();
-        }
 
         let raw_start = usize::try_from(result.start)
             .unwrap_or(input.len())
@@ -826,6 +902,30 @@ impl Game {
         }
     }
 
+    fn finish_plugin_outcome<T>(
+        &mut self,
+        plugin_id: usize,
+        recovery_actions: Vec<(usize, Vec<HostAction>)>,
+        result: Result<(T, Vec<HostAction>), String>,
+    ) -> Result<T, String> {
+        let mut commands_changed = false;
+        for (recovered_id, actions) in recovery_actions {
+            commands_changed |= self.apply_plugin_actions(recovered_id, actions);
+        }
+        let out = match result {
+            Ok((value, actions)) => {
+                commands_changed |= self.apply_plugin_actions(plugin_id, actions);
+                Ok(value)
+            }
+            Err(trap) => Err(trap),
+        };
+        if commands_changed {
+            self.broadcast_command_trees();
+        }
+        self.drain_pending_visibility_events();
+        out
+    }
+
     fn apply_plugin_action_batches(&mut self, batches: Vec<(usize, Vec<HostAction>)>) {
         let mut commands_changed = false;
         for (plugin_id, actions) in batches {
@@ -834,6 +934,7 @@ impl Game {
         if commands_changed {
             self.broadcast_command_trees();
         }
+        self.drain_pending_visibility_events();
     }
 
     fn apply_plugin_actions(&mut self, plugin_id: usize, actions: Vec<HostAction>) -> bool {
@@ -1365,6 +1466,13 @@ impl Game {
                 };
                 self.dispatch_plugin_event(&mut event);
                 event.is_cancelled()
+            }
+            Serverbound::CustomPayload { channel, data } => {
+                if !self.plugin_has_event(EventType::PlayerCustomPayloadEvent) {
+                    return false;
+                }
+                self.on_plugin_player_custom_payload(id, channel.clone(), data.clone());
+                false
             }
             _ => false,
         }

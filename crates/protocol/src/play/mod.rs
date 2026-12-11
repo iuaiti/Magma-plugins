@@ -33,7 +33,7 @@ mod tracking;
 use calcite_data::packets::play::{clientbound, serverbound};
 
 use crate::component::Component;
-use crate::configuration::{ClientInformation, read_click_payload, read_client_information, read_custom_payload, read_resource_pack};
+use crate::configuration::{ClientInformation, read_click_payload, read_client_information, read_resource_pack};
 use crate::cookie;
 use crate::inbound::{self, PacketError, Table};
 use crate::reader::{DecodeError, MAX_STRING};
@@ -223,10 +223,15 @@ pub enum Serverbound {
         id: u128,
         action: i32,
     },
+    CustomPayload {
+        channel: String,
+        data: Vec<u8>,
+    },
     Ignored,
 }
 
 const GAME_MODE_COUNT: u8 = 4;
+const MAX_SERVERBOUND_CUSTOM_PAYLOAD: usize = 32_767;
 
 impl Serverbound {
     pub fn decode(body: &[u8]) -> Result<Serverbound, PacketError> {
@@ -329,8 +334,15 @@ impl Serverbound {
                 Ok(Serverbound::ResourcePack { id, action })
             }
             serverbound::CUSTOM_PAYLOAD => {
-                read_custom_payload(reader)?;
-                Ok(Serverbound::Ignored)
+                let channel = reader.identifier()?;
+                let data = reader.rest();
+                if data.len() > MAX_SERVERBOUND_CUSTOM_PAYLOAD {
+                    return Err(DecodeError::TooLarge);
+                }
+                Ok(Serverbound::CustomPayload {
+                    channel,
+                    data: data.to_vec(),
+                })
             }
             serverbound::PONG => {
                 reader.i32()?;

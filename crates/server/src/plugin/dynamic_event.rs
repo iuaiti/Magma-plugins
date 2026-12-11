@@ -8,10 +8,11 @@ use crate::plugin::bindings::generated::pumpkin::plugin::{
     event::{
         BlockBreakEventData, BlockPlaceEventData, Event, EventPriority, EventType, InteractAction,
         InventoryClickEventData, InventoryCloseEventData, InventoryOpenEventData,
-        PlayerChatEventData, PlayerCommandSendEventData, PlayerDropItemEventData,
-        PlayerGamemodeChangeEventData, PlayerInteractEventData, PlayerItemHeldEventData,
-        PlayerJoinEventData, PlayerLeaveEventData, PlayerMoveEventData,
-        PlayerResourcePackStatusEventData, PlayerSwapHandsEventData, PlayerTeleportEventData,
+        PlayerChatEventData, PlayerCommandSendEventData, PlayerCustomPayloadEventData,
+        PlayerDropItemEventData, PlayerGamemodeChangeEventData, PlayerHideEntityEventData,
+        PlayerInteractEventData, PlayerItemHeldEventData, PlayerJoinEventData,
+        PlayerLeaveEventData, PlayerMoveEventData, PlayerResourcePackStatusEventData,
+        PlayerShowEntityEventData, PlayerSwapHandsEventData, PlayerTeleportEventData,
         PlayerToggleFlightEventData, PlayerToggleSneakEventData, PlayerToggleSprintEventData,
         ServerBroadcastEventData, ServerCommandEventData, ServerTickEndEventData,
         ServerTickStartEventData,
@@ -175,6 +176,21 @@ pub enum PluginEvent {
         status: String,
         cancelled: bool,
     },
+    PlayerCustomPayload {
+        player: PlayerSnapshot,
+        channel: String,
+        data: Vec<u8>,
+    },
+    PlayerHideEntity {
+        player: PlayerSnapshot,
+        entity_id: i32,
+        cancelled: bool,
+    },
+    PlayerShowEntity {
+        player: PlayerSnapshot,
+        entity_id: i32,
+        cancelled: bool,
+    },
 }
 
 impl PluginEvent {
@@ -204,6 +220,9 @@ impl PluginEvent {
             Self::PlayerToggleSprint { .. } => EventType::PlayerToggleSprintEvent,
             Self::PlayerToggleFlight { .. } => EventType::PlayerToggleFlightEvent,
             Self::PlayerResourcePackStatus { .. } => EventType::PlayerResourcePackStatusEvent,
+            Self::PlayerCustomPayload { .. } => EventType::PlayerCustomPayloadEvent,
+            Self::PlayerHideEntity { .. } => EventType::PlayerHideEntityEvent,
+            Self::PlayerShowEntity { .. } => EventType::PlayerShowEntityEvent,
         }
     }
 
@@ -211,7 +230,8 @@ impl PluginEvent {
         match self {
             Self::ServerTickStart { .. }
             | Self::ServerTickEnd { .. }
-            | Self::InventoryClose { .. } => false,
+            | Self::InventoryClose { .. }
+            | Self::PlayerCustomPayload { .. } => false,
             Self::PlayerJoin { cancelled, .. }
             | Self::PlayerLeave { cancelled, .. }
             | Self::PlayerChat { cancelled, .. }
@@ -232,7 +252,9 @@ impl PluginEvent {
             | Self::PlayerToggleSneak { cancelled, .. }
             | Self::PlayerToggleSprint { cancelled, .. }
             | Self::PlayerToggleFlight { cancelled, .. }
-            | Self::PlayerResourcePackStatus { cancelled, .. } => *cancelled,
+            | Self::PlayerResourcePackStatus { cancelled, .. }
+            | Self::PlayerHideEntity { cancelled, .. }
+            | Self::PlayerShowEntity { cancelled, .. } => *cancelled,
         }
     }
 
@@ -262,6 +284,9 @@ impl PluginEvent {
             Self::PlayerToggleSprint { .. } => "player-toggle-sprint-event",
             Self::PlayerToggleFlight { .. } => "player-toggle-flight-event",
             Self::PlayerResourcePackStatus { .. } => "player-resource-pack-status-event",
+            Self::PlayerCustomPayload { .. } => "player-custom-payload-event",
+            Self::PlayerHideEntity { .. } => "player-hide-entity-event",
+            Self::PlayerShowEntity { .. } => "player-show-entity-event",
         }
     }
 
@@ -529,6 +554,33 @@ impl PluginEvent {
                 status: status.clone(),
                 cancelled: *cancelled,
             }),
+            Self::PlayerCustomPayload {
+                player,
+                channel,
+                data,
+            } => Event::PlayerCustomPayloadEvent(PlayerCustomPayloadEventData {
+                player: state.push_player(player.clone()),
+                channel: channel.clone(),
+                data: data.clone(),
+            }),
+            Self::PlayerHideEntity {
+                player,
+                entity_id,
+                cancelled,
+            } => Event::PlayerHideEntityEvent(PlayerHideEntityEventData {
+                player: state.push_player(player.clone()),
+                entity_id: *entity_id,
+                cancelled: *cancelled,
+            }),
+            Self::PlayerShowEntity {
+                player,
+                entity_id,
+                cancelled,
+            } => Event::PlayerShowEntityEvent(PlayerShowEntityEventData {
+                player: state.push_player(player.clone()),
+                entity_id: *entity_id,
+                cancelled: *cancelled,
+            }),
         }
     }
 
@@ -785,6 +837,21 @@ impl PluginEvent {
                     *cancelled = data.cancelled;
                 }
             }
+            (Self::PlayerCustomPayload { .. }, Event::PlayerCustomPayloadEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+            }
+            (Self::PlayerHideEntity { cancelled, .. }, Event::PlayerHideEntityEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+                if apply_changes {
+                    *cancelled = data.cancelled;
+                }
+            }
+            (Self::PlayerShowEntity { cancelled, .. }, Event::PlayerShowEntityEvent(data)) => {
+                let _ = state.players.remove(data.player.rep());
+                if apply_changes {
+                    *cancelled = data.cancelled;
+                }
+            }
             _ => {}
         }
     }
@@ -865,6 +932,9 @@ pub(crate) fn is_supported_event_type(ty: EventType) -> bool {
             | EventType::PlayerToggleSprintEvent
             | EventType::PlayerToggleFlightEvent
             | EventType::PlayerResourcePackStatusEvent
+            | EventType::PlayerCustomPayloadEvent
+            | EventType::PlayerHideEntityEvent
+            | EventType::PlayerShowEntityEvent
     )
 }
 
@@ -1250,6 +1320,32 @@ fn build_dynamic_event_val(
             ("status".to_owned(), Val::String(status.clone())),
             ("cancelled".to_owned(), Val::Bool(*cancelled)),
         ]),
+        PluginEvent::PlayerCustomPayload {
+            player,
+            channel,
+            data,
+        } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            ("channel".to_owned(), Val::String(channel.clone())),
+            (
+                "data".to_owned(),
+                Val::List(data.iter().copied().map(Val::U8).collect()),
+            ),
+        ]),
+        PluginEvent::PlayerHideEntity {
+            player,
+            entity_id,
+            cancelled,
+        }
+        | PluginEvent::PlayerShowEntity {
+            player,
+            entity_id,
+            cancelled,
+        } => Val::Record(vec![
+            ("player".to_owned(), push_player_val(store, player)?),
+            ("entity-id".to_owned(), Val::S32(*entity_id)),
+            ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
     };
     Ok(Val::Variant(case_name, Some(Box::new(payload))))
 }
@@ -1609,7 +1705,7 @@ fn apply_dynamic_result(
             }
             drop_val_resources(Val::Record(fields), store);
         }
-        PluginEvent::InventoryClose { .. } => {
+        PluginEvent::InventoryClose { .. } | PluginEvent::PlayerCustomPayload { .. } => {
             drop_val_resources(Val::Record(fields), store);
         }
         PluginEvent::InventoryClick { cancelled, .. }
@@ -1620,7 +1716,9 @@ fn apply_dynamic_result(
         | PluginEvent::PlayerToggleSneak { cancelled, .. }
         | PluginEvent::PlayerToggleSprint { cancelled, .. }
         | PluginEvent::PlayerToggleFlight { cancelled, .. }
-        | PluginEvent::PlayerResourcePackStatus { cancelled, .. } => {
+        | PluginEvent::PlayerResourcePackStatus { cancelled, .. }
+        | PluginEvent::PlayerHideEntity { cancelled, .. }
+        | PluginEvent::PlayerShowEntity { cancelled, .. } => {
             if let Some(Val::Bool(c)) = find_field(&fields, "cancelled") {
                 *cancelled = *c;
             }
@@ -1732,6 +1830,9 @@ mod tests {
         assert!(is_supported_event_type(
             EventType::PlayerResourcePackStatusEvent
         ));
+        assert!(is_supported_event_type(EventType::PlayerCustomPayloadEvent));
+        assert!(is_supported_event_type(EventType::PlayerHideEntityEvent));
+        assert!(is_supported_event_type(EventType::PlayerShowEntityEvent));
         assert!(!is_supported_event_type(EventType::LightningStrikeEvent));
     }
 
@@ -1987,5 +2088,81 @@ mod tests {
 
         assert!(store.data_mut().players.remove(0).is_none());
         assert!(store.data_mut().item_stacks.remove(0).is_none());
+    }
+
+    #[test]
+    fn phase4_2_voice_chat_events_roundtrip_and_slab_cleanup() {
+        let mut config = wasmtime::Config::new();
+        config.wasm_component_model(true);
+        let engine = wasmtime::Engine::new(&config).expect("wasmtime engine");
+        let state = PluginState::new(
+            "evt_voice".to_owned(),
+            None,
+            Default::default(),
+            false,
+            IpcRouter::default(),
+            None,
+        )
+        .expect("PluginState");
+        let mut store = Store::new(&engine, state);
+
+        let mut payload_evt = PluginEvent::PlayerCustomPayload {
+            player: test_player("Alice"),
+            channel: "voicechat:secret".to_owned(),
+            data: vec![1, 2, 3, 4],
+        };
+        let built_payload = payload_evt.build_typed(store.data_mut());
+        let Event::PlayerCustomPayloadEvent(payload_data) = built_payload else {
+            panic!("expected PlayerCustomPayloadEvent");
+        };
+        assert_eq!(payload_data.channel, "voicechat:secret");
+        assert_eq!(payload_data.data, vec![1, 2, 3, 4]);
+        payload_evt.apply_typed_result(
+            store.data_mut(),
+            Event::PlayerCustomPayloadEvent(payload_data),
+            true,
+        );
+        assert!(!payload_evt.is_cancelled());
+
+        let dyn_payload = build_dynamic_event_val(&mut store, &payload_evt).expect("dyn payload");
+        apply_dynamic_result(&mut payload_evt, dyn_payload, &mut store, true);
+        assert!(!payload_evt.is_cancelled());
+
+        let mut hide_evt = PluginEvent::PlayerHideEntity {
+            player: test_player("Alice"),
+            entity_id: 99,
+            cancelled: false,
+        };
+        let built_hide = hide_evt.build_typed(store.data_mut());
+        let Event::PlayerHideEntityEvent(mut hide_data) = built_hide else {
+            panic!("expected PlayerHideEntityEvent");
+        };
+        assert_eq!(hide_data.entity_id, 99);
+        hide_data.cancelled = true;
+        hide_evt.apply_typed_result(
+            store.data_mut(),
+            Event::PlayerHideEntityEvent(hide_data),
+            true,
+        );
+        assert!(hide_evt.is_cancelled());
+
+        let mut show_evt = PluginEvent::PlayerShowEntity {
+            player: test_player("Bob"),
+            entity_id: 100,
+            cancelled: false,
+        };
+        let dyn_show = Val::Variant(
+            "player-show-entity-event".to_owned(),
+            Some(Box::new(Val::Record(vec![(
+                "cancelled".to_owned(),
+                Val::Bool(true),
+            )]))),
+        );
+        apply_dynamic_result(&mut show_evt, dyn_show, &mut store, true);
+        assert!(show_evt.is_cancelled());
+
+        let rebuilt_show = build_dynamic_event_val(&mut store, &show_evt).expect("dyn show");
+        apply_dynamic_result(&mut show_evt, rebuilt_show, &mut store, false);
+        assert!(store.data_mut().players.remove(0).is_none());
     }
 }

@@ -550,6 +550,14 @@ impl PlayListener {
         self.abilities.flying()
     }
 
+    pub(in crate::game) fn is_invisible(&self) -> bool {
+        self.entity_data.invisible()
+    }
+
+    pub(in crate::game) fn is_on_ground(&self) -> bool {
+        self.movement.body.on_ground
+    }
+
     pub(in crate::game) fn sync_all_inventory(&mut self, commands: &Outbox, shared: &Shared) {
         self.send_all_inventory_data(commands, shared);
     }

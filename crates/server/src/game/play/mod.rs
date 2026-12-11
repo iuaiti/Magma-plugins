@@ -661,7 +661,10 @@ impl PlayListener {
                 Some(reason) => Err(reason),
                 None => Ok(Moved::Stayed),
             },
-            Serverbound::PingRequest(_) | Serverbound::CookieResponse | Serverbound::Ignored => Ok(Moved::Stayed),
+            Serverbound::PingRequest(_)
+            | Serverbound::CookieResponse
+            | Serverbound::CustomPayload { .. }
+            | Serverbound::Ignored => Ok(Moved::Stayed),
         };
         if matches!(moved, Ok(Moved::Stayed)) {
             self.land_pending(&mut Grounds { commands, shared, scores, obstacles });

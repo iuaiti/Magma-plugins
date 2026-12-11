@@ -447,12 +447,23 @@ impl PluginState {
 
 impl HostConsumedArgs for PluginState {
     fn get_value(&mut self, self_: Resource<ConsumedArgs>, key: String) -> wasmtime::Result<Arg> {
-        let value = self
+        let map = self
             .consumed_args
             .get(self_.rep())
-            .and_then(|map| map.get(&key))
+            .ok_or_else(|| wasmtime::format_err!("stale consumed-args handle"))?;
+        let Some(value) = map
+            .get(&key)
+            .or_else(|| {
+                map.iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(&key))
+                    .map(|(_, v)| v)
+            })
             .cloned()
-            .ok_or_else(|| wasmtime::format_err!("missing consumed command argument '{key}'"))?;
+        else {
+            // Pumpkin plugins pass omitted optional arguments as absent keys rather than
+            // sentinel values; return an empty simple string so handlers fallback cleanly.
+            return Ok(Arg::Simple(String::new()));
+        };
 
         Ok(match value {
             PluginCommandArgValue::String(s) => Arg::Simple(s),

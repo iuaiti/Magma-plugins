@@ -26,7 +26,7 @@ use crate::plugin::bindings::generated::pumpkin::plugin::{
     player::{JavaPlayer, Player},
     scoreboard::{BedrockScoreboard, Scoreboard},
     server::{BanManager, WhitelistManager},
-    world::{World, WorldBorder},
+    world::{Entity, World, WorldBorder},
 };
 use crate::plugin::bridge::{HostBridge, HostQuery, HostReply};
 use crate::plugin::host_text::PluginText;
@@ -461,6 +461,7 @@ pub struct PluginState {
     pub consumed_args: Slab<HashMap<String, PluginCommandArgValue>>,
     pub players: Slab<PlayerSnapshot>,
     pub java_players: Slab<PlayerSnapshot>,
+    pub entities: Slab<PlayerSnapshot>,
     pub worlds: Slab<WorldHandle>,
     pub world_borders: Slab<usize>,
     pub scoreboards: Slab<ScoreboardTarget>,
@@ -528,6 +529,7 @@ impl PluginState {
             consumed_args: Slab::default(),
             players: Slab::default(),
             java_players: Slab::default(),
+            entities: Slab::default(),
             worlds: Slab::default(),
             world_borders: Slab::default(),
             scoreboards: Slab::default(),
@@ -621,6 +623,16 @@ impl PluginState {
         self.java_players
             .get(player.rep())
             .ok_or_else(|| wasmtime::format_err!("stale java-player handle"))
+    }
+
+    pub fn push_entity(&mut self, player: PlayerSnapshot) -> Resource<Entity> {
+        Resource::new_own(self.entities.insert(player))
+    }
+
+    pub fn get_entity(&self, entity: &Resource<Entity>) -> wasmtime::Result<&PlayerSnapshot> {
+        self.entities
+            .get(entity.rep())
+            .ok_or_else(|| wasmtime::format_err!("stale entity handle"))
     }
 
     pub fn push_scoreboard(&mut self, target: ScoreboardTarget) -> Resource<Scoreboard> {

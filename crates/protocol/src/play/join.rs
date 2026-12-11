@@ -390,3 +390,15 @@ pub fn server_links(links: &[(ServerLinkLabel<'_>, &str)]) -> Result<Vec<u8>, En
     }
     Ok(packet.finish())
 }
+
+pub const MAX_CLIENTBOUND_CUSTOM_PAYLOAD: usize = 1_048_576;
+
+pub fn custom_payload(channel: &str, data: &[u8]) -> Result<Vec<u8>, EncodeError> {
+    if data.len() > MAX_CLIENTBOUND_CUSTOM_PAYLOAD {
+        return Err(EncodeError::FrameTooLarge);
+    }
+    let mut packet = PacketWriter::new(clientbound::CUSTOM_PAYLOAD);
+    packet.utf(channel, MAX_STRING)?;
+    packet.bytes(data);
+    Ok(packet.finish())
+}

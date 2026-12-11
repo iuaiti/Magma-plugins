@@ -354,30 +354,35 @@ fn unknown_import_traps_legibly_without_crashing() {
             snapshot: snapshot.clone(),
             current_tick: 1,
         })
-        .err()
-        .expect("/traptest must trap on unimplemented ipc import");
+        .expect_err("/traptest must trap on unimplemented ipc import");
     assert!(
         err.contains("send-ipc-message") || err.contains("ipc"),
         "trap message should name unimplemented import, got: {err}"
     );
 
-    // Wasmtime poisons a component instance once it traps, so the host disables
-    // only the trapped instance cleanly without crashing or blocking sibling plugins.
-    let followup_err = host
-        .execute_command(CommandExecutionRequest {
-            plugin_id: trapping_id,
-            command_id: trap_binding.command_id,
-            sender: console_sender(),
-            args: HashMap::new(),
-            snapshot: snapshot.clone(),
-            current_tick: 2,
-        })
-        .err()
-        .expect("re-entering a trapped plugin instance should be rejected as unloaded");
-    assert!(
-        followup_err.contains("unloaded"),
-        "expected disabled/unloaded error after trap, got: {followup_err}"
-    );
+    // A command trap drops and re-instantiates only the poisoned store cleanly
+    // instead of disabling the entire plugin; recovery re-runs on-load and keeps
+    // both the recovered plugin and sibling plugins functional.
+    assert_eq!(host.active_plugins().len(), 2);
+    let recovery = host.take_recovery_actions();
+    assert_eq!(recovery.len(), 1);
+    assert_eq!(recovery[0].0, trapping_id);
+    let mut recovered_hello_cmd_id = None;
+    for (recovered_id, actions) in recovery {
+        for action in actions {
+            if let HostAction::RegisterCommand { spec, permission } = action {
+                if spec.names.iter().any(|n| n == "hello") {
+                    for child in &spec.children {
+                        if let Some(id) = child.execute_handler_id {
+                            recovered_hello_cmd_id = Some(id);
+                        }
+                    }
+                }
+                register_spec_in_commands(&mut commands, recovered_id, &spec, &permission);
+            }
+        }
+    }
+    let recovered_cmd_id = recovered_hello_cmd_id.expect("recovery re-registered /hello <name>");
 
     let name_node = commands
         .tree
@@ -386,26 +391,31 @@ fn unknown_import_traps_legibly_without_crashing() {
     let hello_binding = commands
         .plugin_executor(name_node)
         .expect("/hello <name> has executor");
-    let mut args = HashMap::new();
-    args.insert(
-        "name".to_owned(),
-        PluginCommandArgValue::String("Bob".to_owned()),
-    );
-    let (ok_res, ok_actions) = host
-        .execute_command(CommandExecutionRequest {
-            plugin_id: hello_binding.plugin_id,
-            command_id: hello_binding.command_id,
-            sender: console_sender(),
-            args,
-            snapshot,
-            current_tick: 2,
-        })
-        .expect("sibling plugin instance should still run");
-    assert_eq!(ok_res.ok(), Some(1));
-    assert!(ok_actions.iter().any(|action| match action {
-        HostAction::SendToSender { message, .. } => plain_text(message) == "Hello, Bob!",
-        _ => false,
-    }));
+    for (plugin_id, command_id) in [
+        (trapping_id, recovered_cmd_id),
+        (healthy_id, hello_binding.command_id),
+    ] {
+        let mut args = HashMap::new();
+        args.insert(
+            "name".to_owned(),
+            PluginCommandArgValue::String("Bob".to_owned()),
+        );
+        let (ok_res, ok_actions) = host
+            .execute_command(CommandExecutionRequest {
+                plugin_id,
+                command_id,
+                sender: console_sender(),
+                args,
+                snapshot: snapshot.clone(),
+                current_tick: 2,
+            })
+            .expect("recovered and sibling plugin instances should still run");
+        assert_eq!(ok_res.ok(), Some(1));
+        assert!(ok_actions.iter().any(|action| match action {
+            HostAction::SendToSender { message, .. } => plain_text(message) == "Hello, Bob!",
+            _ => false,
+        }));
+    }
 }
 
 fn decode_wire_command_tree(bytes: &[u8]) -> Vec<String> {
@@ -577,6 +587,9 @@ fn builtin_plugin_command_parses_encodes_and_excludes_trapped_plugins() {
         current_tick: 1,
     });
     assert!(trapped.is_err());
+    assert_eq!(host.active_plugins().len(), 2);
+
+    host.disable_for_test(trapping_id);
     assert_eq!(host.active_plugins().len(), 1);
 }
 
@@ -1881,6 +1894,17 @@ fn phase4_2_inventory_player_inventory_and_gui_host_roundtrip() {
                     main_hand: 1,
                     text_filtering: false,
                     server_listing: true,
+                    entity_id: 1,
+                    camera_entity_id: 1,
+                    head_yaw: 0.0,
+                    eye_height: 1.62,
+                    width: 0.6,
+                    height: 1.8,
+                    sneaking: false,
+                    sprinting: false,
+                    swimming: false,
+                    invisible: false,
+                    on_ground: true,
                 })))
             }
             HostQuery::PlayerGetEquip { slot, .. } => {
@@ -2523,4 +2547,347 @@ fn phase4_2_virtual_gui_anti_dupe_and_item_conservation() {
         count_all(&top, &player, &offhand, &carried, &dropped, emerald),
         18
     );
+}
+
+#[test]
+fn uuid_generate_parse_and_to_string() {
+    use crate::plugin::IpcRouter;
+    use crate::plugin::bindings::generated::pumpkin::plugin::uuid::{Host as HostUuid, Uuid};
+    use crate::plugin::state::PluginState;
+
+    let mut state = PluginState::new(
+        "uuid_test".to_owned(),
+        None,
+        test_snapshot(Vec::new()),
+        false,
+        IpcRouter::default(),
+        None,
+    )
+    .expect("create PluginState");
+
+    let first = HostUuid::generate(&mut state).expect("generate first uuid");
+    let second = HostUuid::generate(&mut state).expect("generate second uuid");
+    assert_ne!((first.high, first.low), (second.high, second.low));
+    assert_eq!((first.high >> 12) & 0x0f, 4);
+    assert_eq!((first.low >> 62) & 0x03, 2);
+
+    let first_str = HostUuid::to_string(&mut state, first).expect("to_string");
+    assert_eq!(first_str.len(), 36);
+    let reparsed = HostUuid::parse(&mut state, first_str)
+        .expect("parse formatted")
+        .expect("valid uuid");
+    assert_eq!((reparsed.high, reparsed.low), (first.high, first.low));
+
+    let compact = HostUuid::parse(&mut state, "0123456789ABCDEF0123456789abcdef".to_owned())
+        .expect("parse compact")
+        .expect("valid compact uuid");
+    assert_eq!(
+        HostUuid::to_string(&mut state, compact).expect("format compact"),
+        "01234567-89ab-cdef-0123-456789abcdef"
+    );
+
+    assert!(
+        HostUuid::parse(&mut state, "not-a-uuid".to_owned())
+            .expect("parse invalid")
+            .is_none()
+    );
+    assert!(
+        HostUuid::parse(&mut state, "0123456789abcdef0123456789abcdef0".to_owned())
+            .expect("parse bad len")
+            .is_none()
+    );
+
+    let sample = Uuid { high: 0, low: 1 };
+    assert_eq!(
+        HostUuid::to_string(&mut state, sample).expect("format nil+1"),
+        "00000000-0000-0000-0000-000000000001"
+    );
+}
+
+#[test]
+fn consumed_args_optional_and_case_insensitive() {
+    use wasmtime::component::Resource;
+
+    use crate::plugin::IpcRouter;
+    use crate::plugin::bindings::generated::pumpkin::plugin::command::{Arg, HostConsumedArgs};
+    use crate::plugin::state::PluginState;
+
+    let mut state = PluginState::new(
+        "args_test".to_owned(),
+        None,
+        test_snapshot(Vec::new()),
+        false,
+        IpcRouter::default(),
+        None,
+    )
+    .expect("create PluginState");
+
+    let mut args = HashMap::new();
+    args.insert(
+        "home_name".to_owned(),
+        PluginCommandArgValue::String("base".to_owned()),
+    );
+    let handle = state.push_consumed_args(args);
+
+    let exact = HostConsumedArgs::get_value(
+        &mut state,
+        Resource::new_borrow(handle.rep()),
+        "home_name".to_owned(),
+    )
+    .expect("exact key lookup");
+    assert!(matches!(exact, Arg::Simple(ref s) if s == "base"));
+
+    let ci = HostConsumedArgs::get_value(
+        &mut state,
+        Resource::new_borrow(handle.rep()),
+        "HOME_NAME".to_owned(),
+    )
+    .expect("case-insensitive lookup");
+    assert!(matches!(ci, Arg::Simple(ref s) if s == "base"));
+
+    let omitted = HostConsumedArgs::get_value(
+        &mut state,
+        Resource::new_borrow(handle.rep()),
+        "OPTIONAL".to_owned(),
+    )
+    .expect("omitted optional arg returns empty simple string");
+    assert!(matches!(omitted, Arg::Simple(ref s) if s.is_empty()));
+
+    HostConsumedArgs::drop(&mut state, handle).expect("drop consumed args");
+    assert!(
+        HostConsumedArgs::get_value(&mut state, Resource::new_borrow(0), "HOME_NAME".to_owned())
+            .is_err()
+    );
+}
+
+#[test]
+fn voice_chat_custom_payload_camera_entity_and_events() {
+    use std::sync::{Arc, Mutex};
+
+    use calcite_data::packets::play::{clientbound, serverbound};
+    use calcite_protocol::PacketWriter;
+    use calcite_protocol::play::{self, Serverbound};
+    use wasmtime::component::Resource;
+
+    use crate::plugin::IpcRouter;
+    use crate::plugin::bindings::generated::pumpkin::plugin::entity_types::EntityType;
+    use crate::plugin::bindings::generated::pumpkin::plugin::player::{HostJavaPlayer, HostPlayer};
+    use crate::plugin::bindings::generated::pumpkin::plugin::world::{HostEntity, HostWorld};
+    use crate::plugin::bridge::{HostBridge, LivePlayerState};
+    use crate::plugin::state::PluginState;
+
+    let encoded = play::custom_payload("voicechat:secret", &[1, 2, 3, 4]).expect("encode payload");
+    let mut reader = Reader::new(&encoded);
+    assert_eq!(
+        reader.varint().expect("packet id"),
+        clientbound::CUSTOM_PAYLOAD
+    );
+    assert_eq!(reader.utf(32_767).expect("channel"), "voicechat:secret");
+    assert_eq!(reader.rest(), &[1, 2, 3, 4]);
+    assert!(play::custom_payload("voicechat:secret", &vec![0u8; 1_048_577]).is_err());
+
+    let mut inbound_writer = PacketWriter::new(serverbound::CUSTOM_PAYLOAD);
+    inbound_writer
+        .utf("voicechat:handshake", 32_767)
+        .expect("channel")
+        .bytes(&[9, 8, 7]);
+    let inbound_bytes = inbound_writer.finish();
+    let decoded = Serverbound::decode(&inbound_bytes).expect("decode Serverbound::CustomPayload");
+    assert_eq!(
+        decoded,
+        Serverbound::CustomPayload {
+            channel: "voicechat:handshake".to_owned(),
+            data: vec![9, 8, 7],
+        }
+    );
+
+    type PayloadLog = Vec<(u64, String, Vec<u8>)>;
+    let sent_payloads: Arc<Mutex<PayloadLog>> = Arc::new(Mutex::new(Vec::new()));
+    let sent_log = Arc::clone(&sent_payloads);
+    let snap = PlayerSnapshot {
+        conn_id: 7,
+        uuid: 42,
+        name: "Steve".to_owned(),
+        op_level: 2,
+        display_name: Tag::String("Steve".to_owned()),
+    };
+    let snap_for_bridge = snap.clone();
+    let bridge = HostBridge::from_fn(move |query| match query {
+        HostQuery::PlayerGetState(7) => HostReply::PlayerState(Some(Box::new(LivePlayerState {
+            snapshot: snap_for_bridge.clone(),
+            position: (12.5, 64.0, -3.25),
+            yaw: 45.0,
+            pitch: -10.0,
+            level_index: 0,
+            world_name: "minecraft:overworld".to_owned(),
+            game_mode: 0,
+            locale: "en_us".to_owned(),
+            ping: 24,
+            ip: "127.0.0.1".to_owned(),
+            tab_list_name: None,
+            team: None,
+            selected_slot: 0,
+            health: 20.0,
+            max_health: 20.0,
+            food_level: 20,
+            saturation: 5.0,
+            exhaustion: 0.0,
+            absorption: 0.0,
+            freeze_ticks: 0,
+            exp_level: 0,
+            exp_progress: 0.0,
+            exp_points: 0,
+            invulnerable: true,
+            flying: false,
+            allow_flying: false,
+            creative: false,
+            allow_modify_world: true,
+            fly_speed: 0.05,
+            walk_speed: 0.1,
+            brand: "vanilla".to_owned(),
+            view_distance: 10,
+            chat_mode: 0,
+            chat_colors: true,
+            skin_parts: 0x7f,
+            main_hand: 1,
+            text_filtering: false,
+            server_listing: true,
+            entity_id: 77,
+            camera_entity_id: 88,
+            head_yaw: 50.0,
+            eye_height: 1.62,
+            width: 0.6,
+            height: 1.8,
+            sneaking: true,
+            sprinting: false,
+            swimming: true,
+            invisible: true,
+            on_ground: false,
+        }))),
+        HostQuery::PlayerSendCustomPayload {
+            conn_id,
+            channel,
+            data,
+        } => {
+            if channel == "bad:channel" {
+                HostReply::Result(Err("rejected".to_owned()))
+            } else {
+                sent_log
+                    .lock()
+                    .expect("lock sent_log")
+                    .push((conn_id, channel, data));
+                HostReply::Result(Ok(()))
+            }
+        }
+        _ => HostReply::Unavailable,
+    });
+
+    let mut state = PluginState::new(
+        "voice_test".to_owned(),
+        None,
+        test_snapshot(vec![snap.clone()]),
+        false,
+        IpcRouter::default(),
+        Some(bridge),
+    )
+    .expect("create PluginState");
+
+    let java_res = state.push_java_player(snap.clone());
+    HostJavaPlayer::send_custom_payload(
+        &mut state,
+        Resource::new_borrow(java_res.rep()),
+        "voicechat:secret".to_owned(),
+        vec![5, 6],
+    )
+    .expect("send custom payload");
+    assert!(
+        HostJavaPlayer::send_custom_payload(
+            &mut state,
+            Resource::new_borrow(java_res.rep()),
+            "bad:channel".to_owned(),
+            vec![],
+        )
+        .is_err()
+    );
+    let recorded = sent_payloads.lock().expect("lock sent_payloads");
+    assert_eq!(
+        recorded.as_slice(),
+        &[(7, "voicechat:secret".to_owned(), vec![5, 6])]
+    );
+    drop(recorded);
+
+    let player_res = state.push_player(snap);
+    assert_eq!(
+        HostPlayer::get_camera_entity_id(&mut state, Resource::new_borrow(player_res.rep()))
+            .expect("camera entity id"),
+        88
+    );
+
+    let entity_res = HostPlayer::as_entity(&mut state, Resource::new_borrow(player_res.rep()))
+        .expect("player.as_entity");
+    let e_rep = entity_res.rep();
+    assert_eq!(
+        HostEntity::get_id(&mut state, Resource::new_borrow(e_rep)).expect("id"),
+        77
+    );
+    let entity_uuid = HostEntity::get_uuid(&mut state, Resource::new_borrow(e_rep)).expect("uuid");
+    assert_eq!((entity_uuid.high, entity_uuid.low), (0, 42));
+    assert!(matches!(
+        HostEntity::get_type(&mut state, Resource::new_borrow(e_rep)).expect("type"),
+        EntityType::Player
+    ));
+    assert_eq!(
+        HostEntity::get_position(&mut state, Resource::new_borrow(e_rep)).expect("pos"),
+        (12.5, 64.0, -3.25)
+    );
+    let world_res = HostEntity::get_world(&mut state, Resource::new_borrow(e_rep)).expect("world");
+    assert_eq!(
+        HostWorld::get_name(&mut state, Resource::new_borrow(world_res.rep())).expect("world name"),
+        "minecraft:overworld"
+    );
+    HostWorld::drop(&mut state, world_res).expect("drop world");
+    assert_eq!(
+        HostEntity::get_yaw(&mut state, Resource::new_borrow(e_rep)).expect("yaw"),
+        45.0
+    );
+    assert_eq!(
+        HostEntity::get_pitch(&mut state, Resource::new_borrow(e_rep)).expect("pitch"),
+        -10.0
+    );
+    assert_eq!(
+        HostEntity::get_head_yaw(&mut state, Resource::new_borrow(e_rep)).expect("head yaw"),
+        50.0
+    );
+    let name_res =
+        HostEntity::get_name(&mut state, Resource::new_borrow(e_rep)).expect("entity name");
+    let name_tc = state.take_text(name_res).expect("take text");
+    assert_eq!(plain_text(&name_tc.to_nbt()), "Steve");
+    assert!(HostEntity::is_invulnerable(&mut state, Resource::new_borrow(e_rep)).expect("invuln"));
+    assert!(HostEntity::is_sneaking(&mut state, Resource::new_borrow(e_rep)).expect("sneak"));
+    assert!(!HostEntity::is_sprinting(&mut state, Resource::new_borrow(e_rep)).expect("sprint"));
+    assert!(HostEntity::is_swimming(&mut state, Resource::new_borrow(e_rep)).expect("swim"));
+    assert!(HostEntity::is_invisible(&mut state, Resource::new_borrow(e_rep)).expect("invisible"));
+    assert_eq!(
+        HostEntity::get_width(&mut state, Resource::new_borrow(e_rep)).expect("width"),
+        0.6
+    );
+    assert_eq!(
+        HostEntity::get_height(&mut state, Resource::new_borrow(e_rep)).expect("height"),
+        1.8
+    );
+    assert!(!HostEntity::is_on_ground(&mut state, Resource::new_borrow(e_rep)).expect("on ground"));
+    assert_eq!(
+        HostEntity::get_eye_height(&mut state, Resource::new_borrow(e_rep)).expect("eye_h"),
+        1.62
+    );
+    let eye_pos =
+        HostEntity::get_eye_position(&mut state, Resource::new_borrow(e_rep)).expect("eye pos");
+    assert!((eye_pos.0 - 12.5).abs() < 1e-6);
+    assert!((eye_pos.1 - 65.62).abs() < 1e-4);
+    assert!((eye_pos.2 - -3.25).abs() < 1e-6);
+    assert!(HostEntity::is_living(&mut state, Resource::new_borrow(e_rep)).expect("is_living"));
+    assert!(!HostEntity::is_mob(&mut state, Resource::new_borrow(e_rep)).expect("is_mob"));
+
+    HostEntity::drop(&mut state, entity_res).expect("drop entity");
+    assert!(state.entities.get(e_rep).is_none());
 }
