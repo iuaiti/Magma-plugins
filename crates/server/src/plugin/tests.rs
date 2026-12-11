@@ -355,8 +355,7 @@ fn unknown_import_traps_legibly_without_crashing() {
             snapshot: snapshot.clone(),
             current_tick: 1,
         })
-        .err()
-        .expect("/traptest must trap on unimplemented ipc import");
+        .expect_err("/traptest must trap on unimplemented ipc import");
     assert!(
         err.contains("send-ipc-message") || err.contains("ipc"),
         "trap message should name unimplemented import, got: {err}"
@@ -2706,7 +2705,7 @@ fn voice_chat_custom_payload_camera_entity_and_events() {
     let mut reader = Reader::new(&encoded);
     assert_eq!(
         reader.varint().expect("packet id"),
-        clientbound::CUSTOM_PAYLOAD as i32
+        clientbound::CUSTOM_PAYLOAD
     );
     assert_eq!(reader.utf(32_767).expect("channel"), "voicechat:secret");
     assert_eq!(reader.rest(), &[1, 2, 3, 4]);
@@ -2727,7 +2726,8 @@ fn voice_chat_custom_payload_camera_entity_and_events() {
         })
     );
 
-    let sent_payloads: Arc<Mutex<Vec<(u64, String, Vec<u8>)>>> = Arc::new(Mutex::new(Vec::new()));
+    type PayloadLog = Vec<(u64, String, Vec<u8>)>;
+    let sent_payloads: Arc<Mutex<PayloadLog>> = Arc::new(Mutex::new(Vec::new()));
     let sent_log = Arc::clone(&sent_payloads);
     let snap = PlayerSnapshot {
         conn_id: 7,
@@ -2855,8 +2855,7 @@ fn voice_chat_custom_payload_camera_entity_and_events() {
         HostEntity::get_id(&mut state, Resource::new_borrow(e_rep)).expect("id"),
         77
     );
-    let entity_uuid =
-        HostEntity::get_uuid(&mut state, Resource::new_borrow(e_rep)).expect("uuid");
+    let entity_uuid = HostEntity::get_uuid(&mut state, Resource::new_borrow(e_rep)).expect("uuid");
     assert_eq!((entity_uuid.high, entity_uuid.low), (0, 42));
     assert!(matches!(
         HostEntity::get_type(&mut state, Resource::new_borrow(e_rep)).expect("type"),
@@ -2866,11 +2865,9 @@ fn voice_chat_custom_payload_camera_entity_and_events() {
         HostEntity::get_position(&mut state, Resource::new_borrow(e_rep)).expect("pos"),
         (12.5, 64.0, -3.25)
     );
-    let world_res =
-        HostEntity::get_world(&mut state, Resource::new_borrow(e_rep)).expect("world");
+    let world_res = HostEntity::get_world(&mut state, Resource::new_borrow(e_rep)).expect("world");
     assert_eq!(
-        HostWorld::get_name(&mut state, Resource::new_borrow(world_res.rep()))
-            .expect("world name"),
+        HostWorld::get_name(&mut state, Resource::new_borrow(world_res.rep())).expect("world name"),
         "minecraft:overworld"
     );
     HostWorld::drop(&mut state, world_res).expect("drop world");
@@ -2890,17 +2887,11 @@ fn voice_chat_custom_payload_camera_entity_and_events() {
         HostEntity::get_name(&mut state, Resource::new_borrow(e_rep)).expect("entity name");
     let name_tc = state.take_text(name_res).expect("take text");
     assert_eq!(plain_text(&name_tc.to_nbt()), "Steve");
-    assert!(
-        HostEntity::is_invulnerable(&mut state, Resource::new_borrow(e_rep)).expect("invuln")
-    );
+    assert!(HostEntity::is_invulnerable(&mut state, Resource::new_borrow(e_rep)).expect("invuln"));
     assert!(HostEntity::is_sneaking(&mut state, Resource::new_borrow(e_rep)).expect("sneak"));
-    assert!(
-        !HostEntity::is_sprinting(&mut state, Resource::new_borrow(e_rep)).expect("sprint")
-    );
+    assert!(!HostEntity::is_sprinting(&mut state, Resource::new_borrow(e_rep)).expect("sprint"));
     assert!(HostEntity::is_swimming(&mut state, Resource::new_borrow(e_rep)).expect("swim"));
-    assert!(
-        HostEntity::is_invisible(&mut state, Resource::new_borrow(e_rep)).expect("invisible")
-    );
+    assert!(HostEntity::is_invisible(&mut state, Resource::new_borrow(e_rep)).expect("invisible"));
     assert_eq!(
         HostEntity::get_width(&mut state, Resource::new_borrow(e_rep)).expect("width"),
         0.6
@@ -2909,9 +2900,7 @@ fn voice_chat_custom_payload_camera_entity_and_events() {
         HostEntity::get_height(&mut state, Resource::new_borrow(e_rep)).expect("height"),
         1.8
     );
-    assert!(
-        !HostEntity::is_on_ground(&mut state, Resource::new_borrow(e_rep)).expect("on ground")
-    );
+    assert!(!HostEntity::is_on_ground(&mut state, Resource::new_borrow(e_rep)).expect("on ground"));
     assert_eq!(
         HostEntity::get_eye_height(&mut state, Resource::new_borrow(e_rep)).expect("eye_h"),
         1.62

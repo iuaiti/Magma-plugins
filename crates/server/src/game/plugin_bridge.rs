@@ -796,11 +796,9 @@ impl Game {
         self.plugins = Some(client);
         self.sync_plugin_hooks();
 
-        let Ok(result) = self.finish_plugin_outcome(
-            binding.plugin_id,
-            outcome.recovery_actions,
-            outcome.result,
-        ) else {
+        let Ok(result) =
+            self.finish_plugin_outcome(binding.plugin_id, outcome.recovery_actions, outcome.result)
+        else {
             return Suggestions::empty();
         };
 

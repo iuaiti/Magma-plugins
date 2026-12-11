@@ -294,9 +294,11 @@ impl PluginHost {
                                     let default = match perm.default {
                                         PermissionDefault::Allow => CachedPermissionDefault::Allow,
                                         PermissionDefault::Deny => CachedPermissionDefault::Deny,
-                                        PermissionDefault::Op(level) => CachedPermissionDefault::Op(
-                                            host_server::permission_level_to_u8(level),
-                                        ),
+                                        PermissionDefault::Op(level) => {
+                                            CachedPermissionDefault::Op(
+                                                host_server::permission_level_to_u8(level),
+                                            )
+                                        }
                                     };
                                     (node.clone(), default)
                                 })

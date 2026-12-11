@@ -1830,9 +1830,7 @@ mod tests {
         assert!(is_supported_event_type(
             EventType::PlayerResourcePackStatusEvent
         ));
-        assert!(is_supported_event_type(
-            EventType::PlayerCustomPayloadEvent
-        ));
+        assert!(is_supported_event_type(EventType::PlayerCustomPayloadEvent));
         assert!(is_supported_event_type(EventType::PlayerHideEntityEvent));
         assert!(is_supported_event_type(EventType::PlayerShowEntityEvent));
         assert!(!is_supported_event_type(EventType::LightningStrikeEvent));

@@ -1671,7 +1671,9 @@ impl HostEntity for PluginState {
     }
 
     fn get_name(&mut self, self_: Resource<Entity>) -> wasmtime::Result<Resource<TextComponent>> {
-        let name = player_entity_state(self, "entity.get-name", &self_)?.snapshot.name;
+        let name = player_entity_state(self, "entity.get-name", &self_)?
+            .snapshot
+            .name;
         Ok(self.push_text(PluginText::plain(name)))
     }
 

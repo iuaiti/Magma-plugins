@@ -5,7 +5,12 @@ pub(crate) fn parse_uuid(input: &str) -> Option<Uuid> {
     let bytes = input.as_bytes();
     let hex_only = match bytes.len() {
         32 => true,
-        36 => bytes[8] == b'-' && bytes[13] == b'-' && bytes[18] == b'-' && bytes[23] == b'-',
+        36 => {
+            if bytes[8] != b'-' || bytes[13] != b'-' || bytes[18] != b'-' || bytes[23] != b'-' {
+                return None;
+            }
+            false
+        }
         _ => return None,
     };
     let mut raw = 0u128;
