@@ -1635,8 +1635,9 @@ fn reflect_packet(ty: &Type, build_java: impl FnOnce(&Type) -> Option<Val>) -> O
     if let Some(java) = variant.cases().find(|case| case.name == "java")
         && let Some(java_ty) = java.ty
     {
-        let packet = build_java(&java_ty)
-            .or_else(|| dynamic::adapt_to_type(&Val::Variant("unknown".to_owned(), None), &java_ty));
+        let packet = build_java(&java_ty).or_else(|| {
+            dynamic::adapt_to_type(&Val::Variant("unknown".to_owned(), None), &java_ty)
+        });
         if let Some(packet) = packet {
             return Some(Val::Variant("java".to_owned(), Some(Box::new(packet))));
         }

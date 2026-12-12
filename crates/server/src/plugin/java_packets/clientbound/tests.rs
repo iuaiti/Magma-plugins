@@ -93,7 +93,9 @@ fn representative_play_categories_round_trip() {
             relatives: vec!["x".into(), "delta_z".into()],
             on_ground: true,
         }),
-        P::CRemoveEntities(wit::CRemoveEntities { entity_ids: vec![42, 300] }),
+        P::CRemoveEntities(wit::CRemoveEntities {
+            entity_ids: vec![42, 300],
+        }),
         P::CPlayerInfoUpdate(wit::CPlayerInfoUpdate {
             actions: 1,
             players: vec![wit::Player {
@@ -122,8 +124,13 @@ fn representative_play_categories_round_trip() {
             slot_data: vec!["{}".into(), "{}".into()],
             carried_item: "{}".into(),
         }),
-        P::CActionBar(wit::CActionBar { action_bar: "{text:'Ready'}".into() }),
-        P::CTabList(wit::CTabList { header: "{text:'Players'}".into(), footer: "{text:'Online'}".into() }),
+        P::CActionBar(wit::CActionBar {
+            action_bar: "{text:'Ready'}".into(),
+        }),
+        P::CTabList(wit::CTabList {
+            header: "{text:'Players'}".into(),
+            footer: "{text:'Online'}".into(),
+        }),
         P::CTitleText(wit::CTitleText {
             title: "{text:'Title'}".into(),
         }),
@@ -160,7 +167,8 @@ fn entity_packets_match_native_wire_encoders() {
             yaw: 32,
             head_yaw: 48,
             data: 7,
-        })).unwrap(),
+        }))
+        .unwrap(),
         calcite_protocol::play::tracking::add_entity(&calcite_protocol::play::tracking::Spawned {
             id: 42,
             uuid: uuid.as_u128(),
@@ -174,20 +182,28 @@ fn entity_packets_match_native_wire_encoders() {
         })
     );
     assert_eq!(
-        encode(&P::CActionBar(wit::CActionBar { action_bar: "\"Ready\"".into() })).unwrap(),
+        encode(&P::CActionBar(wit::CActionBar {
+            action_bar: "\"Ready\"".into()
+        }))
+        .unwrap(),
         calcite_protocol::play::set_action_bar_text(&calcite_nbt::Tag::String("Ready".into()))
     );
     assert_eq!(
         encode(&P::CTabList(wit::CTabList {
-            header: "\"Players\"".into(), footer: "\"Online\"".into(),
-        })).unwrap(),
+            header: "\"Players\"".into(),
+            footer: "\"Online\"".into(),
+        }))
+        .unwrap(),
         calcite_protocol::play::tab_list(
             &calcite_nbt::Tag::String("Players".into()),
             &calcite_nbt::Tag::String("Online".into()),
         )
     );
     assert_eq!(
-        encode(&P::CRemoveEntities(wit::CRemoveEntities { entity_ids: vec![42, 300] })).unwrap(),
+        encode(&P::CRemoveEntities(wit::CRemoveEntities {
+            entity_ids: vec![42, 300]
+        }))
+        .unwrap(),
         calcite_protocol::play::tracking::remove_entities(&[42, 300])
     );
     assert_eq!(
@@ -199,22 +215,33 @@ fn entity_packets_match_native_wire_encoders() {
             pitch: -10.0,
             relatives: vec!["x".into(), "delta_z".into()],
             on_ground: true,
-        })).unwrap(),
+        }))
+        .unwrap(),
         calcite_protocol::play::tracking::teleport_entity(
-            42, [12.5, 64.0, -8.25], [0.25, 0.0, -0.5], [45.0, -10.0], 129, true,
+            42,
+            [12.5, 64.0, -8.25],
+            [0.25, 0.0, -0.5],
+            [45.0, -10.0],
+            129,
+            true,
         )
     );
     assert_eq!(
         encode(&P::CSetContainerSlot(wit::CSetContainerSlot {
-            window_id: 3, state_id: 12, slot: 5, slot_data: "{}".into(),
-        })).unwrap(),
+            window_id: 3,
+            state_id: 12,
+            slot: 5,
+            slot_data: "{}".into(),
+        }))
+        .unwrap(),
         calcite_protocol::play::container::container_set_slot(3, 12, 5, &[0])
     );
     assert_eq!(
         encode(&P::CSetEntityMetadata(wit::CSetEntityMetadata {
             entity_id: 42,
             metadata: vec![0, 0, 7, 255],
-        })).unwrap(),
+        }))
+        .unwrap(),
         calcite_protocol::play::entity::set_entity_data(
             42,
             &[(0, calcite_protocol::play::entity::DataValue::Byte(7))],

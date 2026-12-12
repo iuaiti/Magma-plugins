@@ -940,5 +940,3 @@ fn decode_inner(packet_id: i32, r: &mut R) -> Result<P> {
         _ => Err("unrecognized Play packet ID".to_owned()),
     }
 }
-
-];
