@@ -4,7 +4,6 @@
 pub(crate) mod bindings;
 pub mod bridge;
 pub mod dynamic_event;
-pub(crate) mod java_packets;
 #[deny(clippy::all)]
 mod host_block_entity;
 mod host_boss_bar;
@@ -27,6 +26,7 @@ pub mod host_server;
 pub mod host_text;
 pub(crate) mod host_uuid;
 pub mod host_world;
+pub(crate) mod java_packets;
 pub mod pumpkin_config;
 pub mod state;
 #[cfg(test)]

@@ -11,7 +11,11 @@ use crate::messages::Event;
 
 impl Connection<'_> {
     pub(super) fn receive_play(&mut self, bytes: &[u8]) -> Flow {
-        let capture = self.state.live.plugin_packet_received.load(Ordering::Relaxed);
+        let capture = self
+            .state
+            .live
+            .plugin_packet_received
+            .load(Ordering::Relaxed);
         match Serverbound::decode(bytes) {
             Ok(packet) if capture => self.notify(Event::Play {
                 id: self.id,

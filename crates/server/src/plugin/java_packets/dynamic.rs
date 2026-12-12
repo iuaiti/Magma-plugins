@@ -36,32 +36,53 @@ primitive_values! {
 }
 
 impl PacketValue for String {
-    fn to_val(&self) -> Val { Val::String(self.clone()) }
-    fn from_val(value: &Val) -> Option<Self> {
-        match value { Val::String(value) => Some(value.clone()), _ => None }
+    fn to_val(&self) -> Val {
+        Val::String(self.clone())
     }
-    fn matches_type(ty: &Type) -> bool { matches!(ty, Type::String) }
+    fn from_val(value: &Val) -> Option<Self> {
+        match value {
+            Val::String(value) => Some(value.clone()),
+            _ => None,
+        }
+    }
+    fn matches_type(ty: &Type) -> bool {
+        matches!(ty, Type::String)
+    }
 }
 
 impl<T: PacketValue> PacketValue for Vec<T> {
-    fn to_val(&self) -> Val { Val::List(self.iter().map(PacketValue::to_val).collect()) }
+    fn to_val(&self) -> Val {
+        Val::List(self.iter().map(PacketValue::to_val).collect())
+    }
     fn from_val(value: &Val) -> Option<Self> {
-        let Val::List(values) = value else { return None; };
+        let Val::List(values) = value else {
+            return None;
+        };
         values.iter().map(T::from_val).collect()
     }
     fn matches_type(ty: &Type) -> bool {
         matches!(ty, Type::List(list) if T::matches_type(&list.ty()))
     }
     fn to_guest_val(&self, ty: &Type) -> Option<Val> {
-        let Type::List(list) = ty else { return None; };
+        let Type::List(list) = ty else {
+            return None;
+        };
         let element = list.ty();
-        if self.is_empty() && !T::matches_type(&element) { return None; }
-        Some(Val::List(self.iter().map(|value| value.to_guest_val(&element)).collect::<Option<_>>()?))
+        if self.is_empty() && !T::matches_type(&element) {
+            return None;
+        }
+        Some(Val::List(
+            self.iter()
+                .map(|value| value.to_guest_val(&element))
+                .collect::<Option<_>>()?,
+        ))
     }
 }
 
 impl<T: PacketValue> PacketValue for Option<T> {
-    fn to_val(&self) -> Val { Val::Option(self.as_ref().map(|value| Box::new(value.to_val()))) }
+    fn to_val(&self) -> Val {
+        Val::Option(self.as_ref().map(|value| Box::new(value.to_val())))
+    }
     fn from_val(value: &Val) -> Option<Self> {
         match value {
             Val::Option(Some(value)) => Some(Some(T::from_val(value)?)),
@@ -73,7 +94,9 @@ impl<T: PacketValue> PacketValue for Option<T> {
         matches!(ty, Type::Option(option) if T::matches_type(&option.ty()))
     }
     fn to_guest_val(&self, ty: &Type) -> Option<Val> {
-        let Type::Option(option) = ty else { return None; };
+        let Type::Option(option) = ty else {
+            return None;
+        };
         Some(Val::Option(match self {
             Some(value) => Some(Box::new(value.to_guest_val(&option.ty())?)),
             None if T::matches_type(&option.ty()) => None,
@@ -112,7 +135,9 @@ tuple_values!(A: 0, B: 1, C: 2);
 tuple_values!(A: 0, B: 1, C: 2, D: 3);
 
 fn field<'a>(fields: &'a [(String, Val)], name: &str) -> Option<&'a Val> {
-    fields.iter().find_map(|(key, value)| (key == name).then_some(value))
+    fields
+        .iter()
+        .find_map(|(key, value)| (key == name).then_some(value))
 }
 
 // One schema drives canonical values, guest-name reflection, and lifting.
@@ -218,10 +243,18 @@ pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
 
-pub(crate) fn serverbound_to_val(packet: &ServerboundPacket) -> Val { packet.to_val() }
-pub(crate) fn clientbound_to_val(packet: &ClientboundPacket) -> Val { packet.to_val() }
-pub(crate) fn serverbound_from_val(value: &Val) -> Option<ServerboundPacket> { ServerboundPacket::from_val(value) }
-pub(crate) fn clientbound_from_val(value: &Val) -> Option<ClientboundPacket> { ClientboundPacket::from_val(value) }
+pub(crate) fn serverbound_to_val(packet: &ServerboundPacket) -> Val {
+    packet.to_val()
+}
+pub(crate) fn clientbound_to_val(packet: &ClientboundPacket) -> Val {
+    packet.to_val()
+}
+pub(crate) fn serverbound_from_val(value: &Val) -> Option<ServerboundPacket> {
+    ServerboundPacket::from_val(value)
+}
+pub(crate) fn clientbound_from_val(value: &Val) -> Option<ClientboundPacket> {
+    ClientboundPacket::from_val(value)
+}
 
 pub(crate) fn serverbound_to_guest_val(packet: &ServerboundPacket, ty: &Type) -> Option<Val> {
     packet.to_guest_val(ty)
@@ -234,9 +267,17 @@ pub(crate) fn clientbound_to_guest_val(packet: &ClientboundPacket, ty: &Type) ->
 pub(crate) fn adapt_to_type(value: &Val, ty: &Type) -> Option<Val> {
     match (value, ty) {
         (Val::Record(values), Type::Record(record)) if values.len() == record.fields().len() => {
-            Some(Val::Record(record.fields().map(|f| {
-                Some((f.name.to_owned(), adapt_to_type(field(values, f.name)?, &f.ty)?))
-            }).collect::<Option<_>>()?))
+            Some(Val::Record(
+                record
+                    .fields()
+                    .map(|f| {
+                        Some((
+                            f.name.to_owned(),
+                            adapt_to_type(field(values, f.name)?, &f.ty)?,
+                        ))
+                    })
+                    .collect::<Option<_>>()?,
+            ))
         }
         (Val::Variant(name, payload), Type::Variant(variant)) => {
             let case = variant.cases().find(|case| case.name == name)?;
@@ -247,16 +288,42 @@ pub(crate) fn adapt_to_type(value: &Val, ty: &Type) -> Option<Val> {
             };
             Some(Val::Variant(name.clone(), payload))
         }
-        (Val::Enum(name), Type::Enum(ty)) if ty.names().any(|guest| guest == name) => Some(value.clone()),
-        (Val::List(values), Type::List(list)) => Some(Val::List(values.iter().map(|value| adapt_to_type(value, &list.ty())).collect::<Option<_>>()?)),
-        (Val::Tuple(values), Type::Tuple(tuple)) if values.len() == tuple.types().len() => Some(Val::Tuple(values.iter().zip(tuple.types()).map(|(value, ty)| adapt_to_type(value, &ty)).collect::<Option<_>>()?)),
+        (Val::Enum(name), Type::Enum(ty)) if ty.names().any(|guest| guest == name) => {
+            Some(value.clone())
+        }
+        (Val::List(values), Type::List(list)) => Some(Val::List(
+            values
+                .iter()
+                .map(|value| adapt_to_type(value, &list.ty()))
+                .collect::<Option<_>>()?,
+        )),
+        (Val::Tuple(values), Type::Tuple(tuple)) if values.len() == tuple.types().len() => {
+            Some(Val::Tuple(
+                values
+                    .iter()
+                    .zip(tuple.types())
+                    .map(|(value, ty)| adapt_to_type(value, &ty))
+                    .collect::<Option<_>>()?,
+            ))
+        }
         (Val::Option(None), Type::Option(_)) => Some(value.clone()),
-        (Val::Option(Some(value)), Type::Option(option)) => Some(Val::Option(Some(Box::new(adapt_to_type(value, &option.ty())?)))),
-        (Val::Resource(resource), Type::Own(ty) | Type::Borrow(ty)) if resource.ty() == *ty => Some(value.clone()),
-        (Val::Bool(_), Type::Bool) | (Val::S8(_), Type::S8) | (Val::U8(_), Type::U8)
-        | (Val::S16(_), Type::S16) | (Val::U16(_), Type::U16) | (Val::S32(_), Type::S32)
-        | (Val::U32(_), Type::U32) | (Val::S64(_), Type::S64) | (Val::U64(_), Type::U64)
-        | (Val::Float32(_), Type::Float32) | (Val::Float64(_), Type::Float64)
+        (Val::Option(Some(value)), Type::Option(option)) => Some(Val::Option(Some(Box::new(
+            adapt_to_type(value, &option.ty())?,
+        )))),
+        (Val::Resource(resource), Type::Own(ty) | Type::Borrow(ty)) if resource.ty() == *ty => {
+            Some(value.clone())
+        }
+        (Val::Bool(_), Type::Bool)
+        | (Val::S8(_), Type::S8)
+        | (Val::U8(_), Type::U8)
+        | (Val::S16(_), Type::S16)
+        | (Val::U16(_), Type::U16)
+        | (Val::S32(_), Type::S32)
+        | (Val::U32(_), Type::U32)
+        | (Val::S64(_), Type::S64)
+        | (Val::U64(_), Type::U64)
+        | (Val::Float32(_), Type::Float32)
+        | (Val::Float64(_), Type::Float64)
         | (Val::String(_), Type::String) => Some(value.clone()),
         _ => None,
     }
@@ -271,12 +338,17 @@ pub(crate) fn register_send_packet(linker: &mut Linker<PluginState>) -> wasmtime
             let [Val::Resource(player), packet] = params else {
                 wasmtime::bail!("java-player.send-packet: invalid arguments");
             };
-            if !results.is_empty() { wasmtime::bail!("java-player.send-packet: invalid result type"); }
-            let packet_type = function.params().nth(1).map(|(_, ty)| ty)
-                .ok_or_else(|| wasmtime::format_err!("java-player.send-packet: missing packet parameter"))?;
+            if !results.is_empty() {
+                wasmtime::bail!("java-player.send-packet: invalid result type");
+            }
+            let packet_type = function.params().nth(1).map(|(_, ty)| ty).ok_or_else(|| {
+                wasmtime::format_err!("java-player.send-packet: missing packet parameter")
+            })?;
             let packet = clientbound_from_val(packet)
                 .filter(|packet| clientbound_to_guest_val(packet, &packet_type).is_some())
-                .ok_or_else(|| wasmtime::format_err!("java-player.send-packet: unsupported packet schema"))?;
+                .ok_or_else(|| {
+                    wasmtime::format_err!("java-player.send-packet: unsupported packet schema")
+                })?;
             let player = player.try_into_resource::<JavaPlayer>(&mut store)?;
             HostJavaPlayer::send_packet(store.data_mut(), player, packet)
         },

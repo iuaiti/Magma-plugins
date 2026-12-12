@@ -975,10 +975,12 @@ fn serverbound_packet(
     custom_payload: &Option<(String, Vec<u8>)>,
 ) -> JavaServerboundPacket {
     match (packet, custom_payload) {
-        (JavaServerboundPacket::Unknown, Some((channel, data))) => JavaServerboundPacket::SCustomPayload(SCustomPayload {
-            channel: channel.clone(),
-            data: data.clone(),
-        }),
+        (JavaServerboundPacket::Unknown, Some((channel, data))) => {
+            JavaServerboundPacket::SCustomPayload(SCustomPayload {
+                channel: channel.clone(),
+                data: data.clone(),
+            })
+        }
         _ => packet.clone(),
     }
 }
@@ -992,7 +994,9 @@ fn apply_serverbound_packet(
         return;
     }
     *custom_payload = match &updated {
-        JavaServerboundPacket::SCustomPayload(payload) => Some((payload.channel.clone(), payload.data.clone())),
+        JavaServerboundPacket::SCustomPayload(payload) => {
+            Some((payload.channel.clone(), payload.data.clone()))
+        }
         _ => None,
     };
     *packet = updated;
@@ -1003,10 +1007,12 @@ fn clientbound_packet(
     custom_payload: &Option<(String, Vec<u8>)>,
 ) -> JavaClientboundPacket {
     match (packet, custom_payload) {
-        (JavaClientboundPacket::Unknown, Some((channel, data))) => JavaClientboundPacket::CCustomPayload(CCustomPayload {
-            channel: channel.clone(),
-            data: data.clone(),
-        }),
+        (JavaClientboundPacket::Unknown, Some((channel, data))) => {
+            JavaClientboundPacket::CCustomPayload(CCustomPayload {
+                channel: channel.clone(),
+                data: data.clone(),
+            })
+        }
         _ => packet.clone(),
     }
 }
@@ -1020,7 +1026,9 @@ fn apply_clientbound_packet(
         return;
     }
     *custom_payload = match &updated {
-        JavaClientboundPacket::CCustomPayload(payload) => Some((payload.channel.clone(), payload.data.clone())),
+        JavaClientboundPacket::CCustomPayload(payload) => {
+            Some((payload.channel.clone(), payload.data.clone()))
+        }
         _ => None,
     };
     *packet = updated;
@@ -1520,24 +1528,41 @@ fn build_dynamic_event_val(
             ("cancelled".to_owned(), Val::Bool(*cancelled)),
         ]),
         PluginEvent::PacketReceived {
-            player, packet_id, raw_payload, cancelled, ..
+            player,
+            packet_id,
+            raw_payload,
+            cancelled,
+            ..
         }
         | PluginEvent::PacketSent {
-            player, packet_id, raw_payload, cancelled, ..
+            player,
+            packet_id,
+            raw_payload,
+            cancelled,
+            ..
         } => {
             let packet = match event {
-                PluginEvent::PacketReceived { packet, custom_payload, .. } =>
-                    dynamic::serverbound_to_val(&serverbound_packet(packet, custom_payload)),
-                PluginEvent::PacketSent { packet, custom_payload, .. } =>
-                    dynamic::clientbound_to_val(&clientbound_packet(packet, custom_payload)),
+                PluginEvent::PacketReceived {
+                    packet,
+                    custom_payload,
+                    ..
+                } => dynamic::serverbound_to_val(&serverbound_packet(packet, custom_payload)),
+                PluginEvent::PacketSent {
+                    packet,
+                    custom_payload,
+                    ..
+                } => dynamic::clientbound_to_val(&clientbound_packet(packet, custom_payload)),
                 _ => unreachable!(),
             };
             Val::Record(vec![
                 ("player".to_owned(), push_player_val(store, player)?),
-                ("packet".to_owned(), match packet {
-                    Val::Variant(name, None) if name == "unknown" => Val::Variant(name, None),
-                    packet => Val::Variant("java".to_owned(), Some(Box::new(packet))),
-                }),
+                (
+                    "packet".to_owned(),
+                    match packet {
+                        Val::Variant(name, None) if name == "unknown" => Val::Variant(name, None),
+                        packet => Val::Variant("java".to_owned(), Some(Box::new(packet))),
+                    },
+                ),
                 ("packet-id".to_owned(), Val::S32(*packet_id)),
                 ("raw-payload".to_owned(), u8_list_val(raw_payload)),
                 ("cancelled".to_owned(), Val::Bool(*cancelled)),
@@ -1558,35 +1583,55 @@ fn reflect_dynamic_event_val(event: &PluginEvent, value: &Val, ty: &Type) -> Opt
     if fields.len() != record.fields().len() {
         return None;
     }
-    let fields = record.fields().map(|field| {
-        let value = if field.name == "packet" {
-            match event {
-                PluginEvent::PacketReceived { packet, custom_payload, .. } => {
-                    let packet = serverbound_packet(packet, custom_payload);
-                    reflect_packet(&field.ty, |ty| {
-                        if matches!(packet, JavaServerboundPacket::Unknown) { return None; }
-                        dynamic::serverbound_to_guest_val(&packet, ty)
-                    })?
+    let fields = record
+        .fields()
+        .map(|field| {
+            let value = if field.name == "packet" {
+                match event {
+                    PluginEvent::PacketReceived {
+                        packet,
+                        custom_payload,
+                        ..
+                    } => {
+                        let packet = serverbound_packet(packet, custom_payload);
+                        reflect_packet(&field.ty, |ty| {
+                            if matches!(packet, JavaServerboundPacket::Unknown) {
+                                return None;
+                            }
+                            dynamic::serverbound_to_guest_val(&packet, ty)
+                        })?
+                    }
+                    PluginEvent::PacketSent {
+                        packet,
+                        custom_payload,
+                        ..
+                    } => {
+                        let packet = clientbound_packet(packet, custom_payload);
+                        reflect_packet(&field.ty, |ty| {
+                            if matches!(packet, JavaClientboundPacket::Unknown) {
+                                return None;
+                            }
+                            dynamic::clientbound_to_guest_val(&packet, ty)
+                        })?
+                    }
+                    _ => return None,
                 }
-                PluginEvent::PacketSent { packet, custom_payload, .. } => {
-                    let packet = clientbound_packet(packet, custom_payload);
-                    reflect_packet(&field.ty, |ty| {
-                        if matches!(packet, JavaClientboundPacket::Unknown) { return None; }
-                        dynamic::clientbound_to_guest_val(&packet, ty)
-                    })?
-                }
-                _ => return None,
-            }
-        } else {
-            dynamic::adapt_to_type(find_field(fields, field.name)?, &field.ty)?
-        };
-        Some((field.name.to_owned(), value))
-    }).collect::<Option<_>>()?;
-    Some(Val::Variant(name.clone(), Some(Box::new(Val::Record(fields)))))
+            } else {
+                dynamic::adapt_to_type(find_field(fields, field.name)?, &field.ty)?
+            };
+            Some((field.name.to_owned(), value))
+        })
+        .collect::<Option<_>>()?;
+    Some(Val::Variant(
+        name.clone(),
+        Some(Box::new(Val::Record(fields))),
+    ))
 }
 
 fn reflect_packet(ty: &Type, build_java: impl FnOnce(&Type) -> Option<Val>) -> Option<Val> {
-    let Type::Variant(variant) = ty else { return None; };
+    let Type::Variant(variant) = ty else {
+        return None;
+    };
     if let Some(java) = variant.cases().find(|case| case.name == "java")
         && let Some(java_ty) = java.ty
         && let Some(packet) = build_java(&java_ty)
@@ -1618,7 +1663,10 @@ fn call_dynamic_event(
             return Err(err);
         }
     };
-    let reflected = func.ty(&*store).params().nth(2)
+    let reflected = func
+        .ty(&*store)
+        .params()
+        .nth(2)
         .and_then(|(_, ty)| reflect_dynamic_event_val(event, &event_val, &ty));
     let Some(event_val) = reflected else {
         crate::log::warn(&format!(
@@ -2015,18 +2063,13 @@ fn apply_dynamic_result(
             custom_payload,
             cancelled,
             ..
-        } => apply_packet_dynamic_result(
-            fields,
-            packet_id,
-            raw_payload,
-            cancelled,
-            store,
-            |value| {
+        } => {
+            apply_packet_dynamic_result(fields, packet_id, raw_payload, cancelled, store, |value| {
                 if let Some(updated) = dynamic::serverbound_from_val(value) {
                     apply_serverbound_packet(packet, custom_payload, updated);
                 }
-            },
-        ),
+            })
+        }
         PluginEvent::PacketSent {
             packet,
             packet_id,
@@ -2034,18 +2077,13 @@ fn apply_dynamic_result(
             custom_payload,
             cancelled,
             ..
-        } => apply_packet_dynamic_result(
-            fields,
-            packet_id,
-            raw_payload,
-            cancelled,
-            store,
-            |value| {
+        } => {
+            apply_packet_dynamic_result(fields, packet_id, raw_payload, cancelled, store, |value| {
                 if let Some(updated) = dynamic::clientbound_from_val(value) {
                     apply_clientbound_packet(packet, custom_payload, updated);
                 }
-            },
-        ),
+            })
+        }
         PluginEvent::InventoryClick { cancelled, .. }
         | PluginEvent::InventoryOpen { cancelled, .. }
         | PluginEvent::PlayerDropItem { cancelled, .. }
@@ -2656,7 +2694,9 @@ mod tests {
             panic!("expected PacketReceived");
         };
         assert_eq!(*raw_payload, vec![10, 20]);
-        let PluginEvent::PacketReceived { packet_id, .. } = &recv_evt else { unreachable!() };
+        let PluginEvent::PacketReceived { packet_id, .. } = &recv_evt else {
+            unreachable!()
+        };
         assert_eq!(*packet_id, 21);
         assert_eq!(
             custom_payload.as_ref(),
@@ -2690,7 +2730,9 @@ mod tests {
             panic!("expected PacketReceived");
         };
         assert_eq!(*raw_payload, vec![99]);
-        let PluginEvent::PacketReceived { packet_id, .. } = &recv_evt else { unreachable!() };
+        let PluginEvent::PacketReceived { packet_id, .. } = &recv_evt else {
+            unreachable!()
+        };
         assert_eq!(*packet_id, 23);
         assert_eq!(
             custom_payload.as_ref(),
@@ -2710,7 +2752,10 @@ mod tests {
         let PluginEvent::PacketReceived { custom_payload, .. } = &recv_evt else {
             panic!("expected PacketReceived");
         };
-        assert!(custom_payload.is_some(), "unknown must preserve the typed packet");
+        assert!(
+            custom_payload.is_some(),
+            "unknown must preserve the typed packet"
+        );
 
         let built_recv_unknown = recv_evt.build_typed(store.data_mut());
         let Event::PacketReceivedEvent(recv_unknown_data) = built_recv_unknown else {
@@ -2781,7 +2826,9 @@ mod tests {
             panic!("expected PacketReceived");
         };
         assert_eq!(*raw_payload, vec![44, 55]);
-        let PluginEvent::PacketReceived { packet_id, .. } = &recv_evt else { unreachable!() };
+        let PluginEvent::PacketReceived { packet_id, .. } = &recv_evt else {
+            unreachable!()
+        };
         assert_eq!(*packet_id, 24);
         assert_eq!(
             custom_payload.as_ref(),
@@ -2817,7 +2864,10 @@ mod tests {
         let PluginEvent::PacketReceived { custom_payload, .. } = &recv_evt else {
             panic!("expected PacketReceived");
         };
-        assert!(custom_payload.is_some(), "unknown must preserve the typed packet");
+        assert!(
+            custom_payload.is_some(),
+            "unknown must preserve the typed packet"
+        );
 
         // PacketSent roundtrip (typed + dynamic)
         let mut sent_evt = PluginEvent::PacketSent {
@@ -2880,7 +2930,9 @@ mod tests {
             panic!("expected PacketSent");
         };
         assert_eq!(*raw_payload, vec![55, 66]);
-        let PluginEvent::PacketSent { packet_id, .. } = &sent_evt else { unreachable!() };
+        let PluginEvent::PacketSent { packet_id, .. } = &sent_evt else {
+            unreachable!()
+        };
         assert_eq!(*packet_id, 27);
         assert_eq!(
             custom_payload.as_ref(),
@@ -2896,7 +2948,10 @@ mod tests {
         let PluginEvent::PacketSent { custom_payload, .. } = &sent_evt else {
             panic!("expected PacketSent");
         };
-        assert!(custom_payload.is_some(), "unknown must preserve the typed packet");
+        assert!(
+            custom_payload.is_some(),
+            "unknown must preserve the typed packet"
+        );
 
         let built_sent_unknown = sent_evt.build_typed(store.data_mut());
         let Event::PacketSentEvent(sent_unknown_data) = built_sent_unknown else {
@@ -2948,7 +3003,9 @@ mod tests {
             panic!("expected PacketSent");
         };
         assert_eq!(*raw_payload, vec![77, 88]);
-        let PluginEvent::PacketSent { packet_id, .. } = &sent_evt else { unreachable!() };
+        let PluginEvent::PacketSent { packet_id, .. } = &sent_evt else {
+            unreachable!()
+        };
         assert_eq!(*packet_id, 28);
         assert_eq!(
             custom_payload.as_ref(),
@@ -2985,7 +3042,10 @@ mod tests {
         let PluginEvent::PacketSent { custom_payload, .. } = &sent_evt else {
             panic!("expected PacketSent");
         };
-        assert!(custom_payload.is_some(), "unknown must preserve the typed packet");
+        assert!(
+            custom_payload.is_some(),
+            "unknown must preserve the typed packet"
+        );
 
         let dyn_sent_unknown =
             build_dynamic_event_val(&mut store, &sent_evt).expect("dyn sent unknown");
@@ -3007,8 +3067,8 @@ mod tests {
 
     #[test]
     fn reflected_packet_fallback_keeps_metadata_for_old_guest_cases_and_records() {
-        use crate::plugin::java_packets::dynamic::test_support::{Types, parameter_type};
         use crate::plugin::bindings::generated::pumpkin::plugin::java_packets::SKeepAlive;
+        use crate::plugin::java_packets::dynamic::test_support::{Types, parameter_type};
 
         let engine = wasmtime::Engine::default();
         for mismatch in [false, true] {
@@ -3016,72 +3076,142 @@ mod tests {
             let bytes = types.define("bytes", &[0x70, 0x7d]);
             let java = if mismatch {
                 let payload = types.record("keep-alive", &[("renamed-id", 0x78)]);
-                types.variant("java-packet", &[("s-keep-alive", Some(payload)), ("unknown", None)])
+                types.variant(
+                    "java-packet",
+                    &[("s-keep-alive", Some(payload)), ("unknown", None)],
+                )
             } else {
                 types.variant("java-packet", &[("unknown", None)])
             };
             let packet = types.variant("packet", &[("unknown", None), ("java", Some(java))]);
-            let data = types.record("packet-data", &[
-                ("cancelled", 0x7f), ("raw-payload", bytes), ("packet-id", 0x7a),
-                ("packet", packet), ("player", 0x79),
-            ]);
+            let data = types.record(
+                "packet-data",
+                &[
+                    ("cancelled", 0x7f),
+                    ("raw-payload", bytes),
+                    ("packet-id", 0x7a),
+                    ("packet", packet),
+                    ("player", 0x79),
+                ],
+            );
             let ty = types.variant("event", &[("packet-received-event", Some(data))]);
             types.function("inspect", &[("event", ty)], None);
             let component = types.component(&engine);
             let event = PluginEvent::PacketReceived {
                 player: test_player("Alice"),
                 packet: JavaServerboundPacket::SKeepAlive(SKeepAlive { keep_alive_id: 123 }),
-                packet_id: 7, raw_payload: vec![1, 2, 3], custom_payload: None, cancelled: true,
+                packet_id: 7,
+                raw_payload: vec![1, 2, 3],
+                custom_payload: None,
+                cancelled: true,
             };
-            let PluginEvent::PacketReceived { packet, .. } = &event else { unreachable!() };
-            let value = Val::Variant("packet-received-event".to_owned(), Some(Box::new(Val::Record(vec![
-                ("player".to_owned(), Val::U32(0)),
-                ("packet".to_owned(), Val::Variant("java".to_owned(), Some(Box::new(dynamic::serverbound_to_val(packet))))),
-                ("packet-id".to_owned(), Val::S32(7)),
-                ("raw-payload".to_owned(), u8_list_val(&[1, 2, 3])),
-                ("cancelled".to_owned(), Val::Bool(true)),
-            ]))));
-            let reflected = reflect_dynamic_event_val(&event, &value, &parameter_type(&engine, &component, "inspect", 0))
-                .expect("fallback remains a complete event");
-            let Val::Variant(_, Some(data)) = reflected else { panic!("event variant"); };
-            let Val::Record(fields) = &*data else { panic!("event record"); };
-            assert_eq!(fields.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(),
-                ["cancelled", "raw-payload", "packet-id", "packet", "player"]);
+            let PluginEvent::PacketReceived { packet, .. } = &event else {
+                unreachable!()
+            };
+            let value = Val::Variant(
+                "packet-received-event".to_owned(),
+                Some(Box::new(Val::Record(vec![
+                    ("player".to_owned(), Val::U32(0)),
+                    (
+                        "packet".to_owned(),
+                        Val::Variant(
+                            "java".to_owned(),
+                            Some(Box::new(dynamic::serverbound_to_val(packet))),
+                        ),
+                    ),
+                    ("packet-id".to_owned(), Val::S32(7)),
+                    ("raw-payload".to_owned(), u8_list_val(&[1, 2, 3])),
+                    ("cancelled".to_owned(), Val::Bool(true)),
+                ]))),
+            );
+            let reflected = reflect_dynamic_event_val(
+                &event,
+                &value,
+                &parameter_type(&engine, &component, "inspect", 0),
+            )
+            .expect("fallback remains a complete event");
+            let Val::Variant(_, Some(data)) = reflected else {
+                panic!("event variant");
+            };
+            let Val::Record(fields) = &*data else {
+                panic!("event record");
+            };
+            assert_eq!(
+                fields
+                    .iter()
+                    .map(|(name, _)| name.as_str())
+                    .collect::<Vec<_>>(),
+                ["cancelled", "raw-payload", "packet-id", "packet", "player"]
+            );
             assert!(matches!(
                 find_field(fields, "packet"),
                 Some(Val::Variant(outer, Some(inner)))
                     if outer == "java" && matches!(inner.as_ref(), Val::Variant(case, None) if case == "unknown")
             ));
             assert_eq!(find_field(fields, "packet-id"), Some(&Val::S32(7)));
-            assert_eq!(find_field(fields, "raw-payload"), Some(&u8_list_val(&[1, 2, 3])));
+            assert_eq!(
+                find_field(fields, "raw-payload"),
+                Some(&u8_list_val(&[1, 2, 3]))
+            );
             assert_eq!(find_field(fields, "cancelled"), Some(&Val::Bool(true)));
         }
     }
 
     #[test]
     fn non_custom_packet_events_roundtrip_typed_and_dynamic() {
-        use crate::plugin::bindings::generated::pumpkin::plugin::java_packets::{CKeepAlive, SKeepAlive};
+        use crate::plugin::bindings::generated::pumpkin::plugin::java_packets::{
+            CKeepAlive, SKeepAlive,
+        };
 
         let engine = wasmtime::Engine::default();
-        let state = PluginState::new("typed-packets".to_owned(), None, Default::default(), false, IpcRouter::default(), None)
-            .expect("plugin state");
+        let state = PluginState::new(
+            "typed-packets".to_owned(),
+            None,
+            Default::default(),
+            false,
+            IpcRouter::default(),
+            None,
+        )
+        .expect("plugin state");
         let mut store = Store::new(&engine, state);
         let mut event = PluginEvent::PacketReceived {
             player: test_player("Alice"),
             packet: JavaServerboundPacket::SKeepAlive(SKeepAlive { keep_alive_id: 1 }),
-            packet_id: 7, raw_payload: vec![1], custom_payload: None, cancelled: false,
+            packet_id: 7,
+            raw_payload: vec![1],
+            custom_payload: None,
+            cancelled: false,
         };
-        let Event::PacketReceivedEvent(mut data) = event.build_typed(store.data_mut()) else { panic!("received event"); };
-        assert!(matches!(data.packet, ServerboundPacket::Java(JavaServerboundPacket::SKeepAlive(_))));
-        data.packet = ServerboundPacket::Java(JavaServerboundPacket::SKeepAlive(SKeepAlive { keep_alive_id: 2 }));
+        let Event::PacketReceivedEvent(mut data) = event.build_typed(store.data_mut()) else {
+            panic!("received event");
+        };
+        assert!(matches!(
+            data.packet,
+            ServerboundPacket::Java(JavaServerboundPacket::SKeepAlive(_))
+        ));
+        data.packet = ServerboundPacket::Java(JavaServerboundPacket::SKeepAlive(SKeepAlive {
+            keep_alive_id: 2,
+        }));
         event.apply_typed_result(store.data_mut(), Event::PacketReceivedEvent(data), true);
-        let value = Val::Variant("packet-received-event".to_owned(), Some(Box::new(Val::Record(vec![
-            ("packet".to_owned(), Val::Variant("java".to_owned(), Some(Box::new(dynamic::serverbound_to_val(
-                &JavaServerboundPacket::SKeepAlive(SKeepAlive { keep_alive_id: 3 })
-            ))))),
-        ]))));
+        let value = Val::Variant(
+            "packet-received-event".to_owned(),
+            Some(Box::new(Val::Record(vec![(
+                "packet".to_owned(),
+                Val::Variant(
+                    "java".to_owned(),
+                    Some(Box::new(dynamic::serverbound_to_val(
+                        &JavaServerboundPacket::SKeepAlive(SKeepAlive { keep_alive_id: 3 }),
+                    ))),
+                ),
+            )]))),
+        );
         apply_dynamic_result(&mut event, value, &mut store, true);
-        let PluginEvent::PacketReceived { packet: JavaServerboundPacket::SKeepAlive(data), custom_payload, .. } = &event else {
+        let PluginEvent::PacketReceived {
+            packet: JavaServerboundPacket::SKeepAlive(data),
+            custom_payload,
+            ..
+        } = &event
+        else {
             panic!("typed received packet retained");
         };
         assert_eq!(data.keep_alive_id, 3);
@@ -3089,19 +3219,41 @@ mod tests {
         let mut event = PluginEvent::PacketSent {
             player: test_player("Bob"),
             packet: JavaClientboundPacket::CKeepAlive(CKeepAlive { keep_alive_id: 4 }),
-            packet_id: 8, raw_payload: vec![4], custom_payload: None, cancelled: false,
+            packet_id: 8,
+            raw_payload: vec![4],
+            custom_payload: None,
+            cancelled: false,
         };
-        let Event::PacketSentEvent(mut data) = event.build_typed(store.data_mut()) else { panic!("sent event"); };
-        assert!(matches!(data.packet, ClientboundPacket::Java(JavaClientboundPacket::CKeepAlive(_))));
-        data.packet = ClientboundPacket::Java(JavaClientboundPacket::CKeepAlive(CKeepAlive { keep_alive_id: 5 }));
+        let Event::PacketSentEvent(mut data) = event.build_typed(store.data_mut()) else {
+            panic!("sent event");
+        };
+        assert!(matches!(
+            data.packet,
+            ClientboundPacket::Java(JavaClientboundPacket::CKeepAlive(_))
+        ));
+        data.packet = ClientboundPacket::Java(JavaClientboundPacket::CKeepAlive(CKeepAlive {
+            keep_alive_id: 5,
+        }));
         event.apply_typed_result(store.data_mut(), Event::PacketSentEvent(data), true);
-        let value = Val::Variant("packet-sent-event".to_owned(), Some(Box::new(Val::Record(vec![
-            ("packet".to_owned(), Val::Variant("java".to_owned(), Some(Box::new(dynamic::clientbound_to_val(
-                &JavaClientboundPacket::CKeepAlive(CKeepAlive { keep_alive_id: 6 })
-            ))))),
-        ]))));
+        let value = Val::Variant(
+            "packet-sent-event".to_owned(),
+            Some(Box::new(Val::Record(vec![(
+                "packet".to_owned(),
+                Val::Variant(
+                    "java".to_owned(),
+                    Some(Box::new(dynamic::clientbound_to_val(
+                        &JavaClientboundPacket::CKeepAlive(CKeepAlive { keep_alive_id: 6 }),
+                    ))),
+                ),
+            )]))),
+        );
         apply_dynamic_result(&mut event, value, &mut store, true);
-        let PluginEvent::PacketSent { packet: JavaClientboundPacket::CKeepAlive(data), custom_payload, .. } = &event else {
+        let PluginEvent::PacketSent {
+            packet: JavaClientboundPacket::CKeepAlive(data),
+            custom_payload,
+            ..
+        } = &event
+        else {
             panic!("typed sent packet retained");
         };
         assert_eq!(data.keep_alive_id, 6);

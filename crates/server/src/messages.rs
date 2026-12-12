@@ -1,13 +1,13 @@
+use crate::clock::Moment;
 use crate::outbox::Outbox;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
-use crate::clock::Moment;
 
 use calcite_java::uuid::name_uuid_from_bytes;
-use calcite_protocol::{Component, Property};
 use calcite_protocol::configuration::Serverbound;
 use calcite_protocol::play;
+use calcite_protocol::{Component, Property};
 
 use tokio::sync::oneshot;
 
@@ -55,8 +55,10 @@ pub fn packet_error() -> Component {
 }
 
 pub fn undelivered(fallback: &str, exception: &str) -> String {
-    format!("Failed to deliver packet, sending fallback {fallback}
-{exception}")
+    format!(
+        "Failed to deliver packet, sending fallback {fallback}
+{exception}"
+    )
 }
 
 pub struct Fallback {
@@ -84,15 +86,24 @@ pub struct SharedPacket {
 
 impl SharedPacket {
     pub fn new(bytes: impl Into<Box<[u8]>>) -> Arc<SharedPacket> {
-        Arc::new(SharedPacket { bytes: bytes.into(), encoded: std::sync::OnceLock::new() })
+        Arc::new(SharedPacket {
+            bytes: bytes.into(),
+            encoded: std::sync::OnceLock::new(),
+        })
     }
 
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
 
-    pub fn encoded(&self, threshold: usize, encode: impl FnOnce(&[u8]) -> Vec<u8>) -> Option<&[u8]> {
-        let (cached_at, encoded) = self.encoded.get_or_init(|| (threshold, encode(&self.bytes)));
+    pub fn encoded(
+        &self,
+        threshold: usize,
+        encode: impl FnOnce(&[u8]) -> Vec<u8>,
+    ) -> Option<&[u8]> {
+        let (cached_at, encoded) = self
+            .encoded
+            .get_or_init(|| (threshold, encode(&self.bytes)));
         (*cached_at == threshold).then_some(encoded.as_slice())
     }
 }
@@ -109,27 +120,38 @@ pub struct Link {
 
 impl Link {
     pub fn count_received(&self) {
-        self.received.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.received
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn over_rate_limit(&self, limit: i32) -> bool {
         let received = self.received.swap(0, std::sync::atomic::Ordering::Relaxed) as f32;
         let previous = f32::from_bits(self.average.load(std::sync::atomic::Ordering::Relaxed));
         let average = received + AVERAGE_WEIGHT * (previous - received);
-        self.average.store(average.to_bits(), std::sync::atomic::Ordering::Relaxed);
+        self.average
+            .store(average.to_bits(), std::sync::atomic::Ordering::Relaxed);
         let over = limit > 0 && average > limit as f32;
         if over {
-            crate::log::warn(&format!("Player exceeded rate-limit (sent {} packets per second)", calcite_java::float_to_string(average)));
+            crate::log::warn(&format!(
+                "Player exceeded rate-limit (sent {} packets per second)",
+                calcite_java::float_to_string(average)
+            ));
         }
         over
     }
 
     pub fn close(&self, reason: Component) {
-        *self.closed.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(reason);
+        *self
+            .closed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(reason);
     }
 
     pub fn closed(&self) -> Option<Component> {
-        self.closed.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+        self.closed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 }
 

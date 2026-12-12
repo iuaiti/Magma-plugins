@@ -17,21 +17,21 @@ use crate::log;
 use crate::management::{self, ManagementServer, Notifier};
 use crate::messages::{Event, EventSender};
 use crate::network::LiveFlags;
-use crate::wake::Wake;
 use crate::network::{self, NetworkState};
+use crate::options::Options;
 use crate::players::{OldUsers, PlayerLists, USER_CACHE, UserCache, old_lists_removed};
 use crate::properties::ServerProperties;
 use crate::registry_sync::RegistrySync;
-use crate::services::Services;
-use crate::status::{StatusBoard, StatusReplies, StatusSnapshot};
-use crate::options::Options;
 use crate::remote::{query, rcon};
 use crate::server_thread::{self, ServerThread};
+use crate::services::Services;
+use crate::status::{StatusBoard, StatusReplies, StatusSnapshot};
+use crate::wake::Wake;
 use crate::watchdog::{self, TickClock};
-use crate::{code_of_conduct, server_links};
 use crate::world::session_lock::SessionLock;
 use crate::world::validation::{self, DirectoryValidator};
 use crate::world::{Distances, World, creation};
+use crate::{code_of_conduct, server_links};
 
 const FLUSH_TIME: Duration = Duration::from_secs(1);
 const IDLE_WORKER_TIME: Duration = Duration::from_secs(60);
@@ -45,7 +45,11 @@ const NATIVE_IO_EXCEPTION: &str = "io.netty.channel.unix.Errors$NativeIoExceptio
 #[cfg(windows)]
 const BIND_EXCEPTION: &str = "java.net.BindException";
 #[cfg(windows)]
-const WINSOCK_ERRORS: [(i32, &str); 3] = [(10013, "Permission denied"), (10048, "Address already in use"), (10049, "Cannot assign requested address")];
+const WINSOCK_ERRORS: [(i32, &str); 3] = [
+    (10013, "Permission denied"),
+    (10048, "Address already in use"),
+    (10049, "Cannot assign requested address"),
+];
 const NOT_INITIALIZED: &str = "java.lang.IllegalStateException: Failed to initialize server";
 const NEWLINE: u8 = b'\n';
 const CARRIAGE_RETURN: u8 = b'\r';
@@ -58,8 +62,13 @@ pub async fn run(properties: ServerProperties, config: &Config, options: &Option
         Ok(port) if port < 0 => properties.server_port,
         Ok(port) => port,
         Err(error) => {
-            log::error_from(MAIN_THREAD, &format!("Failed to start the minecraft server
-{error}"));
+            log::error_from(
+                MAIN_THREAD,
+                &format!(
+                    "Failed to start the minecraft server
+{error}"
+                ),
+            );
             return ExitCode::SUCCESS;
         }
     };
@@ -102,11 +111,20 @@ pub async fn run(properties: ServerProperties, config: &Config, options: &Option
             return ExitCode::SUCCESS;
         }
     };
-    let management = match management::create(&properties.management, properties.status_heartbeat_interval, MAIN_THREAD) {
+    let management = match management::create(
+        &properties.management,
+        properties.status_heartbeat_interval,
+        MAIN_THREAD,
+    ) {
         Ok(management) => management,
         Err(error) => {
-            log::error_from(MAIN_THREAD, &format!("Failed to start the minecraft server
-{error}"));
+            log::error_from(
+                MAIN_THREAD,
+                &format!(
+                    "Failed to start the minecraft server
+{error}"
+                ),
+            );
             return ExitCode::SUCCESS;
         }
     };
@@ -120,13 +138,19 @@ pub async fn run(properties: ServerProperties, config: &Config, options: &Option
         Err(error) => Some(format!("java.io.IOException: {error}")),
     };
     if let Some(exception) = refused {
-        log::error_from(MAIN_THREAD, &format!("Failed to start the minecraft server\n{exception}"));
+        log::error_from(
+            MAIN_THREAD,
+            &format!("Failed to start the minecraft server\n{exception}"),
+        );
         return ExitCode::SUCCESS;
     }
     let mut session = match SessionLock::create(&world_dir) {
         Ok(session) => session,
         Err(exception) => {
-            log::error_from(MAIN_THREAD, &format!("Failed to start the minecraft server\n{exception}"));
+            log::error_from(
+                MAIN_THREAD,
+                &format!("Failed to start the minecraft server\n{exception}"),
+            );
             return ExitCode::SUCCESS;
         }
     };
@@ -134,21 +158,41 @@ pub async fn run(properties: ServerProperties, config: &Config, options: &Option
     if has_world_data && !crate::world::level_recovery::recover_level_data(&world_dir) {
         return ExitCode::SUCCESS;
     }
-    if has_world_data && let Err(error) = crate::world::filefix::fix_world(&world_dir, &level_id, &mut session, &notifier) {
-        log::error_from(MAIN_THREAD, &format!("Failed to start the minecraft server
-{error}"));
+    if has_world_data
+        && let Err(error) =
+            crate::world::filefix::fix_world(&world_dir, &level_id, &mut session, &notifier)
+    {
+        log::error_from(
+            MAIN_THREAD,
+            &format!(
+                "Failed to start the minecraft server
+{error}"
+            ),
+        );
         return ExitCode::SUCCESS;
     }
     if options.has("safeMode") {
-        log::warn_from(MAIN_THREAD, "Safe mode active, only vanilla datapack will be loaded");
+        log::warn_from(
+            MAIN_THREAD,
+            "Safe mode active, only vanilla datapack will be loaded",
+        );
     }
-    let Some(startup_packs) = crate::game::select_startup_packs((&world_dir, validator), has_world_data, &properties, (options, &config.configuration)) else {
+    let Some(startup_packs) = crate::game::select_startup_packs(
+        (&world_dir, validator),
+        has_world_data,
+        &properties,
+        (options, &config.configuration),
+    ) else {
         return ExitCode::SUCCESS;
     };
     let loaded = if has_world_data {
         creation::saved_start(&world_dir)
     } else {
-        creation::create(&properties, (options.has("bonusChest"), options.has("demo"))).map(creation::Start::Created)
+        creation::create(
+            &properties,
+            (options.has("bonusChest"), options.has("demo")),
+        )
+        .map(creation::Start::Created)
     };
     let origin = match loaded {
         Ok(origin) => origin,
@@ -158,8 +202,20 @@ pub async fn run(properties: ServerProperties, config: &Config, options: &Option
             return ExitCode::SUCCESS;
         }
     };
-    let spawned = server_thread::spawn(startup_packs, (properties.function_permission_level, LOAD_FAILED), config.crash_report.clone(), |_| {});
-    let ServerThread { handle: server_thread, resources: resources_loaded, start, ready: loaded, announce, finished: game_finished } = match spawned {
+    let spawned = server_thread::spawn(
+        startup_packs,
+        (properties.function_permission_level, LOAD_FAILED),
+        config.crash_report.clone(),
+        |_| {},
+    );
+    let ServerThread {
+        handle: server_thread,
+        resources: resources_loaded,
+        start,
+        ready: loaded,
+        announce,
+        finished: game_finished,
+    } = match spawned {
         Ok(server_thread) => server_thread,
         Err(error) => {
             log::error(&format!("Failed to start the server thread: {error}"));
@@ -181,14 +237,29 @@ pub async fn run(properties: ServerProperties, config: &Config, options: &Option
     let wake = Wake::default();
     let (sender, received) = mpsc::channel();
     let events = EventSender::new(sender, wake.clone());
-    let performance = std::sync::Arc::new(crate::performance::Performance::load(&config.performance));
-    let gui = if crate::gui::wanted(options.has(crate::options::NOGUI)) { crate::gui::show(&config.gui, events.clone(), std::sync::Arc::clone(&performance)) } else { None };
+    let performance =
+        std::sync::Arc::new(crate::performance::Performance::load(&config.performance));
+    let gui = if crate::gui::wanted(options.has(crate::options::NOGUI)) {
+        crate::gui::show(
+            &config.gui,
+            events.clone(),
+            std::sync::Arc::clone(&performance),
+        )
+    } else {
+        None
+    };
     if let Some(hub) = notifier.hub() {
         hub.attach(events.clone());
     }
     let setup = (config.play.chunk_loader_threads, distances, performance);
     crate::world::upgrader::run_if_asked(&world_dir, origin.settings(), options);
-    let mut world = match World::load(&world_dir, origin, setup, crate::game::generation_hooks(), &wake) {
+    let mut world = match World::load(
+        &world_dir,
+        origin,
+        setup,
+        crate::game::generation_hooks(),
+        &wake,
+    ) {
         Ok(world) => world,
         Err(error) => {
             log::error(&format!("Failed to load the world: {error}"));
@@ -196,9 +267,15 @@ pub async fn run(properties: ServerProperties, config: &Config, options: &Option
         }
     };
     let loaded_play = (world.data.saved_game_type, world.data.saved_difficulty);
-    let loaded_level = startup_packs.packs.level_save(None, loaded_play, options.has("demo") && world.created);
+    let loaded_level =
+        startup_packs
+            .packs
+            .level_save(None, loaded_play, options.has("demo") && world.created);
     if let Err(error) = world.data.save(&world_dir, &loaded_level) {
-        log::error_from(MAIN_THREAD, &format!("Failed to save level {}\n{error}", world_dir.display()));
+        log::error_from(
+            MAIN_THREAD,
+            &format!("Failed to save level {}\n{error}", world_dir.display()),
+        );
     }
     crate::game::create_player_folder(&world_dir);
     let unstarted = |world| Unstarted {
@@ -207,10 +284,19 @@ pub async fn run(properties: ServerProperties, config: &Config, options: &Option
         game_type: properties.game_mode,
         demo: options.has("demo"),
     };
-    let text_filter = match crate::text_filter::read(&properties.text_filtering_config, properties.text_filtering_version, MAIN_THREAD) {
-        Ok(settings) => settings.map(|settings| crate::text_filter::TextFilter::new(settings, events.clone())),
+    let text_filter = match crate::text_filter::read(
+        &properties.text_filtering_config,
+        properties.text_filtering_version,
+        MAIN_THREAD,
+    ) {
+        Ok(settings) => {
+            settings.map(|settings| crate::text_filter::TextFilter::new(settings, events.clone()))
+        }
         Err(error) => {
-            log::error_from(MAIN_THREAD, &format!("Failed to start the minecraft server\n{error}"));
+            log::error_from(
+                MAIN_THREAD,
+                &format!("Failed to start the minecraft server\n{error}"),
+            );
             return ExitCode::SUCCESS;
         }
     };
@@ -219,15 +305,25 @@ pub async fn run(properties: ServerProperties, config: &Config, options: &Option
         match code_of_conduct::read(Path::new(CODE_OF_CONDUCT)) {
             Ok(texts) => texts,
             Err(error) => {
-                log::error_from(MAIN_THREAD, &format!("Failed to start the minecraft server
-java.lang.IllegalArgumentException: {error}"));
+                log::error_from(
+                    MAIN_THREAD,
+                    &format!(
+                        "Failed to start the minecraft server
+java.lang.IllegalArgumentException: {error}"
+                    ),
+                );
                 return ExitCode::SUCCESS;
             }
         }
     } else {
         Vec::new()
     };
-    let sync = match RegistrySync::build(&config.configuration, bug_report_link.as_deref(), &startup_packs.world, &startup_packs.offered) {
+    let sync = match RegistrySync::build(
+        &config.configuration,
+        bug_report_link.as_deref(),
+        &startup_packs.world,
+        &startup_packs.offered,
+    ) {
         Ok(sync) => Arc::new(sync),
         Err(error) => {
             log::error(&format!("Failed to encode the registry packets: {error:?}"));
@@ -239,10 +335,16 @@ java.lang.IllegalArgumentException: {error}"));
     }
     log::info(&format!("Starting minecraft server version {VERSION_NAME}"));
     log::info("Loading properties");
-    log::info(&format!("Default game type: {}", game_type_name(config, properties.game_mode)));
+    log::info(&format!(
+        "Default game type: {}",
+        game_type_name(config, properties.game_mode)
+    ));
     let keys = crate::session_keys::ServerKeys::new(properties.key_rotation_period_seconds);
     let ip = &properties.server_ip;
-    log::info(&format!("Starting Minecraft server on {}:{port}", if ip.is_empty() { "*" } else { ip }));
+    log::info(&format!(
+        "Starting Minecraft server on {}:{port}",
+        if ip.is_empty() { "*" } else { ip }
+    ));
     let listener = match network::bind(ip, port, config.network.listen_backlog) {
         Ok(listener) => listener,
         Err(error) => {
@@ -254,14 +356,18 @@ java.lang.IllegalArgumentException: {error}"));
     };
     if !properties.online_mode {
         if velocity.is_some() {
-            log::info("Velocity modern forwarding is enabled; direct non-proxy connections will be rejected.");
+            log::info(
+                "Velocity modern forwarding is enabled; direct non-proxy connections will be rejected.",
+            );
         } else {
             log::warn("**** SERVER IS RUNNING IN OFFLINE/INSECURE MODE!");
             log::warn("The server will make no attempt to authenticate usernames. Beware.");
             log::warn(
                 "While this makes the game possible to play without internet access, it also opens up the ability for hackers to connect with any username they choose.",
             );
-            log::warn("To change this, set \"online-mode\" to \"true\" in the server.properties file.");
+            log::warn(
+                "To change this, set \"online-mode\" to \"true\" in the server.properties file.",
+            );
         }
     }
     let mut old_users = OldUsers {
@@ -313,7 +419,11 @@ java.lang.IllegalArgumentException: {error}"));
         sample: &[],
         enforces_secure_chat: services.enforces_secure_profile(&properties),
     };
-    let status = Arc::new(StatusBoard::new(StatusReplies::build(&properties, &snapshot, Vec::new())));
+    let status = Arc::new(StatusBoard::new(StatusReplies::build(
+        &properties,
+        &snapshot,
+        Vec::new(),
+    )));
     let tick_clock = Arc::new(TickClock::new(config.game.tick_millis as f32));
     let startup = Startup {
         tick_clock: Arc::clone(&tick_clock),
@@ -336,7 +446,10 @@ java.lang.IllegalArgumentException: {error}"));
     };
     let game_open = Arc::clone(&open);
     let stop = events.clone();
-    if start.send((received, wake, game_open, startup, startup_packs)).is_err() {
+    if start
+        .send((received, wake, game_open, startup, startup_packs))
+        .is_err()
+    {
         return ExitCode::FAILURE;
     }
     match loaded.recv() {
@@ -352,10 +465,18 @@ java.lang.IllegalArgumentException: {error}"));
         live,
         online_mode: properties.online_mode,
         prevent_proxy_connections: properties.prevent_proxy_connections,
-        allowed_connection_ids: properties.allowed_connection_ids.split(',').map(str::trim).filter(|id| !id.is_empty()).map(str::to_owned).collect(),
+        allowed_connection_ids: properties
+            .allowed_connection_ids
+            .split(',')
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned)
+            .collect(),
         legacy_status: properties.enable_legacy_status,
         keys,
-        compression_threshold: crate::messages::requested_compression(properties.network_compression_threshold),
+        compression_threshold: crate::messages::requested_compression(
+            properties.network_compression_threshold,
+        ),
         services: Arc::clone(&services),
         log_ips: properties.log_ips,
         read_timeout: Duration::from_secs(config.network.read_timeout_seconds),
@@ -375,7 +496,13 @@ java.lang.IllegalArgumentException: {error}"));
     }
     let query = if properties.enable_query {
         log::info("Starting GS4 status listener");
-        query::create(&properties, port, &level_id, Arc::clone(&status), SERVER_THREAD)
+        query::create(
+            &properties,
+            port,
+            &level_id,
+            Arc::clone(&status),
+            SERVER_THREAD,
+        )
     } else {
         None
     };
@@ -385,7 +512,12 @@ java.lang.IllegalArgumentException: {error}"));
     } else {
         None
     };
-    if let Err(error) = watchdog::start(tick_clock, properties.max_tick_time, stop.clone(), config.crash_report.clone()) {
+    if let Err(error) = watchdog::start(
+        tick_clock,
+        properties.max_tick_time,
+        stop.clone(),
+        config.crash_report.clone(),
+    ) {
         log::error(&format!("Failed to start the watchdog thread: {error}"));
     }
     drop(announce);
@@ -501,7 +633,10 @@ fn crashed(config: &Config, exception: &str, unstarted: Unstarted) -> ExitCode {
 
 #[cfg(windows)]
 fn bind_exception(error: &io::Error) -> String {
-    let reason = error.raw_os_error().and_then(|code| WINSOCK_ERRORS.iter().find(|known| known.0 == code)).map_or_else(|| error.to_string(), |known| known.1.to_owned());
+    let reason = error
+        .raw_os_error()
+        .and_then(|code| WINSOCK_ERRORS.iter().find(|known| known.0 == code))
+        .map_or_else(|| error.to_string(), |known| known.1.to_owned());
     format!("{BIND_EXCEPTION}: {reason}: bind")
 }
 
@@ -511,6 +646,8 @@ fn bind_exception(error: &io::Error) -> String {
         return error.to_string();
     };
     let text = error.to_string();
-    let reason = text.strip_suffix(&format!(" (os error {code})")).unwrap_or(&text);
+    let reason = text
+        .strip_suffix(&format!(" (os error {code})"))
+        .unwrap_or(&text);
     format!("{NATIVE_IO_EXCEPTION}: bind(..) failed with error(-{code}): {reason}")
 }

@@ -12,17 +12,20 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use calcite_protocol::crypto::Cipher;
 use calcite_protocol::legacy::{self, LegacyPing};
-use calcite_protocol::{Component, Compressor, Decompressor, MAX_UNCOMPRESSED, frame_into, frame_too_large, split_frame};
+use calcite_protocol::{
+    Component, Compressor, Decompressor, MAX_UNCOMPRESSED, frame_into, frame_too_large, split_frame,
+};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 
 use crate::log;
-use crate::messages::{Command, ConnectionId, EXCEEDED_RATE, Event, Link, SharedPacket, internal_exception};
+use crate::messages::{
+    Command, ConnectionId, EXCEEDED_RATE, Event, Link, SharedPacket, internal_exception,
+};
 use crate::network::NetworkState;
 use crate::outbox::Outbox;
 use login::LoginState;
-
 
 const RATE_PERIOD: std::time::Duration = std::time::Duration::from_secs(1);
 
@@ -116,11 +119,7 @@ pub async fn run(
 }
 
 impl Connection<'_> {
-    async fn serve(
-        &mut self,
-        mut stream: TcpStream,
-        outbox: &Outbox,
-    ) -> Component {
+    async fn serve(&mut self, mut stream: TcpStream, outbox: &Outbox) -> Component {
         let mut taken = Vec::new();
         let _ = stream.set_nodelay(true);
         let mut buffer = Vec::with_capacity(1024);
@@ -261,8 +260,12 @@ impl Connection<'_> {
                     return Flow::Continue;
                 };
                 if let Err(error) = self.try_send(&packet) {
-                    log::warn_from(&log::network_thread(self.id), &crate::messages::undelivered(fallback.name, &error));
-                    let Some(packet) = self.filter_play_packet(fallback.packet, bypass).await else {
+                    log::warn_from(
+                        &log::network_thread(self.id),
+                        &crate::messages::undelivered(fallback.name, &error),
+                    );
+                    let Some(packet) = self.filter_play_packet(fallback.packet, bypass).await
+                    else {
                         return Flow::Continue;
                     };
                     if let Err(error) = self.try_send(&packet) {
@@ -271,15 +274,30 @@ impl Connection<'_> {
                 }
             }
             Command::Skip(name, fallback) => {
-                let exception = format!("io.netty.handler.codec.EncoderException: Failed to encode packet '{name}'");
+                let exception = format!(
+                    "io.netty.handler.codec.EncoderException: Failed to encode packet '{name}'"
+                );
                 let thread = log::network_thread(self.id);
-                log::error_from(&thread, &format!("Error sending packet {name}
-{exception}"));
+                log::error_from(
+                    &thread,
+                    &format!(
+                        "Error sending packet {name}
+{exception}"
+                    ),
+                );
                 if let Some(packet) = fallback {
                     let Some(packet) = self.filter_play_packet(packet, bypass).await else {
                         return Flow::Continue;
                     };
-                    log::warn_from(&thread, &crate::messages::undelivered(name, &format!("net.minecraft.network.SkipPacketEncoderException: {exception}")));
+                    log::warn_from(
+                        &thread,
+                        &crate::messages::undelivered(
+                            name,
+                            &format!(
+                                "net.minecraft.network.SkipPacketEncoderException: {exception}"
+                            ),
+                        ),
+                    );
                     if let Err(error) = self.try_send(&packet) {
                         return self.fail(&error);
                     }
@@ -287,7 +305,10 @@ impl Connection<'_> {
             }
             Command::SendShared(packet) => {
                 if self.packet_events_enabled(bypass) {
-                    let Some(filtered) = self.filter_play_packet(packet.bytes().to_vec(), bypass).await else {
+                    let Some(filtered) = self
+                        .filter_play_packet(packet.bytes().to_vec(), bypass)
+                        .await
+                    else {
                         return Flow::Continue;
                     };
                     if filtered != packet.bytes() {
@@ -310,7 +331,9 @@ impl Connection<'_> {
             Command::Disconnect(reason) => {
                 if self.packet_events_enabled(bypass) {
                     self.closed_by = Some(reason.clone());
-                    if let Some(packet) = self.filter_play_packet(calcite_protocol::play::disconnect(&reason), bypass).await
+                    if let Some(packet) = self
+                        .filter_play_packet(calcite_protocol::play::disconnect(&reason), bypass)
+                        .await
                         && let Err(error) = self.try_send(&packet)
                     {
                         return self.fail(&error);
@@ -334,7 +357,8 @@ impl Connection<'_> {
     }
 
     fn packet_events_enabled(&self, bypass: bool) -> bool {
-        !bypass && matches!(self.phase, Phase::Play)
+        !bypass
+            && matches!(self.phase, Phase::Play)
             && self.state.live.plugin_packet_sent.load(Ordering::Relaxed)
     }
 
@@ -343,7 +367,14 @@ impl Connection<'_> {
             return Some(bytes);
         }
         let (reply, received) = tokio::sync::oneshot::channel();
-        self.state.events.send(Event::FilterPlayPacket { id: self.id, bytes, reply }).ok()?;
+        self.state
+            .events
+            .send(Event::FilterPlayPacket {
+                id: self.id,
+                bytes,
+                reply,
+            })
+            .ok()?;
         received.await.ok().flatten()
     }
 
@@ -358,7 +389,8 @@ impl Connection<'_> {
     }
 
     fn send(&mut self, packet: &[u8]) {
-        self.try_send(packet).expect("the server's own packets fit a frame");
+        self.try_send(packet)
+            .expect("the server's own packets fit a frame");
     }
 
     fn try_send(&mut self, packet: &[u8]) -> Result<(), String> {
@@ -367,7 +399,10 @@ impl Connection<'_> {
         };
         let mut body = std::mem::take(&mut self.scratch);
         body.clear();
-        let pushed = match compression.compressor.encode(packet, compression.threshold, &mut body) {
+        let pushed = match compression
+            .compressor
+            .encode(packet, compression.threshold, &mut body)
+        {
             Ok(()) => self.push(&body),
             Err(error) => Err(error.java_message()),
         };

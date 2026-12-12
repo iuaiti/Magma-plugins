@@ -18,7 +18,9 @@ use calcite_protocol::{PacketWriter, Reader};
 use crate::plugin::bindings::generated::pumpkin::plugin::java_packets as java;
 
 pub(crate) fn decode(packet_id: i32, payload: &[u8]) -> java::ServerboundPacket {
-    if payload.len() > calcite_protocol::MAX_FRAME_BODY.saturating_sub(calcite_protocol::varint_size(packet_id)) {
+    if payload.len()
+        > calcite_protocol::MAX_FRAME_BODY.saturating_sub(calcite_protocol::varint_size(packet_id))
+    {
         return java::ServerboundPacket::Unknown;
     }
     let mut body = PacketWriter::new(packet_id);
@@ -49,12 +51,14 @@ pub(crate) fn packet_id(packet: &NativeServerbound) -> i32 {
     match packet {
         NativeServerbound::AcceptTeleportation { .. } => serverbound::ACCEPT_TELEPORTATION,
         NativeServerbound::ChunkBatchReceived(_) => serverbound::CHUNK_BATCH_RECEIVED,
-        NativeServerbound::MovePlayer(req) => match (req.position.is_some(), req.rotation.is_some()) {
-            (true, false) => serverbound::MOVE_PLAYER_POS,
-            (true, true) => serverbound::MOVE_PLAYER_POS_ROT,
-            (false, true) => serverbound::MOVE_PLAYER_ROT,
-            (false, false) => serverbound::MOVE_PLAYER_STATUS_ONLY,
-        },
+        NativeServerbound::MovePlayer(req) => {
+            match (req.position.is_some(), req.rotation.is_some()) {
+                (true, false) => serverbound::MOVE_PLAYER_POS,
+                (true, true) => serverbound::MOVE_PLAYER_POS_ROT,
+                (false, true) => serverbound::MOVE_PLAYER_ROT,
+                (false, false) => serverbound::MOVE_PLAYER_STATUS_ONLY,
+            }
+        }
         NativeServerbound::MoveVehicle(_) => serverbound::MOVE_VEHICLE,
         NativeServerbound::PaddleBoat { .. } => serverbound::PADDLE_BOAT,
         NativeServerbound::SpectatorAction(_) => serverbound::SPECTATOR_ACTION,
@@ -72,9 +76,8 @@ pub(crate) fn packet_id(packet: &NativeServerbound) -> i32 {
         NativeServerbound::ChatCommand(_) => serverbound::CHAT_COMMAND,
         NativeServerbound::ChatCommandSigned(_) => serverbound::CHAT_COMMAND_SIGNED,
         NativeServerbound::ChatSessionUpdate(_) => serverbound::CHAT_SESSION_UPDATE,
-        NativeServerbound::CommandSuggestion { .. } | NativeServerbound::UnreadCommandSuggestion => {
-            serverbound::COMMAND_SUGGESTION
-        }
+        NativeServerbound::CommandSuggestion { .. }
+        | NativeServerbound::UnreadCommandSuggestion => serverbound::COMMAND_SUGGESTION,
         NativeServerbound::Punch => serverbound::PUNCH,
         NativeServerbound::ClientCommand(_) => serverbound::CLIENT_COMMAND,
         NativeServerbound::ContainerClick(_) => serverbound::CONTAINER_CLICK,
@@ -83,7 +86,9 @@ pub(crate) fn packet_id(packet: &NativeServerbound) -> i32 {
         NativeServerbound::RenameItem(_) => serverbound::RENAME_ITEM,
         NativeServerbound::SelectTrade(_) => serverbound::SELECT_TRADE,
         NativeServerbound::SetBeacon { .. } => serverbound::SET_BEACON,
-        NativeServerbound::ContainerSlotStateChanged { .. } => serverbound::CONTAINER_SLOT_STATE_CHANGED,
+        NativeServerbound::ContainerSlotStateChanged { .. } => {
+            serverbound::CONTAINER_SLOT_STATE_CHANGED
+        }
         NativeServerbound::SetCreativeModeSlot { .. } => serverbound::SET_CREATIVE_MODE_SLOT,
         NativeServerbound::PlaceRecipe { .. } => serverbound::PLACE_RECIPE,
         NativeServerbound::Action(_) => serverbound::PLAYER_ACTION,

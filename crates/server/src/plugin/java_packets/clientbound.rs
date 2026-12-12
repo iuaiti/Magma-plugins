@@ -9,21 +9,24 @@
 //! Missing 26.4 fields get documented defaults in v26_4; decode returns Unknown
 //! rather than discard any non-default data. CWorldEvent aliases CLevelEvent.
 
-mod wire;
-mod v26_4;
 mod structured;
 #[cfg(test)]
 mod tests;
+mod v26_4;
+mod wire;
 
 use crate::plugin::bindings::generated::pumpkin::plugin::java_packets as wit;
-use wit::ClientboundPacket as P;
-use calcite_protocol::PacketWriter;
 use calcite_data::packets::play::clientbound as ids;
+use calcite_protocol::PacketWriter;
 use wire::*;
+use wit::ClientboundPacket as P;
 
 pub(crate) fn encode(packet: &P) -> Result<Vec<u8>> {
     let bytes = encode_inner(packet)?;
-    ensure(bytes.len() <= calcite_protocol::MAX_FRAME_BODY, "clientbound packet too large")?;
+    ensure(
+        bytes.len() <= calcite_protocol::MAX_FRAME_BODY,
+        "clientbound packet too large",
+    )?;
     Ok(bytes)
 }
 
@@ -31,15 +34,18 @@ pub(crate) fn decode(packet_id: i32, payload: &[u8]) -> P {
     // No caller may observe a partial record. Native parsers are never allowed
     // to panic across the plugin/network trust boundary.
     std::panic::catch_unwind(|| {
-        let mut reader=R::new(payload);
-        let packet=decode_inner(packet_id,&mut reader)?;
+        let mut reader = R::new(payload);
+        let packet = decode_inner(packet_id, &mut reader)?;
         reader.finish()?;
         encode_inner(&packet)?;
-        Ok::<_,String>(packet)
-    }).ok().and_then(std::result::Result::ok).unwrap_or(P::Unknown)
+        Ok::<_, String>(packet)
+    })
+    .ok()
+    .and_then(std::result::Result::ok)
+    .unwrap_or(P::Unknown)
 }
 
-fn encode_inner(packet:&P)->Result<Vec<u8>> {
+fn encode_inner(packet: &P) -> Result<Vec<u8>> {
     match packet {
         P::CAcknowledgeBlockChange(p) => {let mut w=PacketWriter::new(ids::BLOCK_CHANGED_ACK);w.varint(p.sequence_id);Ok(w.finish())},
         P::CActionBar(p) => {let mut w=PacketWriter::new(ids::SET_ACTION_BAR_TEXT);component(&mut w,&p.action_bar)?;Ok(w.finish())},
@@ -184,94 +190,694 @@ fn encode_inner(packet:&P)->Result<Vec<u8>> {
     }
 }
 
-fn decode_inner(packet_id:i32,r:&mut R)->Result<P> {
+fn decode_inner(packet_id: i32, r: &mut R) -> Result<P> {
     match packet_id {
-        ids::BLOCK_CHANGED_ACK => {let sequence_id=r.vi()?;Ok(P::CAcknowledgeBlockChange(wit::CAcknowledgeBlockChange{sequence_id}))},
-        ids::SET_ACTION_BAR_TEXT => {let action_bar=r.component()?;Ok(P::CActionBar(wit::CActionBar{action_bar}))},
-        ids::BLOCK_DESTRUCTION => {let entity_id=r.vi()?;let location=r.pos()?;let destroy_stage=r.u8()?;Ok(P::CSetBlockDestroyStage(wit::CSetBlockDestroyStage{entity_id,location,destroy_stage}))},
-        ids::BLOCK_ENTITY_DATA => {let location=r.pos()?;let r_type=r.vi()?;let nbt_data=r.nbt_bytes()?;Ok(P::CBlockEntityData(wit::CBlockEntityData{location,r_type,nbt_data}))},
-        ids::BLOCK_EVENT => {let location=r.pos()?;let action_id=r.u8()?;let action_parameter=r.u8()?;let block_type=r.vi()?;Ok(P::CBlockEvent(wit::CBlockEvent{location,action_id,action_parameter,block_type}))},
-        ids::BLOCK_UPDATE => {let location=r.pos()?;let state_id=r.vi()?;Ok(P::CBlockUpdate(wit::CBlockUpdate{location,state_id}))},
-        ids::SET_CHUNK_CACHE_CENTER => {let chunk_x=r.vi()?;let chunk_z=r.vi()?;Ok(P::CCenterChunk(wit::CCenterChunk{chunk_x,chunk_z}))},
-        ids::CHANGE_DIFFICULTY => {let difficulty=r.u8()?;let locked=r.boolean()?;Ok(P::CChangeDifficulty(wit::CChangeDifficulty{difficulty,locked}))},
-        ids::CHUNK_BATCH_FINISHED => {let batch_size=r.vi()?;Ok(P::CChunkBatchEnd(wit::CChunkBatchEnd{batch_size}))},
-        ids::CLEAR_TITLES => {let reset=r.boolean()?;Ok(P::CClearTitle(wit::CClearTitle{reset}))},
-        ids::CONTAINER_CLOSE => {let sync_id=r.vi()?;Ok(P::CCloseContainer(wit::CCloseContainer{sync_id}))},
-        ids::PLAYER_COMBAT_KILL => {let player_id=r.vi()?;let message=r.component()?;Ok(P::CCombatDeath(wit::CCombatDeath{player_id,message}))},
-        ids::PLAYER_COMBAT_END => {let duration_ticks=r.vi()?;Ok(P::CCombatEnd(wit::CCombatEnd{duration_ticks}))},
-        ids::COOKIE_REQUEST => {let key=r.id()?;Ok(P::CPlayCookieRequest(wit::CPlayCookieRequest{key}))},
-        ids::CUSTOM_PAYLOAD => {let channel=r.id()?;let data=r.rest();Ok(P::CCustomPayload(wit::CCustomPayload{channel,data}))},
-        ids::DELETE_CHAT => {let signature_id=r.vi()?;let signature=if signature_id==0 {Some(r.take(256)?.to_vec())} else {None};Ok(P::CDeleteChat(wit::CDeleteChat{signature_id,signature}))},
-        ids::DISCONNECT => {let reason=r.component()?;Ok(P::CPlayDisconnect(wit::CPlayDisconnect{reason}))},
-        ids::DISGUISED_CHAT => {let message=r.component()?;let chat_type={let n=r.vi()?;ensure(n>0,"inline chat holder not representable")?;n-1};let sender_name=r.component()?;let target_name=r.optional(R::component)?;Ok(P::CDisguisedChatMessage(wit::CDisguisedChatMessage{message,chat_type,sender_name,target_name}))},
-        ids::SET_DISPLAY_OBJECTIVE => {let position=r.vi()?;let score_name=r.string()?;Ok(P::CDisplayObjective(wit::CDisplayObjective{position,score_name}))},
-        ids::ANIMATE => {let entity_id=r.vi()?;let animation=r.u8()?;Ok(P::CEntityAnimation(wit::CEntityAnimation{entity_id,animation}))},
-        ids::ENTITY_EVENT => {let entity_id=r.i32()?;let entity_status=r.u8()?;Ok(P::CEntityStatus(wit::CEntityStatus{entity_id,entity_status}))},
-        ids::SET_ENTITY_MOTION => {let entity_id=r.vi()?;let velocity=v26_4::lp_read(r)?;Ok(P::CEntityVelocity(wit::CEntityVelocity{entity_id,velocity}))},
-        ids::GAME_EVENT => {let event=r.u8()?;let value=r.f32()?;Ok(P::CGameEvent(wit::CGameEvent{event,value}))},
-        ids::GAME_RULE_VALUES => {let rules=r.list(2,|r|Ok((r.string()?,r.string()?)))?;Ok(P::CGameRuleValues(wit::CGameRuleValues{rules}))},
-        ids::ROTATE_HEAD => {let entity_id=r.vi()?;let head_yaw=r.u8()?;Ok(P::CHeadRot(wit::CHeadRot{entity_id,head_yaw}))},
-        ids::HURT_ANIMATION => {let entity_id=r.vi()?;let yaw=r.f32()?;Ok(P::CHurtAnimation(wit::CHurtAnimation{entity_id,yaw}))},
-        ids::INITIALIZE_BORDER => {let x=r.f64()?;let z=r.f64()?;let old_diameter=r.f64()?;let new_diameter=r.f64()?;let speed=r.vl()?;let portal_teleport_boundary=r.vi()?;let warning_blocks=r.vi()?;let warning_time=r.vi()?;Ok(P::CInitializeWorldBorder(wit::CInitializeWorldBorder{x,z,old_diameter,new_diameter,speed,portal_teleport_boundary,warning_blocks,warning_time}))},
-        ids::COOLDOWN => {let group=r.id()?;let cooldown=r.vi()?;Ok(P::CItemCooldown(wit::CItemCooldown{group,cooldown}))},
-        ids::KEEP_ALIVE => {let keep_alive_id=r.i64()?;Ok(P::CKeepAlive(wit::CKeepAlive{keep_alive_id}))},
-        ids::LEVEL_EVENT => {let event=r.i32()?;let location=r.pos()?;let data=r.i32()?;let disable_relative_volume=r.boolean()?;Ok(P::CLevelEvent(wit::CLevelEvent{event,location,data,disable_relative_volume}))},
-        ids::MOVE_VEHICLE => {let x=r.f64()?;let y=r.f64()?;let z=r.f64()?;let yaw=r.f32()?;let pitch=r.f32()?;Ok(P::CMoveVehicle(wit::CMoveVehicle{x,y,z,yaw,pitch}))},
-        ids::OPEN_BOOK => {let hand=r.vi()?;Ok(P::COpenBook(wit::COpenBook{hand}))},
-        ids::MOUNT_SCREEN_OPEN => {let window_id=u8::try_from(r.vi()?).map_err(|_| "container ID out of range")?;let slot_count=r.vi()?;let entity_id=r.i32()?;Ok(P::COpenMountScreen(wit::COpenMountScreen{window_id,slot_count,entity_id}))},
-        ids::OPEN_SCREEN => {let sync_id=r.vi()?;let window_type=r.vi()?;let window_title=r.component()?;Ok(P::COpenScreen(wit::COpenScreen{sync_id,window_type,window_title}))},
-        ids::OPEN_SIGN_EDITOR => {let location=r.pos()?;let is_front_text={let n=r.vi()?;ensure(n==0||n==1,"sign slot not representable")?;n==0};Ok(P::COpenSignEditor(wit::COpenSignEditor{location,is_front_text}))},
-        ids::PING => {let id=r.i32()?;Ok(P::CPlayPing(wit::CPlayPing{id}))},
-        ids::PONG_RESPONSE => {let payload=r.i64()?;Ok(P::CPingResponse(wit::CPingResponse{payload}))},
-        ids::PLAYER_ABILITIES => {let flags=r.u8()?;let flying_speed=r.f32()?;let field_of_view=r.f32()?;Ok(P::CPlayerAbilities(wit::CPlayerAbilities{flags,flying_speed,field_of_view}))},
-        ids::PLAYER_LOOK_AT => {let from_anchor=r.vi()?;let target_x=r.f64()?;let target_y=r.f64()?;let target_z=r.f64()?;let entity=r.optional(|r|Ok((r.vi()?,r.vi()?)))?;Ok(P::CPlayerLookAt(wit::CPlayerLookAt{from_anchor,target_x,target_y,target_z,entity}))},
-        ids::PLAYER_POSITION => {let teleport_id=r.vi()?;let position=r.vec3()?;let delta=r.vec3()?;let yaw=r.f32()?;let pitch=r.f32()?;let relatives=v26_4::relatives_read(r)?;Ok(P::CPlayerPosition(wit::CPlayerPosition{teleport_id,position,delta,yaw,pitch,relatives}))},
-        ids::PLAYER_INFO_REMOVE => {let players=r.list(16,R::uuid)?;Ok(P::CRemovePlayerInfo(wit::CRemovePlayerInfo{players}))},
-        ids::PLAYER_ROTATION => {let yaw=r.f32()?;ensure(!r.boolean()?,"relative rotation not representable")?;let pitch=r.f32()?;ensure(!r.boolean()?,"relative rotation not representable")?;Ok(P::CPlayerRotation(wit::CPlayerRotation{yaw,pitch}))},
-        ids::SET_DEFAULT_SPAWN_POSITION => {let dimension_name=r.id()?;let location=r.pos()?;let yaw=r.f32()?;let pitch=r.f32()?;Ok(P::CPlayerSpawnPosition(wit::CPlayerSpawnPosition{dimension_name,location,yaw,pitch}))},
-        ids::POST_EFFECTS => {let effects=r.list(1,R::id)?;Ok(P::CPostEffects(wit::CPostEffects{effects}))},
-        ids::PROJECTILE_POWER => {let entity_id=r.vi()?;let x_power=r.f64()?;let y_power=0.0;let z_power=0.0;Ok(P::CProjectilePower(wit::CProjectilePower{entity_id,x_power,y_power,z_power}))},
-        ids::RECIPE_BOOK_ADD => {ensure(r.vi()?==0,"nonempty omitted list not representable")?;let replace=r.boolean()?;Ok(P::CRecipeBookAdd(wit::CRecipeBookAdd{replace}))},
-        ids::RECIPE_BOOK_REMOVE => {let recipes=r.list(1,R::vi)?;Ok(P::CRecipeBookRemove(wit::CRecipeBookRemove{recipes}))},
-        ids::RECIPE_BOOK_SETTINGS => {let crafting_open=r.boolean()?;let crafting_filtering=r.boolean()?;let furnace_open=r.boolean()?;let furnace_filtering=r.boolean()?;let blast_furnace_open=r.boolean()?;let blast_furnace_filtering=r.boolean()?;let smoker_open=r.boolean()?;let smoker_filtering=r.boolean()?;Ok(P::CRecipeBookSettings(wit::CRecipeBookSettings{crafting_open,crafting_filtering,furnace_open,furnace_filtering,blast_furnace_open,blast_furnace_filtering,smoker_open,smoker_filtering}))},
-        ids::REMOVE_ENTITIES => {let entity_ids=r.list(1,R::vi)?;Ok(P::CRemoveEntities(wit::CRemoveEntities{entity_ids}))},
-        ids::REMOVE_MOB_EFFECT => {let entity_id=r.vi()?;let effect_id=r.vi()?;Ok(P::CRemoveMobEffect(wit::CRemoveMobEffect{entity_id,effect_id}))},
-        ids::RESOURCE_PACK_POP => {let uuid=r.optional(R::uuid)?;Ok(P::CRemoveResourcePack(wit::CRemoveResourcePack{uuid}))},
-        ids::RESET_SCORE => {let entity_name=r.string()?;let objective_name=r.optional(R::string)?;Ok(P::CResetScore(wit::CResetScore{entity_name,objective_name}))},
-        ids::RESPAWN => {let player_spawn_info=v26_4::spawn_read(r)?;let data_kept=r.u8()?;Ok(P::CRespawn(wit::CRespawn{player_spawn_info,data_kept}))},
-        ids::SELECT_ADVANCEMENTS_TAB => {let tab_id=r.optional(R::id)?;Ok(P::CSelectAdvancementsTab(wit::CSelectAdvancementsTab{tab_id}))},
-        ids::SET_BORDER_CENTER => {let x=r.f64()?;let z=r.f64()?;Ok(P::CSetBorderCenter(wit::CSetBorderCenter{x,z}))},
-        ids::SET_BORDER_LERP_SIZE => {let old_diameter=r.f64()?;let new_diameter=r.f64()?;let speed=r.vl()?;Ok(P::CSetBorderLerpSize(wit::CSetBorderLerpSize{old_diameter,new_diameter,speed}))},
-        ids::SET_BORDER_SIZE => {let diameter=r.f64()?;Ok(P::CSetBorderSize(wit::CSetBorderSize{diameter}))},
-        ids::SET_BORDER_WARNING_DELAY => {let warning_time=r.vi()?;Ok(P::CSetBorderWarningDelay(wit::CSetBorderWarningDelay{warning_time}))},
-        ids::SET_BORDER_WARNING_DISTANCE => {let warning_blocks=r.vi()?;Ok(P::CSetBorderWarningDistance(wit::CSetBorderWarningDistance{warning_blocks}))},
-        ids::SET_CAMERA => {let camera_id=r.vi()?;Ok(P::CSetCamera(wit::CSetCamera{camera_id}))},
-        ids::SET_CHUNK_CACHE_RADIUS => {let radius=r.vi()?;Ok(P::CSetChunkCacheRadius(wit::CSetChunkCacheRadius{radius}))},
-        ids::CONTAINER_SET_CONTENT => {let window_id=r.vi()?;let state_id=r.vi()?;let slot_data=r.list(1,R::item)?;let carried_item=r.item()?;Ok(P::CSetContainerContent(wit::CSetContainerContent{window_id,state_id,slot_data,carried_item}))},
-        ids::CONTAINER_SET_DATA => {let window_id=r.vi()?;let property=r.i16()?;let value=r.i16()?;Ok(P::CSetContainerProperty(wit::CSetContainerProperty{window_id,property,value}))},
-        ids::CONTAINER_SET_SLOT => {let window_id=u8::try_from(r.vi()?).map_err(|_| "container ID out of range")?;let state_id=r.vi()?;let slot=r.i16()?;let slot_data=r.item()?;Ok(P::CSetContainerSlot(wit::CSetContainerSlot{window_id,state_id,slot,slot_data}))},
-        ids::SET_CURSOR_ITEM => {let stack=r.item()?;Ok(P::CSetCursorItem(wit::CSetCursorItem{stack}))},
-        ids::SET_ENTITY_LINK => {let attached_entity_id=r.i32()?;let holding_entity_id=r.i32()?;let leash=true;Ok(P::CSetEntityLink(wit::CSetEntityLink{attached_entity_id,holding_entity_id,leash}))},
-        ids::SET_EXPERIENCE => {let progress=r.f32()?;let level=r.vi()?;let total_experience=r.vi()?;Ok(P::CSetExperience(wit::CSetExperience{progress,level,total_experience}))},
-        ids::SET_HEALTH => {let health=r.f32()?;let food=r.vi()?;let food_saturation=r.f32()?;Ok(P::CSetHealth(wit::CSetHealth{health,food,food_saturation}))},
-        ids::SET_PASSENGERS => {let entity_id=r.vi()?;let passengers=r.list(1,R::vi)?;Ok(P::CSetPassengers(wit::CSetPassengers{entity_id,passengers}))},
-        ids::SET_PLAYER_INVENTORY => {let slot=r.vi()?;let item=r.item()?;Ok(P::CSetPlayerInventory(wit::CSetPlayerInventory{slot,item}))},
-        ids::SET_SIMULATION_DISTANCE => {let simulation_distance=r.vi()?;Ok(P::CSetSimulationDistance(wit::CSetSimulationDistance{simulation_distance}))},
-        ids::SET_TITLE_TEXT => {let title=r.component()?;Ok(P::CTitleText(wit::CTitleText{title}))},
-        ids::SET_TITLES_ANIMATION => {let fade_in_ticks=r.i32()?;let stay_ticks=r.i32()?;let fade_out_ticks=r.i32()?;Ok(P::CTitleAnimation(wit::CTitleAnimation{fade_in_ticks,stay_ticks,fade_out_ticks}))},
-        ids::ADD_ENTITY => {let entity_id=r.vi()?;let entity_uuid=r.uuid()?;let r_type=r.vi()?;let position=r.vec3()?;let velocity=v26_4::lp_read(r)?;let pitch=r.u8()?;let yaw=r.u8()?;let head_yaw=r.u8()?;let data=r.vi()?;Ok(P::CSpawnEntity(wit::CSpawnEntity{entity_id,entity_uuid,r_type,position,velocity,pitch,yaw,head_yaw,data}))},
-        ids::STORE_COOKIE => {let key=r.id()?;let payload=r.blob()?;Ok(P::CStoreCookie(wit::CStoreCookie{key,payload}))},
-        ids::SET_SUBTITLE_TEXT => {let subtitle=r.component()?;Ok(P::CSubtitle(wit::CSubtitle{subtitle}))},
-        ids::TAB_LIST => {let header=r.component()?;let footer=r.component()?;Ok(P::CTabList(wit::CTabList{header,footer}))},
-        ids::TAG_QUERY => {let transaction_id=r.vi()?;let nbt_bytes=r.nbt_bytes()?;Ok(P::CTagQueryResponse(wit::CTagQueryResponse{transaction_id,nbt_bytes}))},
-        ids::TAKE_ITEM_ENTITY => {let entity_id=r.vi()?;let collector_entity_id=r.vi()?;let stack_amount=r.vi()?;Ok(P::CTakeItemEntity(wit::CTakeItemEntity{entity_id,collector_entity_id,stack_amount}))},
-        ids::TELEPORT_ENTITY => {let entity_id=r.vi()?;let position=r.vec3()?;let delta=r.vec3()?;let yaw=r.f32()?;let pitch=r.f32()?;let relatives=v26_4::relatives_read(r)?;let on_ground=r.boolean()?;Ok(P::CTeleportEntity(wit::CTeleportEntity{entity_id,position,delta,yaw,pitch,relatives,on_ground}))},
-        ids::TICKING_STATE => {let tick_rate=r.f32()?;let is_frozen=r.boolean()?;Ok(P::CTickingState(wit::CTickingState{tick_rate,is_frozen}))},
-        ids::TICKING_STEP => {let tick_steps=r.vi()?;Ok(P::CTickingStep(wit::CTickingStep{tick_steps}))},
-        ids::TRANSFER => {let host=r.string()?;let port=r.vi()?;ensure(r.vi()?==0,"nonempty omitted list not representable")?;Ok(P::CTransfer(wit::CTransfer{host,port}))},
-        ids::MOVE_ENTITY_ROT => {let entity_id=r.vi()?;let on_ground=r.boolean()?;let yaw=r.u8()?;let pitch=r.u8()?;Ok(P::CUpdateEntityRot(wit::CUpdateEntityRot{entity_id,on_ground,yaw,pitch}))},
-        ids::UPDATE_MOB_EFFECT => {let entity_id=r.vi()?;let effect_id=r.vi()?;let amplifier=r.vi()?;let duration=r.vi()?;let flags=r.u8()?;Ok(P::CUpdateMobEffect(wit::CUpdateMobEffect{entity_id,effect_id,amplifier,duration,flags}))},
-        ids::UPDATE_RECIPES => {let raw_data=r.rest();Ok(P::CUpdateRecipes(wit::CUpdateRecipes{raw_data}))},
+        ids::BLOCK_CHANGED_ACK => {
+            let sequence_id = r.vi()?;
+            Ok(P::CAcknowledgeBlockChange(wit::CAcknowledgeBlockChange {
+                sequence_id,
+            }))
+        }
+        ids::SET_ACTION_BAR_TEXT => {
+            let action_bar = r.component()?;
+            Ok(P::CActionBar(wit::CActionBar { action_bar }))
+        }
+        ids::BLOCK_DESTRUCTION => {
+            let entity_id = r.vi()?;
+            let location = r.pos()?;
+            let destroy_stage = r.u8()?;
+            Ok(P::CSetBlockDestroyStage(wit::CSetBlockDestroyStage {
+                entity_id,
+                location,
+                destroy_stage,
+            }))
+        }
+        ids::BLOCK_ENTITY_DATA => {
+            let location = r.pos()?;
+            let r_type = r.vi()?;
+            let nbt_data = r.nbt_bytes()?;
+            Ok(P::CBlockEntityData(wit::CBlockEntityData {
+                location,
+                r_type,
+                nbt_data,
+            }))
+        }
+        ids::BLOCK_EVENT => {
+            let location = r.pos()?;
+            let action_id = r.u8()?;
+            let action_parameter = r.u8()?;
+            let block_type = r.vi()?;
+            Ok(P::CBlockEvent(wit::CBlockEvent {
+                location,
+                action_id,
+                action_parameter,
+                block_type,
+            }))
+        }
+        ids::BLOCK_UPDATE => {
+            let location = r.pos()?;
+            let state_id = r.vi()?;
+            Ok(P::CBlockUpdate(wit::CBlockUpdate { location, state_id }))
+        }
+        ids::SET_CHUNK_CACHE_CENTER => {
+            let chunk_x = r.vi()?;
+            let chunk_z = r.vi()?;
+            Ok(P::CCenterChunk(wit::CCenterChunk { chunk_x, chunk_z }))
+        }
+        ids::CHANGE_DIFFICULTY => {
+            let difficulty = r.u8()?;
+            let locked = r.boolean()?;
+            Ok(P::CChangeDifficulty(wit::CChangeDifficulty {
+                difficulty,
+                locked,
+            }))
+        }
+        ids::CHUNK_BATCH_FINISHED => {
+            let batch_size = r.vi()?;
+            Ok(P::CChunkBatchEnd(wit::CChunkBatchEnd { batch_size }))
+        }
+        ids::CLEAR_TITLES => {
+            let reset = r.boolean()?;
+            Ok(P::CClearTitle(wit::CClearTitle { reset }))
+        }
+        ids::CONTAINER_CLOSE => {
+            let sync_id = r.vi()?;
+            Ok(P::CCloseContainer(wit::CCloseContainer { sync_id }))
+        }
+        ids::PLAYER_COMBAT_KILL => {
+            let player_id = r.vi()?;
+            let message = r.component()?;
+            Ok(P::CCombatDeath(wit::CCombatDeath { player_id, message }))
+        }
+        ids::PLAYER_COMBAT_END => {
+            let duration_ticks = r.vi()?;
+            Ok(P::CCombatEnd(wit::CCombatEnd { duration_ticks }))
+        }
+        ids::COOKIE_REQUEST => {
+            let key = r.id()?;
+            Ok(P::CPlayCookieRequest(wit::CPlayCookieRequest { key }))
+        }
+        ids::CUSTOM_PAYLOAD => {
+            let channel = r.id()?;
+            let data = r.rest();
+            Ok(P::CCustomPayload(wit::CCustomPayload { channel, data }))
+        }
+        ids::DELETE_CHAT => {
+            let signature_id = r.vi()?;
+            let signature = if signature_id == 0 {
+                Some(r.take(256)?.to_vec())
+            } else {
+                None
+            };
+            Ok(P::CDeleteChat(wit::CDeleteChat {
+                signature_id,
+                signature,
+            }))
+        }
+        ids::DISCONNECT => {
+            let reason = r.component()?;
+            Ok(P::CPlayDisconnect(wit::CPlayDisconnect { reason }))
+        }
+        ids::DISGUISED_CHAT => {
+            let message = r.component()?;
+            let chat_type = {
+                let n = r.vi()?;
+                ensure(n > 0, "inline chat holder not representable")?;
+                n - 1
+            };
+            let sender_name = r.component()?;
+            let target_name = r.optional(R::component)?;
+            Ok(P::CDisguisedChatMessage(wit::CDisguisedChatMessage {
+                message,
+                chat_type,
+                sender_name,
+                target_name,
+            }))
+        }
+        ids::SET_DISPLAY_OBJECTIVE => {
+            let position = r.vi()?;
+            let score_name = r.string()?;
+            Ok(P::CDisplayObjective(wit::CDisplayObjective {
+                position,
+                score_name,
+            }))
+        }
+        ids::ANIMATE => {
+            let entity_id = r.vi()?;
+            let animation = r.u8()?;
+            Ok(P::CEntityAnimation(wit::CEntityAnimation {
+                entity_id,
+                animation,
+            }))
+        }
+        ids::ENTITY_EVENT => {
+            let entity_id = r.i32()?;
+            let entity_status = r.u8()?;
+            Ok(P::CEntityStatus(wit::CEntityStatus {
+                entity_id,
+                entity_status,
+            }))
+        }
+        ids::SET_ENTITY_MOTION => {
+            let entity_id = r.vi()?;
+            let velocity = v26_4::lp_read(r)?;
+            Ok(P::CEntityVelocity(wit::CEntityVelocity {
+                entity_id,
+                velocity,
+            }))
+        }
+        ids::GAME_EVENT => {
+            let event = r.u8()?;
+            let value = r.f32()?;
+            Ok(P::CGameEvent(wit::CGameEvent { event, value }))
+        }
+        ids::GAME_RULE_VALUES => {
+            let rules = r.list(2, |r| Ok((r.string()?, r.string()?)))?;
+            Ok(P::CGameRuleValues(wit::CGameRuleValues { rules }))
+        }
+        ids::ROTATE_HEAD => {
+            let entity_id = r.vi()?;
+            let head_yaw = r.u8()?;
+            Ok(P::CHeadRot(wit::CHeadRot {
+                entity_id,
+                head_yaw,
+            }))
+        }
+        ids::HURT_ANIMATION => {
+            let entity_id = r.vi()?;
+            let yaw = r.f32()?;
+            Ok(P::CHurtAnimation(wit::CHurtAnimation { entity_id, yaw }))
+        }
+        ids::INITIALIZE_BORDER => {
+            let x = r.f64()?;
+            let z = r.f64()?;
+            let old_diameter = r.f64()?;
+            let new_diameter = r.f64()?;
+            let speed = r.vl()?;
+            let portal_teleport_boundary = r.vi()?;
+            let warning_blocks = r.vi()?;
+            let warning_time = r.vi()?;
+            Ok(P::CInitializeWorldBorder(wit::CInitializeWorldBorder {
+                x,
+                z,
+                old_diameter,
+                new_diameter,
+                speed,
+                portal_teleport_boundary,
+                warning_blocks,
+                warning_time,
+            }))
+        }
+        ids::COOLDOWN => {
+            let group = r.id()?;
+            let cooldown = r.vi()?;
+            Ok(P::CItemCooldown(wit::CItemCooldown { group, cooldown }))
+        }
+        ids::KEEP_ALIVE => {
+            let keep_alive_id = r.i64()?;
+            Ok(P::CKeepAlive(wit::CKeepAlive { keep_alive_id }))
+        }
+        ids::LEVEL_EVENT => {
+            let event = r.i32()?;
+            let location = r.pos()?;
+            let data = r.i32()?;
+            let disable_relative_volume = r.boolean()?;
+            Ok(P::CLevelEvent(wit::CLevelEvent {
+                event,
+                location,
+                data,
+                disable_relative_volume,
+            }))
+        }
+        ids::MOVE_VEHICLE => {
+            let x = r.f64()?;
+            let y = r.f64()?;
+            let z = r.f64()?;
+            let yaw = r.f32()?;
+            let pitch = r.f32()?;
+            Ok(P::CMoveVehicle(wit::CMoveVehicle {
+                x,
+                y,
+                z,
+                yaw,
+                pitch,
+            }))
+        }
+        ids::OPEN_BOOK => {
+            let hand = r.vi()?;
+            Ok(P::COpenBook(wit::COpenBook { hand }))
+        }
+        ids::MOUNT_SCREEN_OPEN => {
+            let window_id = u8::try_from(r.vi()?).map_err(|_| "container ID out of range")?;
+            let slot_count = r.vi()?;
+            let entity_id = r.i32()?;
+            Ok(P::COpenMountScreen(wit::COpenMountScreen {
+                window_id,
+                slot_count,
+                entity_id,
+            }))
+        }
+        ids::OPEN_SCREEN => {
+            let sync_id = r.vi()?;
+            let window_type = r.vi()?;
+            let window_title = r.component()?;
+            Ok(P::COpenScreen(wit::COpenScreen {
+                sync_id,
+                window_type,
+                window_title,
+            }))
+        }
+        ids::OPEN_SIGN_EDITOR => {
+            let location = r.pos()?;
+            let is_front_text = {
+                let n = r.vi()?;
+                ensure(n == 0 || n == 1, "sign slot not representable")?;
+                n == 0
+            };
+            Ok(P::COpenSignEditor(wit::COpenSignEditor {
+                location,
+                is_front_text,
+            }))
+        }
+        ids::PING => {
+            let id = r.i32()?;
+            Ok(P::CPlayPing(wit::CPlayPing { id }))
+        }
+        ids::PONG_RESPONSE => {
+            let payload = r.i64()?;
+            Ok(P::CPingResponse(wit::CPingResponse { payload }))
+        }
+        ids::PLAYER_ABILITIES => {
+            let flags = r.u8()?;
+            let flying_speed = r.f32()?;
+            let field_of_view = r.f32()?;
+            Ok(P::CPlayerAbilities(wit::CPlayerAbilities {
+                flags,
+                flying_speed,
+                field_of_view,
+            }))
+        }
+        ids::PLAYER_LOOK_AT => {
+            let from_anchor = r.vi()?;
+            let target_x = r.f64()?;
+            let target_y = r.f64()?;
+            let target_z = r.f64()?;
+            let entity = r.optional(|r| Ok((r.vi()?, r.vi()?)))?;
+            Ok(P::CPlayerLookAt(wit::CPlayerLookAt {
+                from_anchor,
+                target_x,
+                target_y,
+                target_z,
+                entity,
+            }))
+        }
+        ids::PLAYER_POSITION => {
+            let teleport_id = r.vi()?;
+            let position = r.vec3()?;
+            let delta = r.vec3()?;
+            let yaw = r.f32()?;
+            let pitch = r.f32()?;
+            let relatives = v26_4::relatives_read(r)?;
+            Ok(P::CPlayerPosition(wit::CPlayerPosition {
+                teleport_id,
+                position,
+                delta,
+                yaw,
+                pitch,
+                relatives,
+            }))
+        }
+        ids::PLAYER_INFO_REMOVE => {
+            let players = r.list(16, R::uuid)?;
+            Ok(P::CRemovePlayerInfo(wit::CRemovePlayerInfo { players }))
+        }
+        ids::PLAYER_ROTATION => {
+            let yaw = r.f32()?;
+            ensure(!r.boolean()?, "relative rotation not representable")?;
+            let pitch = r.f32()?;
+            ensure(!r.boolean()?, "relative rotation not representable")?;
+            Ok(P::CPlayerRotation(wit::CPlayerRotation { yaw, pitch }))
+        }
+        ids::SET_DEFAULT_SPAWN_POSITION => {
+            let dimension_name = r.id()?;
+            let location = r.pos()?;
+            let yaw = r.f32()?;
+            let pitch = r.f32()?;
+            Ok(P::CPlayerSpawnPosition(wit::CPlayerSpawnPosition {
+                dimension_name,
+                location,
+                yaw,
+                pitch,
+            }))
+        }
+        ids::POST_EFFECTS => {
+            let effects = r.list(1, R::id)?;
+            Ok(P::CPostEffects(wit::CPostEffects { effects }))
+        }
+        ids::PROJECTILE_POWER => {
+            let entity_id = r.vi()?;
+            let x_power = r.f64()?;
+            let y_power = 0.0;
+            let z_power = 0.0;
+            Ok(P::CProjectilePower(wit::CProjectilePower {
+                entity_id,
+                x_power,
+                y_power,
+                z_power,
+            }))
+        }
+        ids::RECIPE_BOOK_ADD => {
+            ensure(r.vi()? == 0, "nonempty omitted list not representable")?;
+            let replace = r.boolean()?;
+            Ok(P::CRecipeBookAdd(wit::CRecipeBookAdd { replace }))
+        }
+        ids::RECIPE_BOOK_REMOVE => {
+            let recipes = r.list(1, R::vi)?;
+            Ok(P::CRecipeBookRemove(wit::CRecipeBookRemove { recipes }))
+        }
+        ids::RECIPE_BOOK_SETTINGS => {
+            let crafting_open = r.boolean()?;
+            let crafting_filtering = r.boolean()?;
+            let furnace_open = r.boolean()?;
+            let furnace_filtering = r.boolean()?;
+            let blast_furnace_open = r.boolean()?;
+            let blast_furnace_filtering = r.boolean()?;
+            let smoker_open = r.boolean()?;
+            let smoker_filtering = r.boolean()?;
+            Ok(P::CRecipeBookSettings(wit::CRecipeBookSettings {
+                crafting_open,
+                crafting_filtering,
+                furnace_open,
+                furnace_filtering,
+                blast_furnace_open,
+                blast_furnace_filtering,
+                smoker_open,
+                smoker_filtering,
+            }))
+        }
+        ids::REMOVE_ENTITIES => {
+            let entity_ids = r.list(1, R::vi)?;
+            Ok(P::CRemoveEntities(wit::CRemoveEntities { entity_ids }))
+        }
+        ids::REMOVE_MOB_EFFECT => {
+            let entity_id = r.vi()?;
+            let effect_id = r.vi()?;
+            Ok(P::CRemoveMobEffect(wit::CRemoveMobEffect {
+                entity_id,
+                effect_id,
+            }))
+        }
+        ids::RESOURCE_PACK_POP => {
+            let uuid = r.optional(R::uuid)?;
+            Ok(P::CRemoveResourcePack(wit::CRemoveResourcePack { uuid }))
+        }
+        ids::RESET_SCORE => {
+            let entity_name = r.string()?;
+            let objective_name = r.optional(R::string)?;
+            Ok(P::CResetScore(wit::CResetScore {
+                entity_name,
+                objective_name,
+            }))
+        }
+        ids::RESPAWN => {
+            let player_spawn_info = v26_4::spawn_read(r)?;
+            let data_kept = r.u8()?;
+            Ok(P::CRespawn(wit::CRespawn {
+                player_spawn_info,
+                data_kept,
+            }))
+        }
+        ids::SELECT_ADVANCEMENTS_TAB => {
+            let tab_id = r.optional(R::id)?;
+            Ok(P::CSelectAdvancementsTab(wit::CSelectAdvancementsTab {
+                tab_id,
+            }))
+        }
+        ids::SET_BORDER_CENTER => {
+            let x = r.f64()?;
+            let z = r.f64()?;
+            Ok(P::CSetBorderCenter(wit::CSetBorderCenter { x, z }))
+        }
+        ids::SET_BORDER_LERP_SIZE => {
+            let old_diameter = r.f64()?;
+            let new_diameter = r.f64()?;
+            let speed = r.vl()?;
+            Ok(P::CSetBorderLerpSize(wit::CSetBorderLerpSize {
+                old_diameter,
+                new_diameter,
+                speed,
+            }))
+        }
+        ids::SET_BORDER_SIZE => {
+            let diameter = r.f64()?;
+            Ok(P::CSetBorderSize(wit::CSetBorderSize { diameter }))
+        }
+        ids::SET_BORDER_WARNING_DELAY => {
+            let warning_time = r.vi()?;
+            Ok(P::CSetBorderWarningDelay(wit::CSetBorderWarningDelay {
+                warning_time,
+            }))
+        }
+        ids::SET_BORDER_WARNING_DISTANCE => {
+            let warning_blocks = r.vi()?;
+            Ok(P::CSetBorderWarningDistance(
+                wit::CSetBorderWarningDistance { warning_blocks },
+            ))
+        }
+        ids::SET_CAMERA => {
+            let camera_id = r.vi()?;
+            Ok(P::CSetCamera(wit::CSetCamera { camera_id }))
+        }
+        ids::SET_CHUNK_CACHE_RADIUS => {
+            let radius = r.vi()?;
+            Ok(P::CSetChunkCacheRadius(wit::CSetChunkCacheRadius {
+                radius,
+            }))
+        }
+        ids::CONTAINER_SET_CONTENT => {
+            let window_id = r.vi()?;
+            let state_id = r.vi()?;
+            let slot_data = r.list(1, R::item)?;
+            let carried_item = r.item()?;
+            Ok(P::CSetContainerContent(wit::CSetContainerContent {
+                window_id,
+                state_id,
+                slot_data,
+                carried_item,
+            }))
+        }
+        ids::CONTAINER_SET_DATA => {
+            let window_id = r.vi()?;
+            let property = r.i16()?;
+            let value = r.i16()?;
+            Ok(P::CSetContainerProperty(wit::CSetContainerProperty {
+                window_id,
+                property,
+                value,
+            }))
+        }
+        ids::CONTAINER_SET_SLOT => {
+            let window_id = u8::try_from(r.vi()?).map_err(|_| "container ID out of range")?;
+            let state_id = r.vi()?;
+            let slot = r.i16()?;
+            let slot_data = r.item()?;
+            Ok(P::CSetContainerSlot(wit::CSetContainerSlot {
+                window_id,
+                state_id,
+                slot,
+                slot_data,
+            }))
+        }
+        ids::SET_CURSOR_ITEM => {
+            let stack = r.item()?;
+            Ok(P::CSetCursorItem(wit::CSetCursorItem { stack }))
+        }
+        ids::SET_ENTITY_LINK => {
+            let attached_entity_id = r.i32()?;
+            let holding_entity_id = r.i32()?;
+            let leash = true;
+            Ok(P::CSetEntityLink(wit::CSetEntityLink {
+                attached_entity_id,
+                holding_entity_id,
+                leash,
+            }))
+        }
+        ids::SET_EXPERIENCE => {
+            let progress = r.f32()?;
+            let level = r.vi()?;
+            let total_experience = r.vi()?;
+            Ok(P::CSetExperience(wit::CSetExperience {
+                progress,
+                level,
+                total_experience,
+            }))
+        }
+        ids::SET_HEALTH => {
+            let health = r.f32()?;
+            let food = r.vi()?;
+            let food_saturation = r.f32()?;
+            Ok(P::CSetHealth(wit::CSetHealth {
+                health,
+                food,
+                food_saturation,
+            }))
+        }
+        ids::SET_PASSENGERS => {
+            let entity_id = r.vi()?;
+            let passengers = r.list(1, R::vi)?;
+            Ok(P::CSetPassengers(wit::CSetPassengers {
+                entity_id,
+                passengers,
+            }))
+        }
+        ids::SET_PLAYER_INVENTORY => {
+            let slot = r.vi()?;
+            let item = r.item()?;
+            Ok(P::CSetPlayerInventory(wit::CSetPlayerInventory {
+                slot,
+                item,
+            }))
+        }
+        ids::SET_SIMULATION_DISTANCE => {
+            let simulation_distance = r.vi()?;
+            Ok(P::CSetSimulationDistance(wit::CSetSimulationDistance {
+                simulation_distance,
+            }))
+        }
+        ids::SET_TITLE_TEXT => {
+            let title = r.component()?;
+            Ok(P::CTitleText(wit::CTitleText { title }))
+        }
+        ids::SET_TITLES_ANIMATION => {
+            let fade_in_ticks = r.i32()?;
+            let stay_ticks = r.i32()?;
+            let fade_out_ticks = r.i32()?;
+            Ok(P::CTitleAnimation(wit::CTitleAnimation {
+                fade_in_ticks,
+                stay_ticks,
+                fade_out_ticks,
+            }))
+        }
+        ids::ADD_ENTITY => {
+            let entity_id = r.vi()?;
+            let entity_uuid = r.uuid()?;
+            let r_type = r.vi()?;
+            let position = r.vec3()?;
+            let velocity = v26_4::lp_read(r)?;
+            let pitch = r.u8()?;
+            let yaw = r.u8()?;
+            let head_yaw = r.u8()?;
+            let data = r.vi()?;
+            Ok(P::CSpawnEntity(wit::CSpawnEntity {
+                entity_id,
+                entity_uuid,
+                r_type,
+                position,
+                velocity,
+                pitch,
+                yaw,
+                head_yaw,
+                data,
+            }))
+        }
+        ids::STORE_COOKIE => {
+            let key = r.id()?;
+            let payload = r.blob()?;
+            Ok(P::CStoreCookie(wit::CStoreCookie { key, payload }))
+        }
+        ids::SET_SUBTITLE_TEXT => {
+            let subtitle = r.component()?;
+            Ok(P::CSubtitle(wit::CSubtitle { subtitle }))
+        }
+        ids::TAB_LIST => {
+            let header = r.component()?;
+            let footer = r.component()?;
+            Ok(P::CTabList(wit::CTabList { header, footer }))
+        }
+        ids::TAG_QUERY => {
+            let transaction_id = r.vi()?;
+            let nbt_bytes = r.nbt_bytes()?;
+            Ok(P::CTagQueryResponse(wit::CTagQueryResponse {
+                transaction_id,
+                nbt_bytes,
+            }))
+        }
+        ids::TAKE_ITEM_ENTITY => {
+            let entity_id = r.vi()?;
+            let collector_entity_id = r.vi()?;
+            let stack_amount = r.vi()?;
+            Ok(P::CTakeItemEntity(wit::CTakeItemEntity {
+                entity_id,
+                collector_entity_id,
+                stack_amount,
+            }))
+        }
+        ids::TELEPORT_ENTITY => {
+            let entity_id = r.vi()?;
+            let position = r.vec3()?;
+            let delta = r.vec3()?;
+            let yaw = r.f32()?;
+            let pitch = r.f32()?;
+            let relatives = v26_4::relatives_read(r)?;
+            let on_ground = r.boolean()?;
+            Ok(P::CTeleportEntity(wit::CTeleportEntity {
+                entity_id,
+                position,
+                delta,
+                yaw,
+                pitch,
+                relatives,
+                on_ground,
+            }))
+        }
+        ids::TICKING_STATE => {
+            let tick_rate = r.f32()?;
+            let is_frozen = r.boolean()?;
+            Ok(P::CTickingState(wit::CTickingState {
+                tick_rate,
+                is_frozen,
+            }))
+        }
+        ids::TICKING_STEP => {
+            let tick_steps = r.vi()?;
+            Ok(P::CTickingStep(wit::CTickingStep { tick_steps }))
+        }
+        ids::TRANSFER => {
+            let host = r.string()?;
+            let port = r.vi()?;
+            ensure(r.vi()? == 0, "nonempty omitted list not representable")?;
+            Ok(P::CTransfer(wit::CTransfer { host, port }))
+        }
+        ids::MOVE_ENTITY_ROT => {
+            let entity_id = r.vi()?;
+            let on_ground = r.boolean()?;
+            let yaw = r.u8()?;
+            let pitch = r.u8()?;
+            Ok(P::CUpdateEntityRot(wit::CUpdateEntityRot {
+                entity_id,
+                on_ground,
+                yaw,
+                pitch,
+            }))
+        }
+        ids::UPDATE_MOB_EFFECT => {
+            let entity_id = r.vi()?;
+            let effect_id = r.vi()?;
+            let amplifier = r.vi()?;
+            let duration = r.vi()?;
+            let flags = r.u8()?;
+            Ok(P::CUpdateMobEffect(wit::CUpdateMobEffect {
+                entity_id,
+                effect_id,
+                amplifier,
+                duration,
+                flags,
+            }))
+        }
+        ids::UPDATE_RECIPES => {
+            let raw_data = r.rest();
+            Ok(P::CUpdateRecipes(wit::CUpdateRecipes { raw_data }))
+        }
         ids::BUNDLE_DELIMITER => Ok(P::CBundleDelimiter),
         ids::CHUNK_BATCH_START => Ok(P::CChunkBatchStart),
         ids::CLEAR_DIALOG => Ok(P::CPlayClearDialog),
@@ -284,7 +890,9 @@ fn decode_inner(packet_id:i32,r:&mut R)->Result<P> {
         ids::CHUNKS_BIOMES => Ok(P::CChunksBiomes(structured::biomes_read(r)?)),
         ids::COMMAND_SUGGESTIONS => Ok(P::CCommandSuggestions(structured::suggestions_read(r)?)),
         ids::COMMANDS => Ok(P::CCommands(structured::commands_read(r)?)),
-        ids::CUSTOM_CHAT_COMPLETIONS => Ok(P::CCustomChatCompletions(structured::completions_read(r)?)),
+        ids::CUSTOM_CHAT_COMPLETIONS => {
+            Ok(P::CCustomChatCompletions(structured::completions_read(r)?))
+        }
         ids::CUSTOM_REPORT_DETAILS => Ok(P::CPlayCustomReportDetails(structured::details_read(r)?)),
         ids::DAMAGE_EVENT => Ok(P::CDamageEvent(structured::damage_read(r)?)),
         ids::DEBUG_BLOCK_VALUE => Ok(P::CDebugBlockValue(structured::debug_block_read(r)?)),
@@ -295,12 +903,16 @@ fn decode_inner(packet_id:i32,r:&mut R)->Result<P> {
         ids::SET_ENTITY_DATA => Ok(P::CSetEntityMetadata(structured::metadata_read(r)?)),
         ids::SOUND_ENTITY => Ok(P::CEntitySoundEffect(structured::entity_sound_read(r)?)),
         ids::EXPLODE => Ok(P::CExplosion(structured::explosion_read(r)?)),
-        ids::GAME_TEST_HIGHLIGHT_POS => Ok(P::CGameTestHighlightPos(structured::highlight_read(r)?)),
+        ids::GAME_TEST_HIGHLIGHT_POS => {
+            Ok(P::CGameTestHighlightPos(structured::highlight_read(r)?))
+        }
         ids::LIGHT_UPDATE => Ok(P::CLightUpdate(structured::light_read(r)?)),
         ids::LOGIN => Ok(P::CLogin(structured::login_read(r)?)),
         ids::MAP_ITEM_DATA => Ok(P::CMapItemData(structured::map_read(r)?)),
         ids::MERCHANT_OFFERS => Ok(P::CMerchantOffers(structured::merchant_read(r)?)),
-        ids::MOVE_MINECART_ALONG_TRACK => Ok(P::CMoveMinecartAlongTrack(structured::minecart_read(r)?)),
+        ids::MOVE_MINECART_ALONG_TRACK => {
+            Ok(P::CMoveMinecartAlongTrack(structured::minecart_read(r)?))
+        }
         ids::SECTION_BLOCKS_UPDATE => Ok(P::CMultiBlockUpdate(structured::multi_block_read(r)?)),
         ids::LEVEL_PARTICLES => Ok(P::CParticle(structured::particle_read(r)?)),
         ids::PLACE_GHOST_RECIPE => Ok(P::CPlaceGhostRecipe(structured::ghost_read(r)?)),
@@ -314,7 +926,9 @@ fn decode_inner(packet_id:i32,r:&mut R)->Result<P> {
         ids::SHOW_DIALOG => Ok(P::CPlayShowDialog(structured::dialog_read(r)?)),
         ids::SOUND => Ok(P::CSoundEffect(structured::sound_read(r)?)),
         ids::STOP_SOUND => Ok(P::CStopSound(structured::stop_sound_read(r)?)),
-        ids::TEST_INSTANCE_BLOCK_STATUS => Ok(P::CTestInstanceBlockStatus(structured::test_status_read(r)?)),
+        ids::TEST_INSTANCE_BLOCK_STATUS => Ok(P::CTestInstanceBlockStatus(
+            structured::test_status_read(r)?,
+        )),
         ids::FORGET_LEVEL_CHUNK => Ok(P::CUnloadChunk(structured::unload_read(r)?)),
         ids::UPDATE_ADVANCEMENTS => Ok(P::CUpdateAdvancements(structured::advancements_read(r)?)),
         ids::UPDATE_ATTRIBUTES => Ok(P::CUpdateAttributes(structured::attributes_read(r)?)),
@@ -323,148 +937,148 @@ fn decode_inner(packet_id:i32,r:&mut R)->Result<P> {
         ids::SET_OBJECTIVE => Ok(P::CUpdateObjectives(structured::objective_read(r)?)),
         ids::SET_SCORE => Ok(P::CUpdateScore(structured::score_read(r)?)),
         ids::WAYPOINT => Ok(P::CWaypoint(structured::waypoint_read(r)?)),
-        _=>Err("unrecognized Play packet ID".to_owned()),
+        _ => Err("unrecognized Play packet ID".to_owned()),
     }
 }
 
 #[cfg(test)]
 const PLAY_CASES: &[&str] = &[
-"c-acknowledge-block-change",
-"c-action-bar",
-"c-set-block-destroy-stage",
-"c-block-entity-data",
-"c-block-event",
-"c-block-update",
-"c-center-chunk",
-"c-change-difficulty",
-"c-chunk-batch-end",
-"c-clear-title",
-"c-close-container",
-"c-combat-death",
-"c-combat-end",
-"c-play-cookie-request",
-"c-custom-payload",
-"c-delete-chat",
-"c-play-disconnect",
-"c-disguised-chat-message",
-"c-display-objective",
-"c-entity-animation",
-"c-entity-status",
-"c-entity-velocity",
-"c-game-event",
-"c-game-rule-values",
-"c-head-rot",
-"c-hurt-animation",
-"c-initialize-world-border",
-"c-item-cooldown",
-"c-keep-alive",
-"c-level-event",
-"c-move-vehicle",
-"c-open-book",
-"c-open-mount-screen",
-"c-open-screen",
-"c-open-sign-editor",
-"c-play-ping",
-"c-ping-response",
-"c-player-abilities",
-"c-player-look-at",
-"c-player-position",
-"c-remove-player-info",
-"c-player-rotation",
-"c-player-spawn-position",
-"c-post-effects",
-"c-projectile-power",
-"c-recipe-book-add",
-"c-recipe-book-remove",
-"c-recipe-book-settings",
-"c-remove-entities",
-"c-remove-mob-effect",
-"c-remove-resource-pack",
-"c-reset-score",
-"c-respawn",
-"c-select-advancements-tab",
-"c-set-border-center",
-"c-set-border-lerp-size",
-"c-set-border-size",
-"c-set-border-warning-delay",
-"c-set-border-warning-distance",
-"c-set-camera",
-"c-set-chunk-cache-radius",
-"c-set-container-content",
-"c-set-container-property",
-"c-set-container-slot",
-"c-set-cursor-item",
-"c-set-entity-link",
-"c-set-experience",
-"c-set-health",
-"c-set-passengers",
-"c-set-player-inventory",
-"c-set-simulation-distance",
-"c-title-text",
-"c-title-animation",
-"c-spawn-entity",
-"c-store-cookie",
-"c-subtitle",
-"c-tab-list",
-"c-tag-query-response",
-"c-take-item-entity",
-"c-teleport-entity",
-"c-ticking-state",
-"c-ticking-step",
-"c-transfer",
-"c-update-entity-rot",
-"c-update-mob-effect",
-"c-update-recipes",
-"c-world-event",
-"c-bundle-delimiter",
-"c-chunk-batch-start",
-"c-play-clear-dialog",
-"c-combat-enter",
-"c-low-disk-space-warning",
-"c-start-configuration",
-"c-add-resource-pack",
-"c-award-stats",
-"c-boss-event",
-"c-chunks-biomes",
-"c-command-suggestions",
-"c-commands",
-"c-custom-chat-completions",
-"c-play-custom-report-details",
-"c-damage-event",
-"c-debug-block-value",
-"c-debug-chunk-value",
-"c-debug-entity-value",
-"c-debug-event",
-"c-debug-sample",
-"c-set-entity-metadata",
-"c-entity-sound-effect",
-"c-explosion",
-"c-game-test-highlight-pos",
-"c-light-update",
-"c-login",
-"c-map-item-data",
-"c-merchant-offers",
-"c-move-minecart-along-track",
-"c-multi-block-update",
-"c-particle",
-"c-place-ghost-recipe",
-"c-player-chat-message",
-"c-player-info-update",
-"c-server-data",
-"c-play-server-links",
-"c-set-equipment",
-"c-set-player-team",
-"c-update-time",
-"c-play-show-dialog",
-"c-sound-effect",
-"c-stop-sound",
-"c-test-instance-block-status",
-"c-unload-chunk",
-"c-update-advancements",
-"c-update-attributes",
-"c-update-entity-pos",
-"c-update-entity-pos-rot",
-"c-update-objectives",
-"c-update-score",
-"c-waypoint",
+    "c-acknowledge-block-change",
+    "c-action-bar",
+    "c-set-block-destroy-stage",
+    "c-block-entity-data",
+    "c-block-event",
+    "c-block-update",
+    "c-center-chunk",
+    "c-change-difficulty",
+    "c-chunk-batch-end",
+    "c-clear-title",
+    "c-close-container",
+    "c-combat-death",
+    "c-combat-end",
+    "c-play-cookie-request",
+    "c-custom-payload",
+    "c-delete-chat",
+    "c-play-disconnect",
+    "c-disguised-chat-message",
+    "c-display-objective",
+    "c-entity-animation",
+    "c-entity-status",
+    "c-entity-velocity",
+    "c-game-event",
+    "c-game-rule-values",
+    "c-head-rot",
+    "c-hurt-animation",
+    "c-initialize-world-border",
+    "c-item-cooldown",
+    "c-keep-alive",
+    "c-level-event",
+    "c-move-vehicle",
+    "c-open-book",
+    "c-open-mount-screen",
+    "c-open-screen",
+    "c-open-sign-editor",
+    "c-play-ping",
+    "c-ping-response",
+    "c-player-abilities",
+    "c-player-look-at",
+    "c-player-position",
+    "c-remove-player-info",
+    "c-player-rotation",
+    "c-player-spawn-position",
+    "c-post-effects",
+    "c-projectile-power",
+    "c-recipe-book-add",
+    "c-recipe-book-remove",
+    "c-recipe-book-settings",
+    "c-remove-entities",
+    "c-remove-mob-effect",
+    "c-remove-resource-pack",
+    "c-reset-score",
+    "c-respawn",
+    "c-select-advancements-tab",
+    "c-set-border-center",
+    "c-set-border-lerp-size",
+    "c-set-border-size",
+    "c-set-border-warning-delay",
+    "c-set-border-warning-distance",
+    "c-set-camera",
+    "c-set-chunk-cache-radius",
+    "c-set-container-content",
+    "c-set-container-property",
+    "c-set-container-slot",
+    "c-set-cursor-item",
+    "c-set-entity-link",
+    "c-set-experience",
+    "c-set-health",
+    "c-set-passengers",
+    "c-set-player-inventory",
+    "c-set-simulation-distance",
+    "c-title-text",
+    "c-title-animation",
+    "c-spawn-entity",
+    "c-store-cookie",
+    "c-subtitle",
+    "c-tab-list",
+    "c-tag-query-response",
+    "c-take-item-entity",
+    "c-teleport-entity",
+    "c-ticking-state",
+    "c-ticking-step",
+    "c-transfer",
+    "c-update-entity-rot",
+    "c-update-mob-effect",
+    "c-update-recipes",
+    "c-world-event",
+    "c-bundle-delimiter",
+    "c-chunk-batch-start",
+    "c-play-clear-dialog",
+    "c-combat-enter",
+    "c-low-disk-space-warning",
+    "c-start-configuration",
+    "c-add-resource-pack",
+    "c-award-stats",
+    "c-boss-event",
+    "c-chunks-biomes",
+    "c-command-suggestions",
+    "c-commands",
+    "c-custom-chat-completions",
+    "c-play-custom-report-details",
+    "c-damage-event",
+    "c-debug-block-value",
+    "c-debug-chunk-value",
+    "c-debug-entity-value",
+    "c-debug-event",
+    "c-debug-sample",
+    "c-set-entity-metadata",
+    "c-entity-sound-effect",
+    "c-explosion",
+    "c-game-test-highlight-pos",
+    "c-light-update",
+    "c-login",
+    "c-map-item-data",
+    "c-merchant-offers",
+    "c-move-minecart-along-track",
+    "c-multi-block-update",
+    "c-particle",
+    "c-place-ghost-recipe",
+    "c-player-chat-message",
+    "c-player-info-update",
+    "c-server-data",
+    "c-play-server-links",
+    "c-set-equipment",
+    "c-set-player-team",
+    "c-update-time",
+    "c-play-show-dialog",
+    "c-sound-effect",
+    "c-stop-sound",
+    "c-test-instance-block-status",
+    "c-unload-chunk",
+    "c-update-advancements",
+    "c-update-attributes",
+    "c-update-entity-pos",
+    "c-update-entity-pos-rot",
+    "c-update-objectives",
+    "c-update-score",
+    "c-waypoint",
 ];

@@ -2,8 +2,8 @@
 #![deny(clippy::all)]
 
 use wasmtime::Engine;
-use wasmtime::component::{Component, Type};
 use wasmtime::component::types::ComponentItem;
+use wasmtime::component::{Component, Type};
 
 pub(crate) const PLAYER_INTERFACE: &str = "pumpkin:plugin/player@0.1.0";
 
@@ -20,7 +20,9 @@ fn integer(bytes: &mut Vec<u8>, mut value: usize) {
         let byte = (value & 0x7f) as u8;
         value >>= 7;
         bytes.push(byte | if value == 0 { 0 } else { 0x80 });
-        if value == 0 { break; }
+        if value == 0 {
+            break;
+        }
     }
 }
 
@@ -103,7 +105,10 @@ impl Types {
     }
 
     pub(crate) fn component(self, engine: &Engine) -> Component {
-        assert!(self.next_type < 64, "fixture type indices must fit signed LEB128");
+        assert!(
+            self.next_type < 64,
+            "fixture type indices must fit signed LEB128"
+        );
         let mut types = vec![1, 0x42]; // One component instance type.
         integer(&mut types, self.count);
         types.extend(self.declarations);
@@ -121,13 +126,25 @@ impl Types {
     }
 }
 
-pub(crate) fn parameter_type(engine: &Engine, component: &Component, function: &str, index: usize) -> Type {
-    let ComponentItem::ComponentInstance(instance) = component.component_type()
-        .get_import(engine, PLAYER_INTERFACE).expect("player import").ty else {
+pub(crate) fn parameter_type(
+    engine: &Engine,
+    component: &Component,
+    function: &str,
+    index: usize,
+) -> Type {
+    let ComponentItem::ComponentInstance(instance) = component
+        .component_type()
+        .get_import(engine, PLAYER_INTERFACE)
+        .expect("player import")
+        .ty
+    else {
         panic!("expected player instance");
     };
-    let ComponentItem::ComponentFunc(function) = instance.get_export(engine, function)
-        .expect("function export").ty else {
+    let ComponentItem::ComponentFunc(function) = instance
+        .get_export(engine, function)
+        .expect("function export")
+        .ty
+    else {
         panic!("expected function type");
     };
     function.params().nth(index).expect("parameter type").1

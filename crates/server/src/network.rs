@@ -11,8 +11,8 @@ use crate::connection;
 use crate::log;
 use crate::messages::EventSender;
 use crate::registry_sync::RegistrySync;
-use crate::session_keys::ServerKeys;
 use crate::services::Services;
+use crate::session_keys::ServerKeys;
 use crate::status::StatusBoard;
 
 pub struct LiveFlags {

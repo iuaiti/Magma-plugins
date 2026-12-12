@@ -5,7 +5,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::mpsc;
 
 use crate::config::Config;
-use crate::game::{HeadlessRun, Packs, Startup, create_player_folder, failure_with, generation_hooks, load_startup_registries};
+use crate::game::{
+    HeadlessRun, Packs, Startup, create_player_folder, failure_with, generation_hooks,
+    load_startup_registries,
+};
 use crate::gametest_main::LEVEL_NAME;
 use crate::log::{self, MAIN_THREAD};
 use crate::management::Notifier;
@@ -55,7 +58,12 @@ fn load_failed(exception: &str) -> ExitCode {
     ExitCode::from(SYSTEM_EXIT_FAILURE)
 }
 
-pub fn run(config: &Config, universe: &Path, session: SessionLock, test_run: HeadlessRun) -> ExitCode {
+pub fn run(
+    config: &Config,
+    universe: &Path,
+    session: SessionLock,
+    test_run: HeadlessRun,
+) -> ExitCode {
     let world_dir = universe.join(LEVEL_NAME);
     let properties = match game_test_properties(config) {
         Ok(properties) => properties,
@@ -64,7 +72,9 @@ pub fn run(config: &Config, universe: &Path, session: SessionLock, test_run: Hea
             return ExitCode::FAILURE;
         }
     };
-    if let Err(problem) = calcite_world::configure_region_compression(&properties.region_file_compression) {
+    if let Err(problem) =
+        calcite_world::configure_region_compression(&properties.region_file_compression)
+    {
         log::error_from(MAIN_THREAD, &problem);
     }
     calcite_world::configure_sync_writes(properties.sync_chunk_writes);
@@ -81,17 +91,32 @@ pub fn run(config: &Config, universe: &Path, session: SessionLock, test_run: Hea
         Ok(created) => created,
         Err(error) => return load_failed(&error),
     };
-    let sync = match RegistrySync::build(&config.configuration, None, &startup_packs.world, &startup_packs.offered) {
+    let sync = match RegistrySync::build(
+        &config.configuration,
+        None,
+        &startup_packs.world,
+        &startup_packs.offered,
+    ) {
         Ok(sync) => Arc::new(sync),
         Err(error) => {
             log::error(&format!("Failed to encode the registry packets: {error:?}"));
             return ExitCode::FAILURE;
         }
     };
-    let spawned = server_thread::spawn(startup_packs, (properties.function_permission_level, LOAD_FAILED), config.crash_report.clone(), move |game| {
-        game.start_headless(test_run)
-    });
-    let ServerThread { handle, resources, start, ready, announce, finished: _finished } = match spawned {
+    let spawned = server_thread::spawn(
+        startup_packs,
+        (properties.function_permission_level, LOAD_FAILED),
+        config.crash_report.clone(),
+        move |game| game.start_headless(test_run),
+    );
+    let ServerThread {
+        handle,
+        resources,
+        start,
+        ready,
+        announce,
+        finished: _finished,
+    } = match spawned {
         Ok(server_thread) => server_thread,
         Err(error) => {
             log::error(&format!("Failed to start the server thread: {error}"));
@@ -117,8 +142,21 @@ pub fn run(config: &Config, universe: &Path, session: SessionLock, test_run: Hea
     let wake = Wake::default();
     let (sender, received) = mpsc::channel();
     let events = EventSender::new(sender, wake.clone());
-    let distances = Distances { view: properties.view_distance, simulation: properties.simulation_distance };
-    let world = match World::load(&world_dir, creation::Start::Created(created), (config.play.chunk_loader_threads, distances, std::sync::Arc::new(crate::performance::Performance::unlimited())), generation_hooks(), &wake) {
+    let distances = Distances {
+        view: properties.view_distance,
+        simulation: properties.simulation_distance,
+    };
+    let world = match World::load(
+        &world_dir,
+        creation::Start::Created(created),
+        (
+            config.play.chunk_loader_threads,
+            distances,
+            std::sync::Arc::new(crate::performance::Performance::unlimited()),
+        ),
+        generation_hooks(),
+        &wake,
+    ) {
         Ok(world) => world,
         Err(error) => {
             log::error(&format!("Failed to load the world: {error}"));
@@ -126,8 +164,17 @@ pub fn run(config: &Config, universe: &Path, session: SessionLock, test_run: Hea
         }
     };
     create_player_folder(&world_dir);
-    let snapshot = StatusSnapshot { favicon: None, online: 0, sample: &[], enforces_secure_chat: false };
-    let status = Arc::new(StatusBoard::new(StatusReplies::build(&properties, &snapshot, Vec::new())));
+    let snapshot = StatusSnapshot {
+        favicon: None,
+        online: 0,
+        sample: &[],
+        enforces_secure_chat: false,
+    };
+    let status = Arc::new(StatusBoard::new(StatusReplies::build(
+        &properties,
+        &snapshot,
+        Vec::new(),
+    )));
     let startup = Startup {
         tick_clock: Arc::new(TickClock::new(config.game.tick_millis as f32)),
         status,
@@ -152,7 +199,16 @@ pub fn run(config: &Config, universe: &Path, session: SessionLock, test_run: Hea
         text_filter: None,
         gui: None,
     };
-    if start.send((received, wake, Arc::new(AtomicUsize::new(0)), startup, startup_packs)).is_err() {
+    if start
+        .send((
+            received,
+            wake,
+            Arc::new(AtomicUsize::new(0)),
+            startup,
+            startup_packs,
+        ))
+        .is_err()
+    {
         return ExitCode::FAILURE;
     }
     match ready.recv() {

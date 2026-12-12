@@ -1,202 +1,200 @@
 mod advancement_rewards;
-mod problems;
-pub(crate) mod value_input;
 mod attacking;
-mod limbs;
-mod part_attacks;
-mod world_setup;
-mod status_refresh;
 mod beacon;
-mod perf_report;
-mod debug_report;
-mod system_details;
-mod gametest;
+mod bells;
 mod between_ticks;
 mod block_drops;
-mod boat_placing;
-mod view_pickables;
-mod kinetic;
-mod lance;
-mod mob_stabbing;
-mod boat_pushing;
-mod crowding;
-mod boating;
-mod controlled_knockback;
-mod chest_vehicles;
-mod steeds;
-mod perching;
-mod thrown_pickups;
-mod merchant_menus;
-mod mount_menus;
-mod entity_collisions;
-mod blocks;
-mod bells;
 mod block_edits;
+mod blocks;
+mod boat_placing;
+mod boat_pushing;
+mod boating;
 mod books;
 mod boss_bars;
 mod chat;
+mod chest_vehicles;
 mod chunks;
 mod client_debug;
 mod clocks;
 mod combat_rules;
-mod fall_blocks;
-mod falling_hurts;
-mod fall_rules;
-mod effect_rules;
-mod freezing;
-mod enchanted;
-mod enchanted_disk;
-mod enchanted_blocks;
-pub(crate) mod enchanted_conditions;
-mod enchanted_effects;
+mod command_blocks;
+mod command_editing;
+pub(crate) mod commands;
+mod compass;
+pub(crate) mod component;
+mod conduits;
+mod configuration;
+mod connection_tick;
+mod containers;
+mod controlled_knockback;
+mod crafter;
+mod creaking_hearts;
+mod crowding;
+mod crystal_placing;
+mod cushion_placing;
+mod deaths;
+mod debug;
+mod debug_report;
+mod difficulty;
 mod digging;
-mod enchanted_hits;
-mod enchanted_particle;
-mod enchanted_world;
-mod mace;
-mod events;
-mod end_travel;
+mod dimensions;
+mod dispensing;
+mod dispensing_tools;
 mod dragon_breath;
 mod dragon_fight;
 mod dragon_respawn;
-mod entity_portals;
-pub(crate) mod commands;
-mod command_blocks;
-mod command_editing;
-mod structure_blocks;
-mod test_instance_blocks;
-mod templates;
-mod conduits;
-mod creaking_hearts;
-mod geysers;
-mod push_up;
-mod piston_pushes;
-mod shulker_pushes;
-mod compass;
-pub(crate) mod component;
-mod configuration;
-mod connection_tick;
-mod crafter;
-mod debug;
-mod crystal_placing;
-mod cushion_placing;
-mod containers;
-mod deaths;
-mod undelivered;
-mod difficulty;
-mod loot_facts;
-mod loot_trap;
-mod loot_texts;
-mod looking_at;
-mod dimensions;
 mod dueling;
-mod dispensing;
-mod dispensing_tools;
-mod ominous_items;
+mod effect_rules;
+mod enchanted;
+mod enchanted_blocks;
+pub(crate) mod enchanted_conditions;
+mod enchanted_disk;
+mod enchanted_effects;
+mod enchanted_hits;
+mod enchanted_particle;
+mod enchanted_world;
+mod end_travel;
 pub(crate) mod entities;
+mod entity_collisions;
 mod entity_placing;
-mod spawn_eggs;
-mod special_dates;
+mod entity_portals;
 mod entity_use;
+mod events;
 mod explosion;
-mod fishing;
+mod fall_blocks;
+mod fall_rules;
+mod falling_hurts;
 mod filtering;
+mod fishing;
 mod followups;
 mod framed_maps;
 mod framing;
+mod freezing;
 mod functions;
+mod gametest;
+mod geysers;
+mod ghast_riders;
+mod hopper_carts;
 mod inside;
 mod interaction;
 mod item_display;
 mod keep_alive;
+mod kinetic;
+mod lance;
 mod leash_use;
 mod leashing;
 mod leaving;
 mod level_tick;
 mod light;
+mod limbs;
 mod login;
+mod looking_at;
+mod loot_facts;
+mod loot_texts;
+mod loot_trap;
+mod mace;
 mod management;
-mod view_distances;
-mod hopper_carts;
+mod merchant_menus;
+mod metrics;
 mod minecart_placing;
 mod minecarts;
+mod mob_stabbing;
+mod mount_menus;
 mod mounting;
-mod ghast_riders;
+mod ominous_items;
 mod overload;
 mod packs;
+mod part_attacks;
+mod perching;
+mod perf_report;
+mod piston_pushes;
 mod play;
-pub(crate) mod raids;
-pub mod portal_process;
 mod player_files;
-mod prepare_spawn;
-mod profile_cache;
-mod profile_resolver;
-mod pretty_nbt;
-mod respawning;
-mod root_vehicle;
-mod random_teleport;
-mod random_ticks;
-mod rate_limit;
-mod rule_changes;
-mod saving;
-mod scoreboard;
-mod shared;
 #[deny(clippy::all)]
 mod plugin_bridge;
-#[deny(clippy::all)]
-mod plugin_packets;
 #[deny(clippy::all)]
 mod plugin_entity_query;
 #[deny(clippy::all)]
 pub(crate) mod plugin_gui;
 #[deny(clippy::all)]
+mod plugin_packets;
+#[deny(clippy::all)]
 mod plugin_query;
+pub mod portal_process;
+mod prepare_spawn;
+mod pretty_nbt;
+mod problems;
+mod profile_cache;
+mod profile_report;
+mod profile_resolver;
+mod profiler;
+mod push_up;
+pub(crate) mod raids;
+mod random_teleport;
+mod random_ticks;
+mod rate_limit;
+mod respawning;
+mod root_vehicle;
+mod rule_changes;
+mod saving;
+mod scoreboard;
+mod shared;
+mod shriekers;
+mod shulker_pushes;
+mod signs;
 mod sleepers;
 mod sounds;
+mod spawn_eggs;
 mod spawning;
+mod special_dates;
 mod spectating;
 mod spectator_menu;
-mod tag_queries;
-mod stacked;
-mod steering;
 mod stabbing;
+mod stacked;
+mod status_refresh;
+mod steeds;
+mod steering;
 mod struck_draws;
+mod structure_blocks;
 mod sweeping;
+mod system_details;
+mod tag_queries;
+mod templates;
+mod test_instance_blocks;
 mod text;
-mod shriekers;
-mod signs;
+mod thrown_pickups;
 mod tick;
 mod tick_rate;
-mod profile_report;
-mod profiler;
-mod metrics;
 mod tick_times;
-mod usage;
 mod tracking;
+mod undelivered;
+mod usage;
+pub(crate) mod value_input;
+mod view_distances;
+mod view_pickables;
 mod weather;
+mod world_setup;
 
+use crate::clock::Moment;
 use crate::outbox::Outbox;
 use std::collections::{BTreeMap, VecDeque};
 use std::net::SocketAddr;
-use std::sync::{Arc, LazyLock};
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
-use crate::clock::Moment;
 
 use calcite_protocol::Component;
-
 
 use crate::crash_report::Crash;
 use crate::log;
 use crate::messages::{Command, ConnectionId, Event};
 use crate::wake::Wake;
-use crate::world::saved_reads::{MINECRAFT, load_saved, read_saved};
 use crate::world::Relayed;
+use crate::world::saved_reads::{MINECRAFT, load_saved, read_saved};
 
 const CLOSED_CHANNEL: &str = "io.netty.channel.StacklessClosedChannelException";
 use boss_bars::BossBars;
-use undelivered::SystemChat;
 use commands::CommandSource;
 use configuration::{ConfigurationListener, Joining};
 use login::LoginListener;
@@ -204,6 +202,7 @@ use play::PlayListener;
 use scoreboard::{Scoreboard, ScoreboardFile};
 use tick_times::TickTimes;
 use tracking::Sightlines;
+use undelivered::SystemChat;
 use value_input::Input;
 
 pub use saving::Unstarted;
@@ -216,14 +215,17 @@ pub fn generation_hooks() -> crate::world::GenerationHooks {
         spawn_original: spawning::spawn_original_mobs,
     }
 }
-pub use spawning::check as check_spawning;
-pub use functions::WORKER_THREAD;
-pub(crate) use problems::Problems;
-pub(crate) use play::Effects;
-pub use packs::{LOAD_FAILED, LoadedResources, PACKS, Packs, StartupPacks, failure_with, load_startup_registries, load_startup_resources, select_startup_packs};
-pub use player_files::create_player_folder;
-pub use gametest::{HeadlessRun, Reporter};
 pub(crate) use commands::{check_loot_path, copy_custom_data, stored_number};
+pub use functions::WORKER_THREAD;
+pub use gametest::{HeadlessRun, Reporter};
+pub use packs::{
+    LOAD_FAILED, LoadedResources, PACKS, Packs, StartupPacks, failure_with,
+    load_startup_registries, load_startup_resources, select_startup_packs,
+};
+pub(crate) use play::Effects;
+pub use player_files::create_player_folder;
+pub(crate) use problems::Problems;
+pub use spawning::check as check_spawning;
 
 const TIME_SYNC_INTERVAL: u64 = 20;
 const SPAWN_LOGGER: &str = "net.minecraft.server.network.config.PrepareSpawnTask";
@@ -314,18 +316,57 @@ pub enum Stop {
 }
 
 impl Game {
-    pub fn new(events: Receiver<Event>, wake: Wake, open: Arc<AtomicUsize>, shared: Shared, (packs, mut resources): (packs::Packs, LoadedResources)) -> Result<Game, String> {
+    pub fn new(
+        events: Receiver<Event>,
+        wake: Wake,
+        open: Arc<AtomicUsize>,
+        shared: Shared,
+        (packs, mut resources): (packs::Packs, LoadedResources),
+    ) -> Result<Game, String> {
         LazyLock::force(&packs::PACKS);
         let mut scoreboard = Scoreboard::mirrored(shared.world.loot.scores.clone());
         let folder = shared.world.dir.join(saving::SAVED_DATA_FOLDER);
-        let stored_scoreboard = read_saved(log::SERVER_THREAD, &folder, MINECRAFT, scoreboard::SCOREBOARD_FILE);
+        let stored_scoreboard = read_saved(
+            log::SERVER_THREAD,
+            &folder,
+            MINECRAFT,
+            scoreboard::SCOREBOARD_FILE,
+        );
         let scoreboard_file = ScoreboardFile::load(stored_scoreboard.as_ref(), &mut scoreboard);
-        let boss_bars = load_saved(log::SERVER_THREAD, &folder, boss_bars::BOSS_BARS_FILE, BossBars::load);
-        let sights = shared.world.levels.iter().map(|_| Sightlines::new()).collect();
-        let sleep_status = shared.world.levels.iter().map(|_| sleepers::SleepStatus::default()).collect();
-        let entities = shared.world.levels.iter().map(|_| entities::Entities::sectioned()).collect();
-        let scheduled = load_saved(log::SERVER_THREAD, &folder, functions::SCHEDULED_FILE, functions::TimerQueue::load);
-        let profiles = profile_resolver::ProfileResolver::new(shared.settings.profile_cache_idle, shared.settings.profile_cache_size);
+        let boss_bars = load_saved(
+            log::SERVER_THREAD,
+            &folder,
+            boss_bars::BOSS_BARS_FILE,
+            BossBars::load,
+        );
+        let sights = shared
+            .world
+            .levels
+            .iter()
+            .map(|_| Sightlines::new())
+            .collect();
+        let sleep_status = shared
+            .world
+            .levels
+            .iter()
+            .map(|_| sleepers::SleepStatus::default())
+            .collect();
+        let entities = shared
+            .world
+            .levels
+            .iter()
+            .map(|_| entities::Entities::sectioned())
+            .collect();
+        let scheduled = load_saved(
+            log::SERVER_THREAD,
+            &folder,
+            functions::SCHEDULED_FILE,
+            functions::TimerQueue::load,
+        );
+        let profiles = profile_resolver::ProfileResolver::new(
+            shared.settings.profile_cache_idle,
+            shared.settings.profile_cache_size,
+        );
         let mut game = Game {
             events,
             wake,
@@ -378,8 +419,14 @@ impl Game {
             plugins: None,
             plugin_state: plugin_query::PluginRuntimeState::default(),
         };
-        game.shared.world.rules.set_features(&game.packs.features.names());
-        let redstone_experiments = game.packs.features.intersects(packs::Features::from_names([crate::world::redstone::EXPERIMENT]).0);
+        game.shared
+            .world
+            .rules
+            .set_features(&game.packs.features.names());
+        let redstone_experiments = game
+            .packs
+            .features
+            .intersects(packs::Features::from_names([crate::world::redstone::EXPERIMENT]).0);
         for level in &mut game.shared.world.levels {
             level.set_redstone_experiments(redstone_experiments);
         }
@@ -427,7 +474,10 @@ impl Game {
             return Stop::Failed;
         }
         if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.stop())) {
-            log::error(&format!("Exception stopping the server\n{}", Crash::of(panic.as_ref()).trace()));
+            log::error(&format!(
+                "Exception stopping the server\n{}",
+                Crash::of(panic.as_ref()).trace()
+            ));
             self.exit_headless();
             return Stop::Failed;
         }
@@ -440,7 +490,11 @@ impl Game {
         let mut last_overload_warning: Option<Moment> = None;
         loop {
             let sprinting = self.sprint_this_tick();
-            let tick_nanos = if sprinting { 0 } else { self.shared.tick_rate.nanos_per_tick() };
+            let tick_nanos = if sprinting {
+                0
+            } else {
+                self.shared.tick_rate.nanos_per_tick()
+            };
             if sprinting {
                 next_tick = Moment::now();
                 last_overload_warning = Some(next_tick);
@@ -448,7 +502,9 @@ impl Game {
                 overload::catch_up(&mut next_tick, &mut last_overload_warning, tick_nanos);
                 next_tick += Duration::from_nanos(tick_nanos);
             }
-            self.shared.tick_clock.set_next_tick(next_tick, self.shared.tick_rate.millis_per_tick());
+            self.shared
+                .tick_clock
+                .set_next_tick(next_tick, self.shared.tick_rate.millis_per_tick());
             self.start_delayed_profiler();
             self.start_perf_tick();
             self.profiler.start_tick();
@@ -495,17 +551,31 @@ impl Game {
             self.disconnect(id, translatable("multiplayer.disconnect.duplicate_login"));
             return;
         }
-        let Peer { address, transferred, .. } = self.peers[&id];
-        match self.shared.players.can_login(address, &joining.profile, in_game.len(), self.shared.properties.white_list) {
+        let Peer {
+            address,
+            transferred,
+            ..
+        } = self.peers[&id];
+        match self.shared.players.can_login(
+            address,
+            &joining.profile,
+            in_game.len(),
+            self.shared.properties.white_list,
+        ) {
             Ok(None) => {}
             Ok(Some(reason)) => {
                 self.disconnect(id, reason);
                 return;
             }
             Err(exception) => {
-                log::error(&format!("Couldn't place player in world
-{exception}"));
-                self.disconnect(id, translatable("multiplayer.disconnect.invalid_player_data"));
+                log::error(&format!(
+                    "Couldn't place player in world
+{exception}"
+                ));
+                self.disconnect(
+                    id,
+                    translatable("multiplayer.disconnect.invalid_player_data"),
+                );
                 return;
             }
         }
@@ -520,11 +590,26 @@ impl Game {
             })
             .collect();
         let commands = self.peers[&id].commands.clone();
-        let problems = joining.spawn.saved.as_ref().map(|saved| saved.problems.clone()).unwrap_or_default();
-        let attached = joining.spawn.saved.as_ref().map(|saved| saved.attached.clone()).unwrap_or_default();
+        let problems = joining
+            .spawn
+            .saved
+            .as_ref()
+            .map(|saved| saved.problems.clone())
+            .unwrap_or_default();
+        let attached = joining
+            .spawn
+            .saved
+            .as_ref()
+            .map(|saved| saved.attached.clone())
+            .unwrap_or_default();
         let placed = play::place_new_player(
             joining,
-            play::Newcomer { connection: id, address, entity_id, transferred },
+            play::Newcomer {
+                connection: id,
+                address,
+                entity_id,
+                transferred,
+            },
             play::Present {
                 others: &others,
                 scoreboard: &self.scoreboard,
@@ -534,7 +619,11 @@ impl Game {
             &mut self.shared,
         );
         drop(others);
-        self.shared.world.loot.scores.name_player(placed.player.profile.id, &placed.player.profile.name);
+        self.shared
+            .world
+            .loot
+            .scores
+            .name_player(placed.player.profile.id, &placed.player.profile.name);
         if let Some(peer) = self.peers.get_mut(&id) {
             peer.listener = Listener::Play(Box::new(placed.player));
             self.joined.push(id);
@@ -570,7 +659,13 @@ impl Game {
                 listener: Listener::Play(player),
                 commands,
                 ..
-            }) => player.finish_placing(commands, &self.shared, &self.scoreboard, &mut self.boss_bars, id),
+            }) => player.finish_placing(
+                commands,
+                &self.shared,
+                &self.scoreboard,
+                &mut self.boss_bars,
+                id,
+            ),
             _ => Vec::new(),
         };
         self.announce(id, &announcements);
@@ -578,7 +673,10 @@ impl Game {
             let notice = crate::management::dto::player(player.profile.id, &player.profile.name);
             self.shared.notifier.notify("players/joined", Some(notice));
         }
-        let described = self.player(id).map(|player| player.described(&self.shared)).unwrap_or_default();
+        let described = self
+            .player(id)
+            .map(|player| player.described(&self.shared))
+            .unwrap_or_default();
         let mut tree = Problems::new(&described);
         for problem in problems {
             tree.report(problem);
@@ -593,10 +691,14 @@ impl Game {
         let Some(peer) = self.peers.get(&id) else {
             return;
         };
-        let accepts_chat = matches!(&peer.listener, Listener::Play(player) if player.accepts_system_chat());
+        let accepts_chat =
+            matches!(&peer.listener, Listener::Play(player) if player.accepts_system_chat());
         if peer.closing.is_some() {
             if accepts_chat {
-                log::warn_from(&log::network_thread(id), &crate::messages::undelivered(undelivered::SYSTEM_CHAT, CLOSED_CHANNEL));
+                log::warn_from(
+                    &log::network_thread(id),
+                    &crate::messages::undelivered(undelivered::SYSTEM_CHAT, CLOSED_CHANNEL),
+                );
             }
             return;
         }

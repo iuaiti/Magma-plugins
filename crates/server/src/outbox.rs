@@ -51,6 +51,7 @@ struct State {
 #[derive(Clone, Default)]
 pub struct Outbox(Arc<State>);
 
+#[derive(Debug)]
 pub struct Closed;
 
 impl Outbox {
@@ -130,7 +131,11 @@ mod tests {
         });
         let commands = outbox.take();
         assert_eq!(commands.len(), 3);
-        assert!(commands.into_iter().all(|command| matches!(command, Command::BypassPacketEvents(_))));
+        assert!(
+            commands
+                .into_iter()
+                .all(|command| matches!(command, Command::BypassPacketEvents(_)))
+        );
 
         without_packet_events(|| {
             let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -138,7 +143,10 @@ mod tests {
             }));
             outbox.send(Command::Send(vec![4])).expect("open");
         });
-        assert!(matches!(outbox.take().as_slice(), [Command::BypassPacketEvents(_)]));
+        assert!(matches!(
+            outbox.take().as_slice(),
+            [Command::BypassPacketEvents(_)]
+        ));
         outbox.send(Command::Send(vec![5])).expect("open");
         assert!(matches!(outbox.take().as_slice(), [Command::Send(packet)] if packet == &[5]));
     }

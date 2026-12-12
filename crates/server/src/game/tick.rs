@@ -1,6 +1,6 @@
+use crate::clock::Moment;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
-use crate::clock::Moment;
 
 use calcite_protocol::play;
 
@@ -49,7 +49,12 @@ impl Game {
         self.shared.world.update_respawn_data();
         for level in 0..self.shared.world.levels.len() {
             let world = &self.shared.world;
-            self.profiler.push_with(|| format!("ServerLevel[{}] {}", world.data.level_name, world.levels[level].name));
+            self.profiler.push_with(|| {
+                format!(
+                    "ServerLevel[{}] {}",
+                    world.data.level_name, world.levels[level].name
+                )
+            });
             self.profiler.push("tick");
             self.tick_level(level, runs, now);
             self.profiler.pop();
@@ -76,9 +81,17 @@ impl Game {
             {
                 let (level, uuid) = (player.level_index(), player.uuid());
                 let mut sent = Vec::new();
-                player.send_chunks(&peer.commands, &mut self.shared, &mut |chunk| sent.push(chunk));
+                player.send_chunks(&peer.commands, &mut self.shared, &mut |chunk| {
+                    sent.push(chunk)
+                });
                 for chunk in sent {
-                    self.debug.chunk_sent(&self.shared.world.levels[level], level, uuid, chunk, &peer.commands);
+                    self.debug.chunk_sent(
+                        &self.shared.world.levels[level],
+                        level,
+                        uuid,
+                        chunk,
+                        &peer.commands,
+                    );
                 }
             }
             if let Some(peer) = self.peers.get(id) {
@@ -91,7 +104,8 @@ impl Game {
         }
         self.refresh_status();
         self.tick_autosave();
-        self.tick_times.record(self.tick_count, started.elapsed().as_nanos() as u64);
+        self.tick_times
+            .record(self.tick_count, started.elapsed().as_nanos() as u64);
         self.on_plugin_tick_end(started);
     }
 
@@ -104,7 +118,10 @@ impl Game {
             let players = &self.shared.players;
             link.set_players(
                 self.in_game()
-                    .map(|(_, player)| PlayerEntry { name: player.profile_name().to_owned(), operator: players.op_level(player.profile.id) > 0 })
+                    .map(|(_, player)| PlayerEntry {
+                        name: player.profile_name().to_owned(),
+                        operator: players.op_level(player.profile.id) > 0,
+                    })
                     .collect(),
             );
         }

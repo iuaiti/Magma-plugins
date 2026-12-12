@@ -3144,10 +3144,16 @@ mod tests {
                     let id = reader.varint().expect("packet ID");
                     match super::super::java_packets::clientbound::decode(id, reader.rest()) {
                         JavaPacket::CCustomPayload(payload) => {
-                            log.push(format!("payload:{}:{}", payload.channel, payload.data.len()));
+                            log.push(format!(
+                                "payload:{}:{}",
+                                payload.channel,
+                                payload.data.len()
+                            ));
                         }
                         JavaPacket::CKeepAlive(_) => log.push("raw:keep-alive".to_owned()),
-                        JavaPacket::CRemoveEntities(_) => log.push("raw:remove-entities".to_owned()),
+                        JavaPacket::CRemoveEntities(_) => {
+                            log.push("raw:remove-entities".to_owned())
+                        }
                         other => panic!("unexpected packet: {other:?}"),
                     }
                     HostReply::Unit
@@ -3358,10 +3364,14 @@ mod tests {
             HostJavaPlayer::send_packet(&mut state, Resource::new_borrow(java_player.rep()), packet)
                 .expect("send Play packet");
         }
-        assert!(HostJavaPlayer::send_packet(
-            &mut state, Resource::new_borrow(java_player.rep()),
-            JavaPacket::ConfigCFinishConfig,
-        ).is_err());
+        assert!(
+            HostJavaPlayer::send_packet(
+                &mut state,
+                Resource::new_borrow(java_player.rep()),
+                JavaPacket::ConfigCFinishConfig,
+            )
+            .is_err()
+        );
         assert!(
             HostJavaPlayer::send_packet(
                 &mut state,
