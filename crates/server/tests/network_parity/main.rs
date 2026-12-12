@@ -189,6 +189,7 @@ mod witch_doses;
 mod glide_enchants;
 mod grass_ladders;
 mod seat_enchants;
+mod shutdown_riders;
 mod adventure_predicates;
 mod block_hits;
 mod special_breaks;
@@ -2153,6 +2154,15 @@ const GROUPS: &[Group] = &[
         run: |pair| {
             let (vanilla, ours) = pair.addresses();
             seat_enchants::compare(vanilla, ours)
+        },
+    },
+    Group {
+        name: shutdown_riders::GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            shutdown_riders::compare(vanilla, ours)
         },
     },
     Group {

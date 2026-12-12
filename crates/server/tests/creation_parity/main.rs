@@ -279,6 +279,11 @@ fn bonus_chest_world() {
     run(&Case { name: "bonus", properties: "level-seed=99\nlevel-type=flat\n", args: &["--bonusChest"], chunks: false, starts: true });
 }
 
+#[test]
+fn shifted_spawn_world() {
+    run(&Case { name: "shifted-spawn", properties: "level-seed=33626\n", args: &[], chunks: false, starts: true });
+}
+
 fn with_keystore(dir: &Path) {
     keystore::create_keystore(MANIFEST_DIR, dir);
 }

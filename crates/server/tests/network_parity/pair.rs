@@ -416,7 +416,9 @@ impl Side {
     }
 
     fn stop(&mut self) {
-        self.write_console("stop\n");
+        if self.process.as_ref().is_some_and(|process| process.child().try_wait().expect("the server can be polled").is_none()) {
+            self.write_console("stop\n");
+        }
         let started = Instant::now();
         let Some(process) = &self.process else {
             return;
