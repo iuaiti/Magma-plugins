@@ -241,17 +241,31 @@ impl Connection<'_> {
         flow
     }
 
-    async fn command(&mut self, command: Command) -> Flow {
+    async fn command(&mut self, mut command: Command) -> Flow {
+        let mut bypass = false;
+        while let Command::BypassPacketEvents(inner) = command {
+            command = *inner;
+            bypass = true;
+        }
         match command {
             Command::Send(packet) => {
+                let Some(packet) = self.filter_play_packet(packet, bypass).await else {
+                    return Flow::Continue;
+                };
                 if let Err(error) = self.try_send(&packet) {
                     return self.fail(&error);
                 }
             }
             Command::SendOr(packet, fallback) => {
+                let Some(packet) = self.filter_play_packet(packet, bypass).await else {
+                    return Flow::Continue;
+                };
                 if let Err(error) = self.try_send(&packet) {
                     log::warn_from(&log::network_thread(self.id), &crate::messages::undelivered(fallback.name, &error));
-                    if let Err(error) = self.try_send(&fallback.packet) {
+                    let Some(packet) = self.filter_play_packet(fallback.packet, bypass).await else {
+                        return Flow::Continue;
+                    };
+                    if let Err(error) = self.try_send(&packet) {
                         return self.fail(&error);
                     }
                 }
@@ -262,6 +276,9 @@ impl Connection<'_> {
                 log::error_from(&thread, &format!("Error sending packet {name}
 {exception}"));
                 if let Some(packet) = fallback {
+                    let Some(packet) = self.filter_play_packet(packet, bypass).await else {
+                        return Flow::Continue;
+                    };
                     log::warn_from(&thread, &crate::messages::undelivered(name, &format!("net.minecraft.network.SkipPacketEncoderException: {exception}")));
                     if let Err(error) = self.try_send(&packet) {
                         return self.fail(&error);
@@ -269,18 +286,44 @@ impl Connection<'_> {
                 }
             }
             Command::SendShared(packet) => {
+                if self.packet_events_enabled(bypass) {
+                    let Some(filtered) = self.filter_play_packet(packet.bytes().to_vec(), bypass).await else {
+                        return Flow::Continue;
+                    };
+                    if filtered != packet.bytes() {
+                        if let Err(error) = self.try_send(&filtered) {
+                            return self.fail(&error);
+                        }
+                        return Flow::Continue;
+                    }
+                }
                 if let Err(error) = self.send_shared(&packet) {
                     return self.fail(&error);
                 }
             }
+            Command::BypassPacketEvents(_) => unreachable!("packet bypass wrappers were unwrapped"),
             Command::ApplyEncryption(profile) => return self.apply_encryption(profile),
             Command::FinishLogin(packet) => {
                 self.send(&packet);
                 self.phase = Phase::Login(LoginState::Switching);
             }
-            Command::Disconnect(reason) => return self.disconnect(&reason),
+            Command::Disconnect(reason) => {
+                if self.packet_events_enabled(bypass) {
+                    self.closed_by = Some(reason.clone());
+                    if let Some(packet) = self.filter_play_packet(calcite_protocol::play::disconnect(&reason), bypass).await
+                        && let Err(error) = self.try_send(&packet)
+                    {
+                        return self.fail(&error);
+                    }
+                    return Flow::Close;
+                }
+                return self.disconnect(&reason);
+            }
             Command::Reserved(packets) => {
                 for packet in packets.await.unwrap_or_default() {
+                    let Some(packet) = self.filter_play_packet(packet, bypass).await else {
+                        continue;
+                    };
                     if let Err(error) = self.try_send(&packet) {
                         return self.fail(&error);
                     }
@@ -288,6 +331,20 @@ impl Connection<'_> {
             }
         }
         Flow::Continue
+    }
+
+    fn packet_events_enabled(&self, bypass: bool) -> bool {
+        !bypass && matches!(self.phase, Phase::Play)
+            && self.state.live.plugin_packet_sent.load(Ordering::Relaxed)
+    }
+
+    async fn filter_play_packet(&self, bytes: Vec<u8>, bypass: bool) -> Option<Vec<u8>> {
+        if !self.packet_events_enabled(bypass) {
+            return Some(bytes);
+        }
+        let (reply, received) = tokio::sync::oneshot::channel();
+        self.state.events.send(Event::FilterPlayPacket { id: self.id, bytes, reply }).ok()?;
+        received.await.ok().flatten()
     }
 
     fn enable_compression(&mut self) {

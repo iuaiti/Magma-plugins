@@ -34,10 +34,10 @@ impl Game {
     }
 
     fn handled_on_arrival(&self, event: &Event) -> bool {
-        if matches!(event, Event::ProfileFetched { .. } | Event::ProfileNamed { .. }) {
+        if matches!(event, Event::ProfileFetched { .. } | Event::ProfileNamed { .. } | Event::FilterPlayPacket { .. }) {
             return true;
         }
-        let Event::Play { id, packet } = event else {
+        let Event::Play { id, packet, .. } = event else {
             return false;
         };
         let playing = self.peers.get(id).is_some_and(|peer| matches!(peer.listener, Listener::Play(_)));
@@ -129,9 +129,25 @@ impl Game {
                     Reply::Join(joining) => self.join(id, *joining, now),
                 }
             }
-            Event::Play { id, mut packet } => {
-                if self.intercept_plugin_play_packet(id, &mut packet) {
+            Event::FilterPlayPacket { id, bytes, reply } => {
+                let filtered = self.filter_plugin_outgoing_packet(id, bytes);
+                let _ = reply.send(filtered);
+            }
+            Event::Play { id, mut packet, raw_packet } => {
+                if self.intercept_plugin_play_packet(id, &mut packet, raw_packet.as_deref()) {
                     return;
+                }
+                match packet {
+                    Serverbound::Ignored => return,
+                    Serverbound::PingRequest(time) => {
+                        self.send_to_peer(id, calcite_protocol::play::pong_response(time));
+                        return;
+                    }
+                    Serverbound::CookieResponse => {
+                        self.disconnect(id, calcite_protocol::Component::translatable("multiplayer.disconnect.unexpected_query_response", Vec::new()));
+                        return;
+                    }
+                    _ => {}
                 }
                 self.sync_vehicle_movement(id);
                 let obstacles = self.disk_obstacles(id);

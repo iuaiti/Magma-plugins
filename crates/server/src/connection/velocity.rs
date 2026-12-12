@@ -457,6 +457,8 @@ mod tests {
                 live: Arc::new(LiveFlags {
                     replies_to_status: AtomicBool::new(true),
                     accepts_transfers: AtomicBool::new(false),
+                    plugin_packet_received: AtomicBool::new(false),
+                    plugin_packet_sent: AtomicBool::new(false),
                 }),
                 online_mode: false,
                 prevent_proxy_connections: false,

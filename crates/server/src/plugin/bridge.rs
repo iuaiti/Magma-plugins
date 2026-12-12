@@ -1,3 +1,6 @@
+#![forbid(unsafe_code)]
+#![deny(clippy::all)]
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
@@ -1353,6 +1356,10 @@ pub enum HostQuery {
         conn_id: ConnectionId,
         channel: String,
         data: Vec<u8>,
+    },
+    PlayerSendRawPacket {
+        conn_id: ConnectionId,
+        bytes: Vec<u8>,
     },
     SpawnEntity {
         level: usize,

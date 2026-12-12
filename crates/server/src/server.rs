@@ -287,6 +287,8 @@ java.lang.IllegalArgumentException: {error}"));
     let live = Arc::new(LiveFlags {
         replies_to_status: AtomicBool::new(properties.enable_status),
         accepts_transfers: AtomicBool::new(properties.accepts_transfers),
+        plugin_packet_received: AtomicBool::new(false),
+        plugin_packet_sent: AtomicBool::new(false),
     });
     let console = events.clone();
     if let Err(error) = thread::Builder::new()

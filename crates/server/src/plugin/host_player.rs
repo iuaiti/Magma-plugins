@@ -1,3 +1,6 @@
+#![forbid(unsafe_code)]
+#![deny(clippy::all)]
+
 use calcite_data::BlockState as DataBlockState;
 use wasmtime::component::{HasSelf, Linker, Resource};
 
@@ -2488,11 +2491,16 @@ impl HostJavaPlayer for PluginState {
         self_: Resource<JavaPlayer>,
         packet: JavaPacket,
     ) -> wasmtime::Result<()> {
-        match packet {
-            JavaPacket::CCustomPayload(payload) => {
-                self.send_custom_payload(self_, payload.channel, payload.data)
-            }
-            _ => Err(unsupported("java-player.send-packet")),
+        let conn_id = self.get_java_player(&self_)?.conn_id;
+        let bytes = super::java_packets::clientbound::encode(&packet)
+            .map_err(|message| wasmtime::format_err!("java-player.send-packet: {message}"))?;
+        match self.require_live(
+            "java-player.send-packet",
+            HostQuery::PlayerSendRawPacket { conn_id, bytes },
+        )? {
+            HostReply::Result(Ok(())) | HostReply::Unit => Ok(()),
+            HostReply::Result(Err(message)) => Err(wasmtime::format_err!("{message}")),
+            other => Err(unexpected_reply("java-player.send-packet", other)),
         }
     }
 
@@ -3131,6 +3139,19 @@ mod tests {
                 HostQuery::PlayerGetServerAddress(7) => {
                     HostReply::String("play.example.com:25565".to_owned())
                 }
+                HostQuery::PlayerSendRawPacket { conn_id: 7, bytes } => {
+                    let mut reader = calcite_protocol::Reader::new(&bytes);
+                    let id = reader.varint().expect("packet ID");
+                    match super::super::java_packets::clientbound::decode(id, reader.rest()) {
+                        JavaPacket::CCustomPayload(payload) => {
+                            log.push(format!("payload:{}:{}", payload.channel, payload.data.len()));
+                        }
+                        JavaPacket::CKeepAlive(_) => log.push("raw:keep-alive".to_owned()),
+                        JavaPacket::CRemoveEntities(_) => log.push("raw:remove-entities".to_owned()),
+                        other => panic!("unexpected packet: {other:?}"),
+                    }
+                    HostReply::Unit
+                }
                 HostQuery::PlayerSendCustomPayload {
                     conn_id: 7,
                     channel,
@@ -3330,6 +3351,17 @@ mod tests {
             }),
         )
         .expect("send custom payload packet");
+        for packet in [
+            JavaPacket::CKeepAlive(crate::plugin::bindings::generated::pumpkin::plugin::java_packets::CKeepAlive { keep_alive_id: 42 }),
+            JavaPacket::CRemoveEntities(crate::plugin::bindings::generated::pumpkin::plugin::java_packets::CRemoveEntities { entity_ids: vec![7, 12] }),
+        ] {
+            HostJavaPlayer::send_packet(&mut state, Resource::new_borrow(java_player.rep()), packet)
+                .expect("send Play packet");
+        }
+        assert!(HostJavaPlayer::send_packet(
+            &mut state, Resource::new_borrow(java_player.rep()),
+            JavaPacket::ConfigCFinishConfig,
+        ).is_err());
         assert!(
             HostJavaPlayer::send_packet(
                 &mut state,
@@ -3361,5 +3393,7 @@ mod tests {
         assert!(log.iter().any(|e| e == "skin_parts:0x41"));
         assert!(log.iter().any(|e| e == "launch:minecraft:wind_charge"));
         assert!(log.iter().any(|e| e == "payload:demo:chan:3"));
+        assert!(log.iter().any(|e| e == "raw:keep-alive"));
+        assert!(log.iter().any(|e| e == "raw:remove-entities"));
     }
 }

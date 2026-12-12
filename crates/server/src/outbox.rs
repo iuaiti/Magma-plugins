@@ -1,3 +1,6 @@
+#![forbid(unsafe_code)]
+#![deny(clippy::all)]
+
 use std::cell::Cell;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -7,6 +10,7 @@ use crate::messages::Command;
 
 thread_local! {
     static GAME_THREAD: Cell<bool> = const { Cell::new(false) };
+    static BYPASS_PACKET_EVENTS: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn mark_game_thread() {
@@ -15,6 +19,19 @@ pub fn mark_game_thread() {
 
 fn on_game_thread() -> bool {
     GAME_THREAD.with(Cell::get)
+}
+
+/// Handler-generated sends bypass only packet-sent interception, including sends to other players.
+/// Drop restores nested scopes even if a handler unwinds.
+pub(crate) fn without_packet_events<T>(run: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            BYPASS_PACKET_EVENTS.with(|flag| flag.set(self.0));
+        }
+    }
+    let _restore = Restore(BYPASS_PACKET_EVENTS.with(|flag| flag.replace(true)));
+    run()
 }
 
 #[derive(Default)]
@@ -50,6 +67,11 @@ impl Outbox {
         if queue.closed {
             return Err(Closed);
         }
+        let command = if BYPASS_PACKET_EVENTS.with(Cell::get) {
+            Command::BypassPacketEvents(Box::new(command))
+        } else {
+            command
+        };
         queue.commands.push(command);
         if !queue.woken && !(queue.held && on_game_thread()) {
             queue.woken = true;
@@ -91,5 +113,33 @@ impl Outbox {
         let mut queue = self.queue();
         queue.closed = true;
         queue.commands.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn packet_event_bypass_is_nested_and_restored_on_unwind() {
+        let outbox = Outbox::new();
+        without_packet_events(|| {
+            outbox.send(Command::Send(vec![1])).expect("open");
+            without_packet_events(|| outbox.send(Command::Send(vec![2])).expect("open"));
+            outbox.send(Command::Send(vec![3])).expect("open");
+        });
+        let commands = outbox.take();
+        assert_eq!(commands.len(), 3);
+        assert!(commands.into_iter().all(|command| matches!(command, Command::BypassPacketEvents(_))));
+
+        without_packet_events(|| {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                without_packet_events(|| panic!("nested handler unwind"));
+            }));
+            outbox.send(Command::Send(vec![4])).expect("open");
+        });
+        assert!(matches!(outbox.take().as_slice(), [Command::BypassPacketEvents(_)]));
+        outbox.send(Command::Send(vec![5])).expect("open");
+        assert!(matches!(outbox.take().as_slice(), [Command::Send(packet)] if packet == &[5]));
     }
 }

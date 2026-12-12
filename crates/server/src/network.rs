@@ -18,6 +18,8 @@ use crate::status::StatusBoard;
 pub struct LiveFlags {
     pub replies_to_status: AtomicBool,
     pub accepts_transfers: AtomicBool,
+    pub plugin_packet_received: AtomicBool,
+    pub plugin_packet_sent: AtomicBool,
 }
 
 impl LiveFlags {

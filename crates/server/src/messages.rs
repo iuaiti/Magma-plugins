@@ -73,6 +73,8 @@ pub enum Command {
     FinishLogin(Vec<u8>),
     Disconnect(Component),
     Reserved(oneshot::Receiver<Vec<Vec<u8>>>),
+    /// Packets emitted by a PacketSentEvent handler must not trigger it recursively.
+    BypassPacketEvents(Box<Command>),
 }
 
 pub struct SharedPacket {
@@ -159,6 +161,13 @@ pub enum Event {
     Play {
         id: ConnectionId,
         packet: play::Serverbound,
+        /// The complete unframed body, copied only while PacketReceivedEvent is subscribed.
+        raw_packet: Option<Vec<u8>>,
+    },
+    FilterPlayPacket {
+        id: ConnectionId,
+        bytes: Vec<u8>,
+        reply: oneshot::Sender<Option<Vec<u8>>>,
     },
     Closed {
         id: ConnectionId,

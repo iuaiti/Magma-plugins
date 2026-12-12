@@ -24,7 +24,17 @@ jobs:
           components: rustfmt
       # Upstream Calcite carries 22k+ pre-existing rustfmt diff lines across untouched crates;
       # enforce rustfmt on fork-authored Rust files here without churning upstream code.
-      - run: rustfmt --edition 2024 --check crates/server/src/plugin/*.rs crates/server/src/connection/velocity.rs crates/server/src/game/plugin_bridge.rs crates/server/src/game/plugin_entity_query.rs crates/server/src/game/plugin_gui.rs crates/server/src/game/plugin_query.rs crates/server/src/game/entities/mob/plugin_data.rs crates/server/src/game/play/plugin_access.rs
+      - run: rustfmt --edition 2024 --config skip_children=true --check crates/server/src/plugin/*.rs crates/server/src/plugin/java_packets/*.rs crates/server/src/plugin/java_packets/*/*.rs crates/server/src/connection/mod.rs crates/server/src/connection/play.rs crates/server/src/connection/velocity.rs crates/server/src/game/events.rs crates/server/src/game/mod.rs crates/server/src/game/tick.rs crates/server/src/game/plugin_bridge.rs crates/server/src/game/plugin_packets.rs crates/server/src/game/plugin_packets/*.rs crates/server/src/game/plugin_entity_query.rs crates/server/src/game/plugin_gui.rs crates/server/src/game/plugin_query.rs crates/server/src/game/entities/mob/plugin_data.rs crates/server/src/game/play/plugin_access.rs crates/server/src/gametest_server.rs crates/server/src/messages.rs crates/server/src/network.rs crates/server/src/outbox.rs crates/server/src/server.rs
+      - name: Export formatting patch
+        if: failure()
+        run: |
+          rustfmt --edition 2024 --config skip_children=true crates/server/src/plugin/*.rs crates/server/src/plugin/java_packets/*.rs crates/server/src/plugin/java_packets/*/*.rs crates/server/src/connection/mod.rs crates/server/src/connection/play.rs crates/server/src/connection/velocity.rs crates/server/src/game/events.rs crates/server/src/game/mod.rs crates/server/src/game/tick.rs crates/server/src/game/plugin_bridge.rs crates/server/src/game/plugin_packets.rs crates/server/src/game/plugin_packets/*.rs crates/server/src/game/plugin_entity_query.rs crates/server/src/game/plugin_gui.rs crates/server/src/game/plugin_query.rs crates/server/src/game/entities/mob/plugin_data.rs crates/server/src/game/play/plugin_access.rs crates/server/src/gametest_server.rs crates/server/src/messages.rs crates/server/src/network.rs crates/server/src/outbox.rs crates/server/src/server.rs
+          git diff > formatting.patch
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: formatting-patch
+          path: formatting.patch
 
   clippy:
     runs-on: ubuntu-latest
