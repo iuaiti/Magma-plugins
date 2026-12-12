@@ -2,7 +2,7 @@
 #![deny(clippy::all)]
 
 use super::{v26_4, wire::*, wit};
-use calcite_protocol::{PacketWriter, Reader};
+use calcite_protocol::PacketWriter;
 #[path = "commands.rs"]
 mod commands;
 #[path = "opaque.rs"]

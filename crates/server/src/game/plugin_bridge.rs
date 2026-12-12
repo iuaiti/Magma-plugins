@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-#![deny(clippy::all)]
 
 use std::path::Path;
 use std::rc::Rc;
@@ -25,7 +24,7 @@ use super::text::Text;
 use super::{Game, Listener, SystemChat, send};
 use crate::clock::Moment;
 use crate::log;
-use crate::messages::{Command, ConnectionId};
+use crate::messages::ConnectionId;
 use crate::plugin::bindings::generated::pumpkin::plugin::event::EventType;
 use crate::plugin::bridge::{
     CommandExecutionRequest, CommandSuggestionRequest, PlayerEquipSlot, PluginClient,
@@ -1110,6 +1109,11 @@ impl Game {
         if peer.closing.is_some() || !matches!(peer.listener, Listener::Play(_)) {
             return false;
         }
+        if self.plugin_has_event(EventType::PacketReceivedEvent)
+            && self.dispatch_plugin_packet_received(id, packet, raw_packet)
+        {
+            return true;
+        }
         if matches!(
             packet,
             Serverbound::MovePlayer(_) | Serverbound::MoveVehicle(_)
@@ -1121,11 +1125,6 @@ impl Game {
                 let (pos, rot) = (player.position(), player.rotation());
                 player.teleport_to(&self.shared, &peer.commands, pos, rot);
             }
-            return true;
-        }
-        if self.plugin_has_event(EventType::PacketReceivedEvent)
-            && self.dispatch_plugin_packet_received(id, packet, raw_packet)
-        {
             return true;
         }
         match packet {

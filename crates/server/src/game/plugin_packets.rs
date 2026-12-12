@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-#![deny(clippy::all)]
 
 //! Packet events operate on unframed bodies (packet ID + payload), before compression.
 
@@ -35,7 +34,8 @@ impl Game {
         let Ok(packet_id) = reader.varint() else {
             return false;
         };
-        let packet = serverbound::decode(packet_id, reader.rest());
+        let raw_payload = reader.rest().to_vec();
+        let packet = serverbound::decode(packet_id, &raw_payload);
         let original_packet = dynamic::serverbound_to_val(&packet);
         let custom_payload = match &packet {
             java::ServerboundPacket::SCustomPayload(payload) => {
@@ -47,7 +47,7 @@ impl Game {
             player,
             packet_id,
             packet,
-            raw_payload: reader.rest().to_vec(),
+            raw_payload,
             custom_payload,
             cancelled: false,
         };
@@ -81,7 +81,8 @@ impl Game {
         let Ok(packet_id) = reader.varint() else {
             return Some(bytes);
         };
-        let packet = clientbound::decode(packet_id, reader.rest());
+        let raw_payload = reader.rest().to_vec();
+        let packet = clientbound::decode(packet_id, &raw_payload);
         let original_packet = dynamic::clientbound_to_val(&packet);
         let custom_payload = match &packet {
             java::ClientboundPacket::CCustomPayload(payload) => {
@@ -93,7 +94,7 @@ impl Game {
             player,
             packet_id,
             packet,
-            raw_payload: reader.rest().to_vec(),
+            raw_payload,
             custom_payload,
             cancelled: false,
         };

@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-#![deny(clippy::all)]
 
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};

@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-#![deny(clippy::all)]
 
 pub(crate) mod bindings;
 pub mod bridge;

@@ -1634,9 +1634,12 @@ fn reflect_packet(ty: &Type, build_java: impl FnOnce(&Type) -> Option<Val>) -> O
     };
     if let Some(java) = variant.cases().find(|case| case.name == "java")
         && let Some(java_ty) = java.ty
-        && let Some(packet) = build_java(&java_ty)
     {
-        return Some(Val::Variant("java".to_owned(), Some(Box::new(packet))));
+        let packet = build_java(&java_ty)
+            .or_else(|| dynamic::adapt_to_type(&Val::Variant("unknown".to_owned(), None), &java_ty));
+        if let Some(packet) = packet {
+            return Some(Val::Variant("java".to_owned(), Some(Box::new(packet))));
+        }
     }
     dynamic::adapt_to_type(&Val::Variant("unknown".to_owned(), None), ty)
 }
@@ -3143,17 +3146,56 @@ mod tests {
                     .collect::<Vec<_>>(),
                 ["cancelled", "raw-payload", "packet-id", "packet", "player"]
             );
-            assert!(matches!(
+            assert_eq!(
                 find_field(fields, "packet"),
-                Some(Val::Variant(outer, Some(inner)))
-                    if outer == "java" && matches!(inner.as_ref(), Val::Variant(case, None) if case == "unknown")
-            ));
+                Some(&Val::Variant(
+                    "java".to_owned(),
+                    Some(Box::new(Val::Variant("unknown".to_owned(), None))),
+                )),
+                "packet fallback with mismatched record: {mismatch}"
+            );
             assert_eq!(find_field(fields, "packet-id"), Some(&Val::S32(7)));
             assert_eq!(
                 find_field(fields, "raw-payload"),
                 Some(&u8_list_val(&[1, 2, 3]))
             );
             assert_eq!(find_field(fields, "cancelled"), Some(&Val::Bool(true)));
+        }
+    }
+
+    #[test]
+    fn reflected_packet_fallback_requires_a_payloadless_unknown_case() {
+        use crate::plugin::java_packets::dynamic::test_support::{Types, parameter_type};
+
+        let engine = wasmtime::Engine::default();
+        for malformed_unknown in [false, true] {
+            let mut types = Types::default();
+            let java = types.variant(
+                "java-packet",
+                &[if malformed_unknown {
+                    ("unknown", Some(0x79))
+                } else {
+                    ("unrecognized", None)
+                }],
+            );
+            let packet = types.variant("packet", &[("java", Some(java)), ("unknown", None)]);
+            let no_fallback = types.variant("no-fallback", &[("java", Some(java))]);
+            types.function(
+                "inspect",
+                &[("packet", packet), ("no-fallback", no_fallback)],
+                None,
+            );
+            let component = types.component(&engine);
+            assert_eq!(
+                reflect_packet(&parameter_type(&engine, &component, "inspect", 0), |_| None),
+                Some(Val::Variant("unknown".to_owned(), None)),
+                "outer fallback with malformed inner unknown: {malformed_unknown}"
+            );
+            assert!(
+                reflect_packet(&parameter_type(&engine, &component, "inspect", 1), |_| None)
+                    .is_none(),
+                "must reject schemas without a safe unknown fallback"
+            );
         }
     }
 

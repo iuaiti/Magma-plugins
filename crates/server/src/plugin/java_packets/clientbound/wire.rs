@@ -110,7 +110,9 @@ pub(super) fn raw(s: &str) -> Result<Vec<u8>> {
     let s = s.strip_prefix("wire:").ok_or("expected wire:<hex>")?;
     ensure(s.len().is_multiple_of(2), "odd hex length")?;
     s.as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| {
             let digit = |b: u8| {
                 (b as char)

@@ -17,14 +17,15 @@ fn player() -> PlayerSnapshot {
 fn received(bytes: &[u8]) -> (PluginEvent, Val) {
     let mut reader = Reader::new(bytes);
     let packet_id = reader.varint().expect("ID");
-    let packet = serverbound::decode(packet_id, reader.rest());
+    let raw_payload = reader.rest().to_vec();
+    let packet = serverbound::decode(packet_id, &raw_payload);
     let original = dynamic::serverbound_to_val(&packet);
     (
         PluginEvent::PacketReceived {
             player: player(),
             packet_id,
             packet,
-            raw_payload: reader.rest().to_vec(),
+            raw_payload,
             custom_payload: None,
             cancelled: false,
         },
@@ -35,14 +36,15 @@ fn received(bytes: &[u8]) -> (PluginEvent, Val) {
 fn sent(bytes: &[u8]) -> (PluginEvent, Val) {
     let mut reader = Reader::new(bytes);
     let packet_id = reader.varint().expect("ID");
-    let packet = clientbound::decode(packet_id, reader.rest());
+    let raw_payload = reader.rest().to_vec();
+    let packet = clientbound::decode(packet_id, &raw_payload);
     let original = dynamic::clientbound_to_val(&packet);
     (
         PluginEvent::PacketSent {
             player: player(),
             packet_id,
             packet,
-            raw_payload: reader.rest().to_vec(),
+            raw_payload,
             custom_payload: None,
             cancelled: false,
         },

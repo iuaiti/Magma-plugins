@@ -207,7 +207,7 @@ pub(super) fn light_read(r: &mut R) -> Result<wit::LightData> {
     let block_light_mask = r.list(8, R::i64)?;
     let empty_sky_light_mask = r.list(8, R::i64)?;
     let empty_block_light_mask = r.list(8, R::i64)?;
-    let mut arrays = |r: &mut R| {
+    let arrays = |r: &mut R| {
         r.list(1, |r| {
             let v = r.blob()?;
             ensure(v.len() == 2048, "invalid light array")?;
@@ -295,7 +295,7 @@ pub(super) fn base64_decode(s: &str) -> Result<Vec<u8>> {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     ensure(s.len().is_multiple_of(4), "invalid base64 length")?;
     let mut bytes = Vec::new();
-    for (i, part) in s.as_bytes().chunks_exact(4).enumerate() {
+    for (i, part) in s.as_bytes().as_chunks::<4>().0.iter().enumerate() {
         let mut n = 0u32;
         let mut pads = 0;
         for &b in part {
