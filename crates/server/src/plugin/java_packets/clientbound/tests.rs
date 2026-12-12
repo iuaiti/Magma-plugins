@@ -3,6 +3,7 @@
 
 use super::{decode, encode};
 use crate::plugin::bindings::generated::pumpkin::plugin::java_packets as wit;
+use crate::plugin::host_server::wit_from_u128;
 use calcite_protocol::Reader;
 use wit::ClientboundPacket as P;
 
@@ -67,7 +68,7 @@ fn representative_play_categories_round_trip() {
         }),
         P::CSpawnEntity(wit::CSpawnEntity {
             entity_id: 42,
-            entity_uuid: wit::Uuid::from_u128(1),
+            entity_uuid: wit_from_u128(1),
             r_type: 2,
             position: (12.5, 64.0, -8.25),
             velocity: "[0.25,0.0,-0.5]".into(),
@@ -99,7 +100,7 @@ fn representative_play_categories_round_trip() {
         P::CPlayerInfoUpdate(wit::CPlayerInfoUpdate {
             actions: 1,
             players: vec![wit::Player {
-                uuid: wit::Uuid::from_u128(2),
+                uuid: wit_from_u128(2),
                 actions: vec![wit::PlayerAction::AddPlayer(wit::PlayerActionAddPlayer {
                     name: "Alice".into(),
                     properties: vec![],
@@ -155,7 +156,7 @@ fn representative_play_categories_round_trip() {
 
 #[test]
 fn entity_packets_match_native_wire_encoders() {
-    let uuid = wit::Uuid::from_u128(1);
+    let uuid = wit_from_u128(1);
     assert_eq!(
         encode(&P::CSpawnEntity(wit::CSpawnEntity {
             entity_id: 42,
@@ -169,9 +170,9 @@ fn entity_packets_match_native_wire_encoders() {
             data: 7,
         }))
         .unwrap(),
-        calcite_protocol::play::tracking::add_entity(&calcite_protocol::play::tracking::Spawned {
+        calcite_protocol::play::add_entity(&calcite_protocol::play::Spawned {
             id: 42,
-            uuid: uuid.as_u128(),
+            uuid: 1,
             entity_type: 2,
             position: [12.5, 64.0, -8.25],
             movement: [0.25, 0.0, -0.5],
@@ -204,7 +205,7 @@ fn entity_packets_match_native_wire_encoders() {
             entity_ids: vec![42, 300]
         }))
         .unwrap(),
-        calcite_protocol::play::tracking::remove_entities(&[42, 300])
+        calcite_protocol::play::remove_entities(&[42, 300])
     );
     assert_eq!(
         encode(&P::CTeleportEntity(wit::CTeleportEntity {
@@ -217,7 +218,7 @@ fn entity_packets_match_native_wire_encoders() {
             on_ground: true,
         }))
         .unwrap(),
-        calcite_protocol::play::tracking::teleport_entity(
+        calcite_protocol::play::teleport_entity(
             42,
             [12.5, 64.0, -8.25],
             [0.25, 0.0, -0.5],
@@ -234,7 +235,7 @@ fn entity_packets_match_native_wire_encoders() {
             slot_data: "{}".into(),
         }))
         .unwrap(),
-        calcite_protocol::play::container::container_set_slot(3, 12, 5, &[0])
+        calcite_protocol::play::container_set_slot(3, 12, 5, &[0])
     );
     assert_eq!(
         encode(&P::CSetEntityMetadata(wit::CSetEntityMetadata {
@@ -242,9 +243,9 @@ fn entity_packets_match_native_wire_encoders() {
             metadata: vec![0, 0, 7, 255],
         }))
         .unwrap(),
-        calcite_protocol::play::entity::set_entity_data(
+        calcite_protocol::play::set_entity_data(
             42,
-            &[(0, calcite_protocol::play::entity::DataValue::Byte(7))],
+            &[(0, calcite_protocol::play::DataValue::Byte(7))],
         )
     );
 }
