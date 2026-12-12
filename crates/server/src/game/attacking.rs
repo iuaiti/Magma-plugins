@@ -307,7 +307,7 @@ impl Game {
             }
             return Some(blow);
         }
-        let mut entity = self.entities[level].take(target)?;
+        let mut entity = self.take_related(level, target)?;
         let living_health = |entity: &super::entities::Entity| if living { health(&entity.data) } else { 0.0 };
         let old_health = living_health(&entity);
         let mut effects = Vec::new();

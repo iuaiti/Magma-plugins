@@ -178,6 +178,7 @@ pub use fauna::{is_cat, sitting_cat};
 pub use fauna::{Keeper, MORNING_GIFT_TABLE, apply_stack_components as apply_fauna_components, forget_and_refresh as forget_and_refresh_anger, stepping_carefully};
 pub use fauna::{PARROT, PARROT_IMITATION_VOLUME, Perch, adopt, imitate_nearby_mobs, parrot_ambient_sound, parrot_pitch, shoulder_variant};
 pub use enchanted_location::{DiskPlacement, changed_block};
+pub use villager_offers::awaits_trades;
 use crate::game::play::Located;
 pub use hurt::{Place, brain_hurt_by, dead_or_dying, hurt, in_entity_tag, hurt_with_clean_water, invulnerable_to, knock_back};
 pub use mooshroom::struck_by_lightning;
@@ -195,7 +196,7 @@ pub use merging::{after_merge, before_merge};
 pub use hostile::cube_size;
 pub use hostile::is_wither;
 pub use hostile::{Aim, SkullShot, WitherBreak, boss_bar, boss_bar_added, boss_bar_name, renamed_boss_bar, killed_by_wither, make_invulnerable, normalize_direction, refresh_boss_name};
-pub use hostile::{SulfurPusher, apply_sulfur_content, sulfur_body_changed, fluid_jump_threshold, invulnerable_to_piercing_weapon, is_sulfur_cube, prime_sulfur, sulfur_can_explode, sulfur_contact_damages, sulfur_equip, sulfur_push_by_player, sulfur_swallowed};
+pub use hostile::{SulfurPusher, apply_sulfur_content, sulfur_body_changed, fluid_jump_threshold, invulnerable_to_piercing_weapon, is_sulfur_cube, prime_sulfur, sulfur_can_explode, sulfur_equip, sulfur_push_by_player, sulfur_swallowed};
 pub use hostile::{Shot, bind_vex, vex_owner, carried_block, is_breeze, dropped_skulls, drops_skulls, is_vex, never_freezes, set_carried_block, settle_bow_interval};
 pub use hostile::{WARDEN_VIBRATION_RADIUS, WardenAct, WardenSurroundings, is_warden, warden_emerging, warden_hear, warden_hidden, warden_wrath_of};
 pub use hostile::{

@@ -155,8 +155,11 @@ impl PlayListener {
     fn attack_block(&mut self, state: BlockState, pos: Pos, commands: &Outbox, shared: &mut Shared, scores: &mut Scores) {
         let mut effects = Vec::new();
         let level = &mut shared.world.levels[self.level];
-        if let Ok(Some(stat)) = attack(level, state, pos, self.vibration_source(), &mut effects) {
-            self.apply_effects(commands, effects);
+        let Ok(stat) = attack(level, state, pos, self.vibration_source(), &mut effects) else {
+            return;
+        };
+        self.apply_effects(commands, effects);
+        if let Some(stat) = stat {
             self.award_named_stat(CUSTOM_STAT, stat, 1, commands, scores);
         }
     }
@@ -233,7 +236,8 @@ impl PlayListener {
                 self.interaction.digging.delayed = None;
                 return false;
             }
-            let progress = self.increment_destroy_progress(shared, pos, start);
+            let ticks = self.interaction.digging.game_ticks - start;
+            let progress = self.increment_destroy_progress(shared, pos, ticks);
             if progress >= 1.0 {
                 self.interaction.digging.delayed = None;
                 self.destroy_block(pos, commands, shared, scores);
@@ -254,14 +258,16 @@ impl PlayListener {
         let ticks = digging.game_ticks - digging.progress_start;
         let event = if ticks % FAST_EVENT_PERIOD == 0 { FAST_EVENT } else { SLOW_EVENT };
         let direction = digging.direction as i32;
-        self.increment_destroy_progress(shared, pos, ticks);
-        let effect = Effect::Event {
-            kind: event,
-            pos,
-            data: direction,
-            from_actor: false,
-        };
-        self.apply_effects(commands, vec![effect]);
+        let progress = self.increment_destroy_progress(shared, pos, ticks);
+        if (0.0..=1.0).contains(&progress) {
+            let effect = Effect::Event {
+                kind: event,
+                pos,
+                data: direction,
+                from_actor: false,
+            };
+            self.apply_effects(commands, vec![effect]);
+        }
         true
     }
 

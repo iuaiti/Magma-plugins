@@ -1,15 +1,17 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use calcite_data::Direction;
 use calcite_data::entity_data_ids::{CAMEL_LAST_POSE_CHANGE_TICK, WOLF_DATA_ANGER_END_TIME};
 use calcite_protocol::play;
 
 use super::commands::{command_in_phase, run, step_ticks_in_phase, synced_command};
-use super::interaction::{OFF_HAND, Sequence};
+use super::interaction::{MAIN_HAND, OFF_HAND, Sequence};
 use super::join::Session;
 use super::pair::Pair;
 use super::players::OPERATOR;
 use super::scenario::{Script, compare_scenarios};
+use super::stepping;
 
 const SETUP: &[&str] = &["tp @s 8.5 -60 8.5 0 0", "gamerule natural_health_regeneration false", "tick freeze"];
 const NOISE_SETUP: &[&str] = &["tp @s 96.5 145 -31.5 0 0", "gamerule natural_health_regeneration false", "tick freeze"];
@@ -30,6 +32,7 @@ const FIRST_TICKS: u64 = 120;
 const LAST_TICKS: u64 = 80;
 const DEATH_TICKS: u64 = 25;
 const SETTLE: Duration = Duration::from_millis(500);
+const BLOCK_TOP: [f32; 3] = [0.5, 0.5625, 0.5];
 
 pub const BEARS_GROUP: &str = "wild-bears";
 pub const FOXES_GROUP: &str = "wild-foxes";
@@ -131,6 +134,17 @@ pub const SUMMON_GROUP: &str = "wild-summon";
 pub const STOMP_GROUP: &str = "wild-stomp";
 pub const CRACK_GROUP: &str = "wild-crack";
 pub const RIDE_GROUP: &str = "wild-ride";
+pub const POPPY_GROUP: &str = "wild-poppy";
+pub const GHASTLING_GROUP: &str = "wild-ghastling";
+pub const TRAP_GROUP: &str = "wild-trap";
+pub const BRED_GROUP: &str = "wild-bred";
+pub const GOSSIP_GROUP: &str = "wild-gossip";
+pub const MORNING_GROUP: &str = "wild-morning";
+pub const PIERCE_GROUP: &str = "wild-pierce";
+pub const STAND_GROUP: &str = "wild-stand";
+pub const EGG_GROUP: &str = "wild-egg";
+pub const EMBERS_GROUP: &str = "wild-embers";
+pub const CHANCE_GROUP: &str = "wild-chance";
 pub const SPAWNING_GROUP: &str = "wild-spawning";
 pub const LUSH_SPAWNING_GROUP: &str = "wild-lush-spawning";
 pub const NETHER_SPAWNING_GROUP: &str = "wild-nether-spawning";
@@ -151,7 +165,7 @@ pub struct Wild {
     script: Script,
 }
 
-pub const ALL: [&Wild; 106] = [&BEARS, &FOXES, &PANDAS, &CATS, &ENDERMEN, &SLIMES, &DROWNED, &RAIDERS, &UNDEAD, &FARM, &VILLAGE, &NETHER, &HERDS, &POND, &MEADOW, &SEA, &DARK, &RARE, &BRUTES, &SKY, &ODD, &WARDEN, &STEEDS, &SHELLS, &DEEP, &CASTERS, &CHORES, &WITHER, &WOLOLO, &RAID, &BEDTIME, &AMBUSH, &SUMMONERS, &FIRE, &GUSTS, &STARE, &ROAR, &DAYLIGHT, &SWARM, &FROST, &STATUES, &CUBS, &BERRIES, &CHARGE, &GOO, &BOARS, &HEALERS, &BLINK, &EGGS, &BELL, &VICTORY, &TRIDENT, &HOLD, &FADING, &TRUST, &SNEEZE, &GRUMPY, &LURE, &MIMIC, &BULLETS, &SHOULDER, &SPLIT, &CARAVAN, &CREEP, &SHY, &DREAD, &TOW, &VOLLEY, &BARTER, &BEG, &TONGUE, &SWOOP, &NAP, &HEXES, &GIFT, &HIVE, &RAM, &KILLER, &FLUTTER, &DIVE, &SNATCH, &FROGSPAWN, &MELEE, &DIG, &HEED, &SURFACE, &WORRIED, &STUCK, &PIKE, &CRAMPED, &HOP, &WINGS, &STRAFE, &SIEGE, &TRADER, &PROTECTOR, &SUMMON, &STOMP, &CRACK, &RIDE, &SPAWNING, &LUSH_SPAWNING, &NETHER_SPAWNING, &END_SPAWNING, &NOISE_SPAWNING, &NOISE_TICKS];
+pub const ALL: [&Wild; 117] = [&BEARS, &FOXES, &PANDAS, &CATS, &ENDERMEN, &SLIMES, &DROWNED, &RAIDERS, &UNDEAD, &FARM, &VILLAGE, &NETHER, &HERDS, &POND, &MEADOW, &SEA, &DARK, &RARE, &BRUTES, &SKY, &ODD, &WARDEN, &STEEDS, &SHELLS, &DEEP, &CASTERS, &CHORES, &WITHER, &WOLOLO, &RAID, &BEDTIME, &AMBUSH, &SUMMONERS, &FIRE, &GUSTS, &STARE, &ROAR, &DAYLIGHT, &SWARM, &FROST, &STATUES, &CUBS, &BERRIES, &CHARGE, &GOO, &BOARS, &HEALERS, &BLINK, &EGGS, &BELL, &VICTORY, &TRIDENT, &HOLD, &FADING, &TRUST, &SNEEZE, &GRUMPY, &LURE, &MIMIC, &BULLETS, &SHOULDER, &SPLIT, &CARAVAN, &CREEP, &SHY, &DREAD, &TOW, &VOLLEY, &BARTER, &BEG, &TONGUE, &SWOOP, &NAP, &HEXES, &GIFT, &HIVE, &RAM, &KILLER, &FLUTTER, &DIVE, &SNATCH, &FROGSPAWN, &MELEE, &DIG, &HEED, &SURFACE, &WORRIED, &STUCK, &PIKE, &CRAMPED, &HOP, &WINGS, &STRAFE, &SIEGE, &TRADER, &PROTECTOR, &SUMMON, &STOMP, &CRACK, &RIDE, &POPPY, &GHASTLING, &TRAP, &BRED, &GOSSIP, &MORNING, &PIERCE, &STAND, &EGG, &EMBERS, &CHANCE, &SPAWNING, &LUSH_SPAWNING, &NETHER_SPAWNING, &END_SPAWNING, &NOISE_SPAWNING, &NOISE_TICKS];
 
 pub const BEARS: Wild = Wild {
     group: BEARS_GROUP,
@@ -1823,6 +1837,317 @@ pub const RIDE: Wild = Wild {
     script: |session| play_acts_killing(session, &RIDE, RIDE_ACTS, RIDE_KILL),
 };
 
+pub const POPPY: Wild = Wild {
+    group: POPPY_GROUP,
+    scene: &[
+        "gamemode creative",
+        "time set noon",
+        "gamerule advance_time false",
+        "fill 9 -60 9 17 -58 17 minecraft:glass hollow",
+        "fill 10 -58 10 16 -58 16 minecraft:air",
+        "tick rate 100",
+    ],
+    masked: None,
+    mobs: &[
+        r#"summon villager 10.5 -59 10.5 {UUID:[I;9,9,115,1],NoAI:1b,PersistenceRequired:1b,Tags:["wild"]}"#,
+        r#"summon iron_golem 14.5 -59 14.5 {UUID:[I;9,9,115,2],PersistenceRequired:1b,Tags:["wild"]}"#,
+    ],
+    looks: &["data get entity 00000009-0000-0009-0000-007300000002 Pos"],
+    script: |session| play_acts_killing(session, &POPPY, POPPY_ACTS, POPPY_KILL),
+};
+
+const POPPY_TICKS: u64 = 2_000;
+const POPPY_GIFT_TICKS: u64 = 150;
+const POPPY_KILL: &[&str] = &["tick rate 20", "kill @e[tag=wild]", "fill 9 -60 9 17 -58 17 minecraft:air"];
+const POPPY_ACTS: &[Act] = &[
+    Act::Step(POPPY_TICKS),
+    Act::Run(POPPY.looks),
+    Act::Step(POPPY_TICKS),
+    Act::Run(POPPY.looks),
+    Act::Step(POPPY_TICKS),
+    Act::Run(POPPY.looks),
+    Act::Step(POPPY_GIFT_TICKS),
+    Act::Run(POPPY.looks),
+];
+
+pub const GHASTLING: Wild = Wild {
+    group: GHASTLING_GROUP,
+    scene: &["gamemode creative", "time set noon"],
+    masked: None,
+    mobs: &[
+        r#"summon happy_ghast 16.5 -57 12.5 {UUID:[I;9,9,116,1],Age:-24000,PersistenceRequired:1b,Tags:["wild"]}"#,
+        r#"summon happy_ghast 4.5 -60 22.5 {UUID:[I;9,9,116,2],NoAI:1b,PersistenceRequired:1b,Tags:["wild"]}"#,
+    ],
+    looks: &["data get entity 00000009-0000-0009-0000-007400000001 Pos", "data get entity 00000009-0000-0009-0000-007400000001 Health"],
+    script: |session| play_acts(session, &GHASTLING, GHASTLING_ACTS),
+};
+
+const GHASTLING_TICKS: u64 = 200;
+const GHASTLING_HURT: &[&str] = &["damage 00000009-0000-0009-0000-007400000001 1 minecraft:generic"];
+const GHASTLING_ACTS: &[Act] = &[
+    Act::Step(GHASTLING_TICKS),
+    Act::Run(GHASTLING.looks),
+    Act::Step(GHASTLING_TICKS),
+    Act::Run(GHASTLING.looks),
+    Act::Run(GHASTLING_HURT),
+    Act::Step(GHASTLING_TICKS),
+    Act::Run(GHASTLING.looks),
+    Act::Step(GHASTLING_TICKS),
+    Act::Run(GHASTLING.looks),
+];
+
+pub const TRAP: Wild = Wild {
+    group: TRAP_GROUP,
+    scene: &["gamemode creative", "time set midnight", "difficulty normal"],
+    masked: None,
+    mobs: &[r#"summon skeleton_horse 14.5 -60 12.5 {UUID:[I;9,9,117,1],SkeletonTrap:1b,Tags:["wild"]}"#],
+    looks: &[
+        "execute if entity @e[type=skeleton]",
+        "execute if entity @e[type=skeleton_horse]",
+    ],
+    script: |session| play_acts_killing(session, &TRAP, TRAP_ACTS, TRAP_KILL),
+};
+
+pub const BRED: Wild = Wild {
+    group: BRED_GROUP,
+    scene: &["fill 10 -60 10 16 -58 16 minecraft:glass hollow", "fill 11 -58 11 15 -58 15 minecraft:air"],
+    masked: None,
+    mobs: &[
+        r#"summon cow 11.5 -59 11.5 {UUID:[I;9,9,118,1],PersistenceRequired:1b,InLove:600,LoveCause:[I;-982590778,288635462,-1486187044,-1744291595],Tags:["wild"]}"#,
+        r#"summon cow 15.5 -59 15.5 {UUID:[I;9,9,118,2],PersistenceRequired:1b,InLove:600,Tags:["wild"]}"#,
+    ],
+    looks: &[
+        "execute if entity @e[type=cow]",
+        "execute if entity @a[advancements={minecraft:husbandry/breed_an_animal=true}]",
+        "scoreboard players get Operator bred",
+    ],
+    script: |session| play_acts_killing(session, &BRED, BRED_ACTS, BRED_KILL),
+};
+
+pub const GOSSIP: Wild = Wild {
+    group: GOSSIP_GROUP,
+    scene: &["time set noon", "fill 10 -60 10 16 -58 16 minecraft:glass hollow", "fill 11 -58 11 15 -58 15 minecraft:air", "tick rate 200"],
+    masked: None,
+    mobs: &[],
+    looks: &[
+        "execute if entity @e[type=iron_golem]",
+        "data get entity @e[type=iron_golem,limit=1] Pos",
+        "data get entity 00000009-0000-0009-0000-007700000001 Pos",
+    ],
+    script: |session| play_acts_killing(session, &GOSSIP, GOSSIP_ACTS, GOSSIP_KILL),
+};
+
+pub const MORNING: Wild = Wild {
+    group: MORNING_GROUP,
+    scene: &[
+        "time set 18000",
+        "gamerule players_sleeping_percentage 101",
+        "setblock 10 -60 8 red_bed[facing=east,part=foot]",
+        "setblock 11 -60 8 red_bed[facing=east,part=head]",
+    ],
+    masked: None,
+    mobs: &[r#"summon cat 14.5 -60 12.5 {UUID:[I;9,9,120,1],PersistenceRequired:1b,Owner:[I;-982590778,288635462,-1486187044,-1744291595],Tags:["wild"]}"#],
+    looks: &[
+        "data get entity 00000009-0000-0009-0000-007800000001 Pos",
+        "execute if entity @e[type=item]",
+        "data get entity @e[type=item,limit=1] Item",
+    ],
+    script: |session| play_acts_killing(session, &MORNING, MORNING_ACTS, MORNING_KILL),
+};
+
+pub const PIERCE: Wild = Wild {
+    group: PIERCE_GROUP,
+    scene: &[
+        "tp @s 8.5 -60 8.5 0 0",
+        r#"item replace entity @s weapon.mainhand with crossbow[charged_projectiles=[{id:"minecraft:arrow"}],enchantments={"minecraft:piercing":4}]"#,
+    ],
+    masked: None,
+    mobs: &[
+        r#"summon zombie 8.5 -60 12.0 {UUID:[I;9,9,121,1],NoAI:1b,Health:1f,PersistenceRequired:1b,Tags:["wild"]}"#,
+        r#"summon skeleton 8.5 -60 12.65 {UUID:[I;9,9,121,2],NoAI:1b,Health:1f,PersistenceRequired:1b,Tags:["wild"]}"#,
+        r#"summon villager 8.5 -60 13.3 {UUID:[I;9,9,121,3],NoAI:1b,Health:1f,PersistenceRequired:1b,Tags:["wild"]}"#,
+        r#"summon pillager 8.5 -60 13.95 {UUID:[I;9,9,121,4],NoAI:1b,Health:1f,PersistenceRequired:1b,Tags:["wild"]}"#,
+        r#"summon witch 8.5 -60 14.6 {UUID:[I;9,9,121,5],NoAI:1b,Health:1f,PersistenceRequired:1b,Tags:["wild"]}"#,
+    ],
+    looks: &[
+        "execute if entity @e[tag=wild]",
+        "execute if entity @a[advancements={minecraft:adventure/arbalistic=true}]",
+        "data get entity @s SelectedItem",
+    ],
+    script: |session| play_acts(session, &PIERCE, PIERCE_ACTS),
+};
+
+const PIERCE_ACTS: &[Act] = &[
+    Act::UseHeld([0.0, 0.0]),
+    Act::Step(PIERCE_TICKS),
+    Act::Run(PIERCE.looks),
+    Act::Run(&["kill @e[type=#minecraft:arrows]", "advancement revoke @a everything", "item replace entity @s weapon.mainhand with air"]),
+];
+const PIERCE_TICKS: u64 = 40;
+
+pub const STAND: Wild = Wild {
+    group: STAND_GROUP,
+    scene: &[
+        "tp @s 8.5 -60 8.5 0 0",
+        r#"item replace entity @s weapon.mainhand with crossbow[charged_projectiles=[{id:"minecraft:arrow"}],enchantments={"minecraft:piercing":1}]"#,
+    ],
+    masked: None,
+    mobs: &[
+        r#"summon armor_stand 8.5 -60 12.0 {UUID:[I;9,9,122,1],Tags:["wild"]}"#,
+        r#"summon zombie 8.5 -60 21.0 {UUID:[I;9,9,122,2],NoAI:1b,Health:1f,PersistenceRequired:1b,Tags:["wild"]}"#,
+    ],
+    looks: &[
+        "execute if entity @e[tag=wild]",
+        "execute if entity @a[advancements={stand:both=true}]",
+        "execute if entity @a[advancements={stand:two_kinds=true}]",
+    ],
+    script: |session| play_acts(session, &STAND, STAND_ACTS),
+};
+
+pub const EGG: Wild = Wild {
+    group: EGG_GROUP,
+    scene: &["gamemode survival", "tp @s 8.5 -60 8.5 0 0", "setblock 8 -60 10 dragon_egg"],
+    masked: None,
+    mobs: &[],
+    looks: &["execute if block 8 -60 10 dragon_egg"],
+    script: |session| play_acts(session, &EGG, EGG_ACTS),
+};
+
+const EGG_ACTS: &[Act] = &[
+    Act::Punch([8, -60, 10]),
+    Act::Step(EGG_TICKS),
+    Act::Run(EGG.looks),
+    Act::Run(&["kill @e[type=falling_block]", "fill -7 -61 -5 23 -50 25 air replace dragon_egg", "gamemode creative"]),
+];
+const EGG_TICKS: u64 = 40;
+
+pub const EMBERS: Wild = Wild {
+    group: EMBERS_GROUP,
+    scene: &[],
+    masked: None,
+    mobs: &[
+        r#"summon item 8.5 -60 12.5 {UUID:[I;9,9,123,1],Fire:200s,PickupDelay:32767s,Item:{id:"minecraft:netherite_ingot",count:1},Tags:["wild"]}"#,
+        r#"summon item 10.5 -60 12.5 {UUID:[I;9,9,123,2],Fire:200s,PickupDelay:32767s,Item:{id:"minecraft:iron_ingot",count:1},Tags:["wild"]}"#,
+        r##"summon item 12.5 -60 12.5 {UUID:[I;9,9,123,3],PickupDelay:32767s,Item:{id:"minecraft:stick",count:1,components:{"minecraft:damage_resistant":{types:"#minecraft:ignites_armor_stands"}}},Tags:["wild"]}"##,
+    ],
+    looks: &[
+        "data get entity 00000009-0000-0009-0000-007b00000001 Fire",
+        "data get entity 00000009-0000-0009-0000-007b00000002 Fire",
+        "execute if entity 00000009-0000-0009-0000-007b00000003",
+    ],
+    script: |session| play_acts(session, &EMBERS, EMBERS_ACTS),
+};
+
+const EMBERS_ACTS: &[Act] = &[
+    Act::Step(EMBERS_TICKS),
+    Act::Run(EMBERS.looks),
+    Act::Run(&["damage 00000009-0000-0009-0000-007b00000003 10 minecraft:lava", "damage 00000009-0000-0009-0000-007b00000003 10 minecraft:in_fire"]),
+    Act::Step(EMBERS_TICKS),
+    Act::Run(EMBERS.looks),
+];
+const EMBERS_TICKS: u64 = 3;
+
+pub const CHANCE: Wild = Wild {
+    group: CHANCE_GROUP,
+    scene: &["setblock 8 -60 10 dirt", "setblock 10 -60 10 dirt", "setblock 12 -60 10 dirt"],
+    masked: None,
+    mobs: &[],
+    looks: &["execute if entity @s[advancements={chance:ticking=true}]"],
+    script: |session| play_acts(session, &CHANCE, CHANCE_ACTS),
+};
+
+const CHANCE_ACTS: &[Act] = &[
+    Act::Step(CHANCE_TICKS),
+    Act::Run(&["setblock 8 -60 10 air destroy"]),
+    Act::Step(CHANCE_TICKS),
+    Act::Run(&["setblock 10 -60 10 air destroy"]),
+    Act::Step(CHANCE_TICKS),
+    Act::Run(&["setblock 12 -60 10 air destroy"]),
+    Act::Run(CHANCE.looks),
+    Act::Run(&["kill @e[type=item]", "advancement revoke @a everything"]),
+];
+const CHANCE_TICKS: u64 = 20;
+
+const STAND_ACTS: &[Act] = &[
+    Act::UseHeld([0.0, 0.0]),
+    Act::Step(PIERCE_TICKS),
+    Act::Run(STAND.looks),
+    Act::Run(&["kill @e[type=#minecraft:arrows]", "kill @e[type=item]", "advancement revoke @a everything", "item replace entity @s weapon.mainhand with air"]),
+];
+
+const MORNING_TICKS: u64 = 100;
+const MORNING_BED: [i32; 3] = [10, -60, 8];
+const MORNING_KILL: &[&str] = &[
+    "gamerule players_sleeping_percentage 100",
+    "time set noon",
+    "kill @e[type=cat]",
+    "kill @e[type=item]",
+    "fill 10 -60 8 11 -60 8 minecraft:air",
+    "tp @s 8.5 -60 8.5 0 0",
+];
+const MORNING_ACTS: &[Act] = &[
+    Act::Run(&["tp @s 10.9 -59.4375 8.5 -90 0"]),
+    Act::UseTop(MORNING_BED),
+    Act::Step(MORNING_TICKS),
+    Act::Run(MORNING.looks),
+    Act::Step(MORNING_TICKS),
+    Act::Run(MORNING.looks),
+    Act::Run(&["schedule function morning:wake 20t"]),
+    Act::Step(MORNING_TICKS),
+    Act::Run(MORNING.looks),
+];
+
+const GOSSIP_TICKS: u64 = 200;
+const GOSSIP_KILL: &[&str] = &["tick rate 20", "kill @e[type=villager]", "kill @e[type=iron_golem]", "fill 10 -60 10 16 -58 16 minecraft:air"];
+const GOSSIP_ACTS: &[Act] = &[
+    Act::Step(GOSSIP_TIME),
+    Act::Run(&["tick rate 20"]),
+    Act::InPhase(r#"summon villager 11.5 -59 11.5 {UUID:[I;9,9,119,1],PersistenceRequired:1b,Brain:{memories:{"minecraft:last_slept":{value:9000000000000000000L}}},Tags:["wild"]}"#),
+    Act::InPhase(r#"summon villager 13.5 -59 11.5 {UUID:[I;9,9,119,2],PersistenceRequired:1b,Brain:{memories:{"minecraft:last_slept":{value:9000000000000000000L}}},Tags:["wild"]}"#),
+    Act::InPhase(r#"summon villager 15.5 -59 11.5 {UUID:[I;9,9,119,3],PersistenceRequired:1b,Brain:{memories:{"minecraft:last_slept":{value:9000000000000000000L}}},Tags:["wild"]}"#),
+    Act::InPhase(r#"summon villager 11.5 -59 15.5 {UUID:[I;9,9,119,4],PersistenceRequired:1b,Brain:{memories:{"minecraft:last_slept":{value:9000000000000000000L}}},Tags:["wild"]}"#),
+    Act::InPhase(r#"summon villager 13.5 -59 15.5 {UUID:[I;9,9,119,5],PersistenceRequired:1b,Brain:{memories:{"minecraft:last_slept":{value:9000000000000000000L}}},Tags:["wild"]}"#),
+    Act::InPhase(r#"summon villager 15.5 -59 15.5 {UUID:[I;9,9,119,6],PersistenceRequired:1b,Brain:{memories:{"minecraft:last_slept":{value:9000000000000000000L}}},Tags:["wild"]}"#),
+    Act::Step(GOSSIP_TICKS),
+    Act::Run(GOSSIP.looks),
+    Act::Step(GOSSIP_TICKS),
+    Act::Run(GOSSIP.looks),
+    Act::Step(GOSSIP_TICKS),
+    Act::Run(GOSSIP.looks),
+    Act::Step(GOSSIP_TICKS),
+    Act::Run(GOSSIP.looks),
+];
+const GOSSIP_TIME: u64 = 1200;
+
+const BRED_TICKS: u64 = 150;
+const BRED_KILL: &[&str] = &[
+    "kill @e[type=cow]",
+    "kill @e[type=experience_orb]",
+    "scoreboard objectives remove bred",
+    "advancement revoke @a everything",
+    "fill 10 -60 10 16 -58 16 minecraft:air",
+];
+const BRED_ACTS: &[Act] = &[
+    Act::Run(&["scoreboard objectives add bred minecraft.custom:minecraft.animals_bred"]),
+    Act::Step(BRED_TICKS),
+    Act::Run(BRED.looks),
+    Act::Step(BRED_TICKS),
+    Act::Run(BRED.looks),
+    Act::Step(BRED_TICKS),
+    Act::Run(BRED.looks),
+];
+
+const TRAP_TICKS: u64 = 120;
+const TRAP_KILL: &[&str] = &["kill @e[type=skeleton]", "kill @e[type=skeleton_horse]", "kill @e[type=item]"];
+const TRAP_ACTS: &[Act] = &[
+    Act::Step(TRAP_TICKS),
+    Act::Run(TRAP.looks),
+    Act::Step(TRAP_TICKS),
+    Act::Run(TRAP.looks),
+    Act::Step(TRAP_TICKS),
+    Act::Run(TRAP.looks),
+];
+
 const RIDE_TICKS: u64 = 150;
 const RIDE_KILL: &[&str] = &["kill @e[tag=wild]", "fill 10 -60 12 16 -58 18 minecraft:air"];
 const RIDE_ACTS: &[Act] = &[
@@ -2181,6 +2506,9 @@ fn play_steps(session: &mut Session, wild: &Wild, first: &[u64], last: u64) {
 #[derive(Clone, Copy)]
 enum Act {
     Run(&'static [&'static str]),
+    UseTop([i32; 3]),
+    Punch([i32; 3]),
+    UseHeld([f32; 2]),
     InPhase(&'static str),
     Step(u64),
 }
@@ -2208,6 +2536,15 @@ fn play_acts_ending(session: &mut Session, wild: &Wild, acts: &[Act], kill: &[&s
     for act in acts {
         match *act {
             Act::Run(commands) => run(session, commands),
+            Act::UseHeld(rotation) => {
+                let sync = stepping::in_forced_send_phase(session, summoned);
+                stepping::step_at_sync(session, sync, &format!("uses the held item at {rotation:?}"), &[Sequence::default().use_item(MAIN_HAND, rotation)], SETTLE);
+            }
+            Act::UseTop(block) => session.step(&format!("uses the top of {block:?}"), &[Sequence::default().click(MAIN_HAND, block, Direction::Up, BLOCK_TOP)], SETTLE),
+            Act::Punch(block) => {
+                let hand = Sequence::default();
+                session.step(&format!("punches {block:?}"), &[hand.start(block), hand.abort(block)], SETTLE);
+            }
             Act::InPhase(command) => command_in_phase(session, summoned, command, SETTLE),
             Act::Step(ticks) => step_ticks_in_phase(session, summoned, ticks),
         }
@@ -2584,9 +2921,41 @@ pub fn compare(wild: &Wild, vanilla: SocketAddr, ours: SocketAddr) -> Vec<String
     compare_scenarios((vanilla, None), (ours, None), wild.group, &[(OPERATOR, wild.script)])
 }
 
-const SEEDED_SCENES: [&str; 58] = [
+const SEEDED_SCENES: [&str; 90] = [
+    super::witch_doses::GROUP,
+    super::bed_jumps::GROUP,
+    super::bucket_splits::GROUP,
+    super::chorus_border::GROUP,
+    super::spiked_water::GROUP,
+    super::frost_griefing::GROUP,
+    super::container_loot::GROUP,
+    super::custom_enchantable::GROUP,
+    super::gameplay_overrides::GROUP,
+    super::lightning_mobs::GROUP,
+    super::plant_bonemeal::GROUP,
+    super::cold_growth::GROUP,
+    super::fire_spread::GROUP,
+    super::tick_growth::GROUP,
+    super::sapling_growth::GROUP,
+    super::looting_drops::GROUP,
+    super::anvil_repairs::GROUP,
+    super::voice_variants::GROUP,
+    super::nautilus_variants::GROUP,
+    super::custom_archetypes::GROUP,
+    super::den_variants::GROUP,
+    super::villager_food::GROUP,
+    super::custom_variants::GROUP,
+    super::custom_trades::GROUP,
+    super::lucky_catch::GROUP,
+    super::anvil_wear::GROUP,
+    super::food_odds::GROUP,
+    super::chance_spawns::GROUP,
+    super::weather_timers::GROUP,
+    super::struck_copper::GROUP,
+    super::icicle_melt::GROUP,
     super::angling::GROUP,
     super::blast_drops::GROUP,
+    super::decay_rules::GROUP,
     super::redstone_experiments::GROUP,
     super::falling::GROUP,
     super::crowding::GROUP,

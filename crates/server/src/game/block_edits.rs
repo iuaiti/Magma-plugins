@@ -4,6 +4,7 @@ use calcite_worldgen::names::{find, intern};
 
 use super::Game;
 use super::entities::Arrivals;
+use crate::log;
 use crate::messages::ConnectionId;
 use crate::world::block_entities::{Jigsaw, joint_named};
 use crate::world::blocks::Pos;
@@ -42,8 +43,7 @@ impl Game {
             return;
         };
         let Some(pool) = find(&start.pool).filter(|pool| pool_names().contains(pool)) else {
-            let exception = format!("java.lang.IllegalStateException: Missing element ResourceKey[minecraft:worldgen/template_pool / {}]", start.pool);
-            self.fail_generate(id, &exception);
+            log::error(&format!("Unable to generate jigsaw with missing target pool {}", start.pool));
             return;
         };
         if !self.shared.world.levels[level].has_worldgen() {

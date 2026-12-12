@@ -46,6 +46,12 @@ pub fn mount(rider: &mut Entity, vehicle: &mut Entity) {
     super::mob::shulker_started_riding(rider);
     rider.vehicle = Some(vehicle.id);
     vehicle.passengers.push(rider.id);
+    if let Some(rotation) = super::mob::equine::mount_snap(vehicle) {
+        rider.body.snap_rotation(rotation);
+        if let Behavior::Mob(mob) = &mut rider.behavior {
+            [mob.living.y_rot_o, mob.living.x_rot_o] = rider.body.rotation;
+        }
+    }
 }
 
 impl Entities {
