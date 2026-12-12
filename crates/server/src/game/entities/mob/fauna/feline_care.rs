@@ -36,7 +36,7 @@ fn eating_sound(entity: &Entity) -> Option<Effect> {
     }
     let baby = state(entity).is_some_and(|mob| mob.baby());
     let sound = cat::eat_sound(&entity.data, baby)?;
-    Some(Effect::Sound(Footstep { sound: sound.into(), volume: EAT_VOLUME, pitch: EAT_PITCH, position: entity.body.position }, NEUTRAL))
+    Some(Effect::Sound(Footstep { sound, volume: EAT_VOLUME, pitch: EAT_PITCH, position: entity.body.position }, NEUTRAL))
 }
 
 fn with_eating_sound(entity: &Entity, mut interacted: Interacted) -> Interacted {
