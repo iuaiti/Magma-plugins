@@ -162,6 +162,11 @@ impl Game {
                 Effect::Lay => self.lay(level, id),
                 Effect::Raid(block, age) => self.raid(level, id, block, age),
                 Effect::ToPlayerPassengers(packet) => self.send_to_player_passengers(level, id, &packet),
+                Effect::ToPlayer(connection, packet) => {
+                    if let Some(peer) = self.peers.get(&connection) {
+                        crate::game::send(&peer.commands, packet);
+                    }
+                }
                 Effect::CartCommand(command) => self.run_cart_command(level, id, *command),
                 Effect::Scatter(scatter) => self.teleport_mob_randomly(level, id, &scatter),
                 Effect::Fuel(from) => {

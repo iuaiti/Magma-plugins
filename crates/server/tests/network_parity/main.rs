@@ -190,6 +190,7 @@ mod glide_enchants;
 mod grass_ladders;
 mod seat_enchants;
 mod shutdown_riders;
+mod mount_knockback;
 mod adventure_predicates;
 mod block_hits;
 mod special_breaks;
@@ -444,6 +445,7 @@ mod sponges;
 mod statistics;
 mod speed;
 mod splashes;
+mod cloud_splash;
 mod spread;
 mod stance;
 mod startup_properties;
@@ -1297,6 +1299,15 @@ const GROUPS: &[Group] = &[
         run: |pair| {
             let (vanilla, ours) = pair.addresses();
             splashes::compare(vanilla, ours)
+        },
+    },
+    Group {
+        name: "cloud-splash",
+        mode: Mode::Offline,
+        whitelisted: &[],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            cloud_splash::compare(vanilla, ours)
         },
     },
     Group {
@@ -2163,6 +2174,15 @@ const GROUPS: &[Group] = &[
         run: |pair| {
             let (vanilla, ours) = pair.addresses();
             shutdown_riders::compare(vanilla, ours)
+        },
+    },
+    Group {
+        name: mount_knockback::GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            mount_knockback::compare(vanilla, ours)
         },
     },
     Group {

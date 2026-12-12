@@ -196,6 +196,7 @@ impl Game {
             return Some(blow);
         }
         let mut entity = self.take_related(level, target)?;
+        let controlled = self.controlled(level, &entity);
         let old_health = if living { health(&entity.data) } else { 0.0 };
         let mut effects = Vec::new();
         let hurt = damages && match entity.behavior {
@@ -206,6 +207,7 @@ impl Game {
         let shoves = shoves.resolve(&StruckVictim::of_entity(&entity, &self.shared.world.levels[level], source, shoves.reads_loot()), &mut entity.random);
         for shove in &shoves {
             extra_knockback(&mut entity, shove, (source, damage), pushes_objects, &mut effects);
+            controlled.sync(&mut entity, &mut effects);
         }
         let blow = Blow {
             hurt,
