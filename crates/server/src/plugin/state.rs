@@ -177,6 +177,13 @@ pub struct WorldHandle {
     pub name: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct ChunkHandle {
+    pub level_index: usize,
+    pub x: i32,
+    pub z: i32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScoreboardTarget {
     World(usize),
@@ -519,6 +526,7 @@ pub struct PluginState {
     pub display_entities: Slab<EntityHandle>,
     pub worlds: Slab<WorldHandle>,
     pub world_borders: Slab<usize>,
+    pub chunks: Slab<ChunkHandle>,
     pub scoreboards: Slab<ScoreboardTarget>,
     pub bedrock_scoreboards: Slab<()>,
     pub boss_bars: Slab<BossBarHandle>,
@@ -591,6 +599,7 @@ impl PluginState {
             display_entities: Slab::default(),
             worlds: Slab::default(),
             world_borders: Slab::default(),
+            chunks: Slab::default(),
             scoreboards: Slab::default(),
             bedrock_scoreboards: Slab::default(),
             boss_bars: Slab::default(),
@@ -663,6 +672,19 @@ impl PluginState {
 
     pub fn push_world_border(&mut self, level_index: usize) -> Resource<WorldBorder> {
         Resource::new_own(self.world_borders.insert(level_index))
+    }
+
+    pub fn push_chunk(&mut self, chunk: ChunkHandle) -> Resource<crate::plugin::bindings::generated::pumpkin::plugin::world::Chunk> {
+        Resource::new_own(self.chunks.insert(chunk))
+    }
+
+    pub fn chunk_ref(
+        &self,
+        chunk: &Resource<crate::plugin::bindings::generated::pumpkin::plugin::world::Chunk>,
+    ) -> wasmtime::Result<&ChunkHandle> {
+        self.chunks
+            .get(chunk.rep())
+            .ok_or_else(|| wasmtime::format_err!("stale chunk handle"))
     }
 
     pub fn get_player(&self, player: &Resource<Player>) -> wasmtime::Result<&PlayerSnapshot> {

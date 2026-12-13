@@ -223,6 +223,25 @@ impl Level {
         i32::from(self.light.engine.light_value(layer, x, y, z))
     }
 
+    /// Overwrites the stored light value for one block and marks the affected
+    /// sections dirty so the change is saved and sent to tracking clients.
+    pub fn set_light(&mut self, layer: LightLayer, [x, y, z]: Pos, value: u8) -> bool {
+        if !self.is_inside_build_height(y) || !self.has_chunk(x >> 4, z >> 4) {
+            return false;
+        }
+        let value = value.min(15);
+        let section_y = y >> 4;
+        let Some(existing) = self.light.engine.data_layer(layer, x >> 4, section_y, z >> 4) else {
+            return false;
+        };
+        let mut data = existing.clone();
+        data.set(x & 15, y & 15, z & 15, value);
+        self.submit_light(Task::QueueData(layer, [x >> 4, section_y, z >> 4], data));
+        self.run_light_batch();
+        self.mark_unsaved((x >> 4, z >> 4));
+        true
+    }
+
     pub fn raw_brightness(&self, pos: Pos, sky_dampen: i32) -> i32 {
         let light = &self.light;
         let (last, last_dampen, version, value) = light.last_brightness.get();

@@ -4,7 +4,7 @@ use calcite_items::{EquipmentSlot, ItemStack, Patch};
 use calcite_nbt::Tag;
 use calcite_protocol::configuration::ClientInformation;
 use calcite_protocol::{Property, play};
-use calcite_world::SnapshotAbilities;
+use calcite_world::{SnapshotAbilities, StatKey};
 
 use super::chatting::Followup;
 use super::item_use::cooldown_group;
@@ -30,6 +30,18 @@ pub(in crate::game) struct PendingPluginPlace {
 }
 
 impl PlayListener {
+    pub(in crate::game) fn statistic_value(&self, key: StatKey) -> i32 {
+        self.stats.value(key)
+    }
+
+    pub(in crate::game) fn set_statistic_value(&mut self, key: StatKey, value: i32) {
+        self.stats.set_value(key, value);
+    }
+
+    pub(in crate::game) fn statistics_packet(&mut self) -> Vec<u8> {
+        self.stats.award_packet()
+    }
+
     pub(in crate::game) fn client_information(&self) -> &ClientInformation {
         &self.information
     }

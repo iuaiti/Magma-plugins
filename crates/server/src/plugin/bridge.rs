@@ -859,9 +859,53 @@ pub enum HostQuery {
         pos: [i32; 3],
         sky: bool,
     },
+    WorldSetLight {
+        level: usize,
+        pos: [i32; 3],
+        sky: bool,
+        value: u8,
+    },
     WorldGetBiomeName {
         level: usize,
         pos: [i32; 3],
+    },
+    WorldGetChunk {
+        level: usize,
+        x: i32,
+        z: i32,
+    },
+    ChunkGetBlockStateId {
+        level: usize,
+        x: i32,
+        z: i32,
+        pos: [i32; 3],
+    },
+    ChunkSetBlockState {
+        level: usize,
+        x: i32,
+        z: i32,
+        pos: [i32; 3],
+        state_id: u16,
+    },
+    ChunkGetBiomeName {
+        level: usize,
+        x: i32,
+        z: i32,
+        pos: [i32; 3],
+    },
+    ChunkGetTopBlockY {
+        level: usize,
+        x: i32,
+        z: i32,
+        local_x: i32,
+        local_z: i32,
+    },
+    ChunkGetLight {
+        level: usize,
+        x: i32,
+        z: i32,
+        pos: [i32; 3],
+        sky: bool,
     },
     WorldGetGameRule(String),
     WorldSetGameRule {
@@ -1525,6 +1569,32 @@ pub enum HostQuery {
         entity_type: String,
     },
     PlayerGetServerAddress(ConnectionId),
+    PlayerDeleteMessage {
+        conn_id: ConnectionId,
+        signature: Option<Vec<u8>>,
+        signature_id: Option<i32>,
+    },
+    PlayerGetStatistic {
+        conn_id: ConnectionId,
+        category: u8,
+        stat_id: i32,
+    },
+    PlayerSetStatistic {
+        conn_id: ConnectionId,
+        category: u8,
+        stat_id: i32,
+        value: i32,
+    },
+    PlayerGetCustomStatistic {
+        conn_id: ConnectionId,
+        stat_id: i32,
+    },
+    PlayerSetCustomStatistic {
+        conn_id: ConnectionId,
+        stat_id: i32,
+        value: i32,
+    },
+    PlayerSendStats(ConnectionId),
 }
 
 #[derive(Debug, Clone)]

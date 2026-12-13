@@ -217,6 +217,7 @@ use save::Carried;
 use scores::Recorded;
 use sight::Sight;
 pub use stats::Custom;
+pub(crate) use stats::custom_key_by_wit_id;
 use stats::{Gait, Stats, movement_stat};
 use timers::Timers;
 use vitals::{Abilities, Vitals};

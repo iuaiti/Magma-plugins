@@ -23,7 +23,9 @@ use calcite_nbt::{Accounter, Compound, Tag, read_named, write_named};
 use calcite_pathfinding::PathType;
 use calcite_physics::{Aabb, ClipBlock, ClipFluid};
 use calcite_protocol::plain_text;
+use calcite_protocol::PacketWriter;
 use calcite_protocol::play::{self, EntityValue};
+use calcite_world::{StatKey, stat_types, stat_values};
 
 use super::commands::Target;
 use super::component::{self, Component, Decoding};
@@ -35,7 +37,7 @@ use super::entities::{
 };
 use super::mounting::Mount;
 use super::play::equipment::slot_packet;
-use super::play::{DamageSource, PlayListener, Relatives, pack_block_position};
+use super::play::{DamageSource, PlayListener, Relatives, custom_key_by_wit_id, pack_block_position};
 use super::plugin_query::component_from_tag;
 use super::{Game, Listener, Shared, send};
 use crate::messages::ConnectionId;
@@ -3006,6 +3008,128 @@ impl Game {
                     self.shared.properties.server_port,
                 );
                 HostReply::String(addr)
+            }
+            HostQuery::PlayerDeleteMessage {
+                conn_id,
+                signature,
+                signature_id,
+            } => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                let mut packet = PacketWriter::new(calcite_data::packets::play::clientbound::DELETE_CHAT);
+                match (signature, signature_id) {
+                    (Some(signature), _) => {
+                        if signature.len() != 256 {
+                            return HostReply::Result(Err(
+                                "chat signature must be exactly 256 bytes".to_owned(),
+                            ));
+                        }
+                        packet.varint(0).bytes(&signature);
+                    }
+                    (None, Some(id)) if id > 0 => {
+                        packet.varint(id);
+                    }
+                    _ => {
+                        return HostReply::Result(Err(
+                            "delete-message requires a signature or a positive signature id"
+                                .to_owned(),
+                        ));
+                    }
+                }
+                self.send_to_peer(conn_id, packet.finish());
+                HostReply::Unit
+            }
+            HostQuery::PlayerGetStatistic {
+                conn_id,
+                category,
+                stat_id,
+            } => {
+                let Some(player) = self.player(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let Some(kind) = stat_types().name_of(usize::from(category)) else {
+                    return HostReply::Result(Err(format!(
+                        "unknown statistic category id {category}"
+                    )));
+                };
+                if stat_values(usize::from(category))
+                    .name_of(stat_id.max(0) as usize)
+                    .is_none()
+                {
+                    return HostReply::Result(Err(format!(
+                        "unknown statistic id {stat_id} for {kind}"
+                    )));
+                }
+                let key = StatKey {
+                    kind: usize::from(category),
+                    value: stat_id.max(0) as usize,
+                };
+                HostReply::I32(player.statistic_value(key))
+            }
+            HostQuery::PlayerSetStatistic {
+                conn_id,
+                category,
+                stat_id,
+                value,
+            } => {
+                let Some(player) = self.player_mut(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let Some(_kind) = stat_types().name_of(usize::from(category)) else {
+                    return HostReply::Result(Err(format!(
+                        "unknown statistic category id {category}"
+                    )));
+                };
+                if stat_values(usize::from(category))
+                    .name_of(stat_id.max(0) as usize)
+                    .is_none()
+                {
+                    return HostReply::Result(Err(format!(
+                        "unknown statistic id {stat_id} for category {category}"
+                    )));
+                }
+                let key = StatKey {
+                    kind: usize::from(category),
+                    value: stat_id.max(0) as usize,
+                };
+                player.set_statistic_value(key, value);
+                HostReply::Unit
+            }
+            HostQuery::PlayerGetCustomStatistic { conn_id, stat_id } => {
+                let Some(player) = self.player(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let Some(key) = custom_key_by_wit_id(stat_id.max(0) as usize) else {
+                    return HostReply::Result(Err(format!(
+                        "unknown custom statistic id {stat_id}"
+                    )));
+                };
+                HostReply::I32(player.statistic_value(key))
+            }
+            HostQuery::PlayerSetCustomStatistic {
+                conn_id,
+                stat_id,
+                value,
+            } => {
+                let Some(player) = self.player_mut(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let Some(key) = custom_key_by_wit_id(stat_id.max(0) as usize) else {
+                    return HostReply::Result(Err(format!(
+                        "unknown custom statistic id {stat_id}"
+                    )));
+                };
+                player.set_statistic_value(key, value);
+                HostReply::Unit
+            }
+            HostQuery::PlayerSendStats(conn_id) => {
+                let Some(player) = self.player_mut(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let packet = player.statistics_packet();
+                self.send_to_peer(conn_id, packet);
+                HostReply::Unit
             }
             _ => HostReply::Unavailable,
         }
