@@ -14,7 +14,9 @@ pub fn uptime() -> Duration {
 }
 
 pub fn build() -> &'static str {
-    option_env!("CALCITE_BUILD").unwrap_or(DEVELOPMENT_BUILD)
+    option_env!("MAGMA_BUILD")
+        .or(option_env!("CALCITE_BUILD"))
+        .unwrap_or(DEVELOPMENT_BUILD)
 }
 
 pub fn cores() -> usize {

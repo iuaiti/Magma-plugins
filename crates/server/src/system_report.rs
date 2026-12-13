@@ -18,7 +18,7 @@ impl SystemReport {
         report.set("Minecraft Version", VERSION_NAME);
         report.set("Minecraft Version ID", VERSION_ID);
         report.set("Operating System", format!("{} ({}) version {}", std::env::consts::OS, std::env::consts::ARCH, system_info::kernel()));
-        report.set("Calcite Build", system_info::build());
+        report.set("Magma Plugin Build", system_info::build());
         report.set("CPUs", system_info::cores().to_string());
         platform::hardware(&mut report);
         for id in STORAGE_PATHS {

@@ -6,15 +6,22 @@ use crate::plugin::state::PluginState;
 
 static PLUGIN_DEBUG: OnceLock<bool> = OnceLock::new();
 
+fn env_truthy(name: &str) -> Option<bool> {
+    std::env::var(name).ok().map(|raw| {
+        let trimmed = raw.trim();
+        trimmed == "1"
+            || trimmed.eq_ignore_ascii_case("true")
+            || trimmed.eq_ignore_ascii_case("yes")
+            || trimmed.eq_ignore_ascii_case("on")
+    })
+}
+
 pub(crate) fn plugin_debug_enabled() -> bool {
     *PLUGIN_DEBUG.get_or_init(|| {
-        std::env::var("CALCITE_PLUGIN_DEBUG").is_ok_and(|raw| {
-            let trimmed = raw.trim();
-            trimmed == "1"
-                || trimmed.eq_ignore_ascii_case("true")
-                || trimmed.eq_ignore_ascii_case("yes")
-                || trimmed.eq_ignore_ascii_case("on")
-        })
+        if let Some(enabled) = env_truthy("MAGMA_PLUGIN_DEBUG") {
+            return enabled;
+        }
+        env_truthy("CALCITE_PLUGIN_DEBUG").unwrap_or(false)
     })
 }
 

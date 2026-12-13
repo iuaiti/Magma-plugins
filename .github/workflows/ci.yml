@@ -9,6 +9,7 @@ on:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  MAGMA_BUILD: ${{ github.sha }}
   CALCITE_BUILD: ${{ github.sha }}
   TARGET_CPU: x86-64-v2
   # CALCITE_STATS_URL is intentionally unset for fork CI builds
@@ -96,14 +97,14 @@ jobs:
           - os: ubuntu-latest
             toolchain: stable
             target: x86_64-unknown-linux-gnu
-            artifact: calcite-server-linux-x86_64
-            binary: calcite-server
+            artifact: magma-plugin-linux-x86_64
+            binary: magma-plugin
             features: ""
           - os: windows-latest
             toolchain: stable-x86_64-pc-windows-gnu
             target: x86_64-pc-windows-gnu
-            artifact: calcite-server-windows-x86_64
-            binary: calcite-server.exe
+            artifact: magma-plugin-windows-x86_64
+            binary: magma-plugin.exe
             features: "--features gui"
     runs-on: ${{ matrix.os }}
     steps:
@@ -150,7 +151,7 @@ jobs:
       - name: Prepare vanilla reference data
         shell: bash
         run: tools/vanilla.sh
-      - name: Build calcite-server
+      - name: Build magma-plugin
         shell: bash
         run: cargo build --release -p calcite-server --target ${{ matrix.target }} ${{ matrix.features }}
       - uses: actions/upload-artifact@v7

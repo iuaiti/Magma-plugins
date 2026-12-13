@@ -2,7 +2,7 @@
   <img src=".github/logo.svg" width="96" height="96" alt="Calcite logo">
 </p>
 
-<h1 align="center">Magma-plugins (Calcite Fork)</h1>
+<h1 align="center">Magma Plugin (Calcite Fork)</h1>
 
 <p align="center">
   <a href="https://github.com/iuaiti/Magma-plugins/actions/workflows/ci.yml">
@@ -10,14 +10,14 @@
   </a>
 </p>
 
-**Magma-plugins** is a fork of [Calcite](#upstream) (a Minecraft: Java Edition server written from scratch in Rust; `main` tracks **Minecraft 26.4**, while `mc-26.3` tracks **Minecraft 26.3**) that adds a synchronous WebAssembly plugin host implementing **Pumpkin's `pumpkin:plugin@0.1.0` WIT contract** (`v0.1`). Plugins run synchronously on Calcite's single-threaded tick loop using Wasmtime (`wasmtime` 51, component model, Cranelift, `unsafe_code = "forbid"`).
+**Magma Plugin** is a fork of [Calcite](#upstream) (a Minecraft: Java Edition server written from scratch in Rust; `main` tracks **Minecraft 26.4**, while `mc-26.3` tracks **Minecraft 26.3**) that adds a synchronous WebAssembly plugin host implementing **Pumpkin's `pumpkin:plugin@0.1.0` WIT contract** (`v0.1`). Plugins run synchronously on Calcite's single-threaded tick loop using Wasmtime (`wasmtime` 51, component model, Cranelift, `unsafe_code = "forbid"`).
 
 ## Status & Scope
 
 Phases **0–4.4** plus full frozen **v0.1 Java Play packet support** (lifecycle, core APIs, commands, live world/player/managers, scoreboards/boss bars/media/effects, item stacks/inventories/GUIs, entities/living entities/mobs/block-entities/displays, bidirectional custom payloads, full Java Play packet codecs across 138 clientbound and 68 serverbound cases, structured `log-tracing`, UUID/voice-chat bridge, and 29 gameplay/network events) are implemented.
 
 - **Phase 0 (Lifecycle & Loader):** Creates `plugins/` automatically if missing, generates a read-only redacted `plugins/.compat/pumpkin.toml` synced from `server.properties`, scans `plugins/*.wasm` at startup, instantiates `pumpkin:plugin@0.1.0` components with synchronous WASI Preview 2 (`wasmtime-wasi` and `wasmtime-wasi-http` P2, preopening `plugins/<file-stem>/` read/write at guest path `"data"` and `plugins/.compat/` read-only at guest path `"."`), invokes `init-plugin` → `metadata` → `on-load` (with dynamic `Val` fallback for `handle-event` if an older `v0.1` plugin has drifted unused event/packet variants), invokes `on-unload` on shutdown, traps unknown imports cleanly instead of failing instantiation, and recovers trapped command/suggestion instances in place cleanly without disabling the whole plugin.
-- **Phase 1 (Core Host APIs):** Implements `logging` (including structured `tracing_serde_structured` postcard decoding for `log-tracing`, with `TRACE`/`DEBUG` gated behind `CALCITE_PLUGIN_DEBUG=1`), `uuid` (`generate`, `parse`, `to-string`), `server` queries/broadcasts, `text` components (NBT & JSON serialization, formatting, hover/click events, legacy `&`/`§` parsing), `scheduler` (delayed & repeating tick tasks), `ipc` (synchronous plugin-to-plugin messaging), and `server-tick-start-event` / `server-tick-end-event`.
+- **Phase 1 (Core Host APIs):** Implements `logging` (including structured `tracing_serde_structured` postcard decoding for `log-tracing`, with `TRACE`/`DEBUG` gated behind `MAGMA_PLUGIN_DEBUG=1` or `CALCITE_PLUGIN_DEBUG=1`), `uuid` (`generate`, `parse`, `to-string`), `server` queries/broadcasts, `text` components (NBT & JSON serialization, formatting, hover/click events, legacy `&`/`§` parsing), `scheduler` (delayed & repeating tick tasks), `ipc` (synchronous plugin-to-plugin messaging), and `server-tick-start-event` / `server-tick-end-event`.
 - **Phase 2 (Dynamic Commands):** Refactors Calcite's startup-immutable `COMMANDS` registry into mutable `Shared.commands`, adds the built-in `/plugin` (alias `/plugins`) command to inspect active plugins, supports runtime plugin command & argument registration via Brigadier, tab completion via `handle-command-suggestion`, command execution via `handle-command`, per-player permission overrides, and automatic client command tree sync.
 - **Phase 3 (Live Queries, World, Player & Gameplay Events):** Runs `PluginHost` on a dedicated `"Plugin worker"` thread while `Game` services synchronous `HostQuery` requests on the main tick thread (`unsafe_code = "forbid"`), implementing live `op-manager` / `ban-manager` / `whitelist-manager` read/write ops, `world` (blocks, time/age, spawn, heightmaps, rain/thunder, light, biome, game rules, custom data, `world-border`, save), `player` & `java-player` (position/gamemode/permissions/display & tab names/titles/teleport/kick/ban/health/damage/kill/food/exp/abilities/client settings), and 13 priority-ordered gameplay events (`server-tick-start`, `server-tick-end`, `player-join`, `player-leave`, `player-chat`, `player-command-send`, `player-move`, `player-teleport`, `player-gamemode-change`, `block-break`, `block-place`, `server-command`, `server-broadcast`).
 - **Phase 4.1 (Scoreboards, Boss Bars, Media, Status Effects & Polish):** Adds live Java `scoreboard` (objectives, scores, display slots, teams, per-player & world), `boss-bar`, `world` (`play-sound*`, `spawn-particle`, `create-explosion`, `strike-lightning`, `get-scoreboard`), `player` status effects (`add/remove/clear/get/has-effect*`), visibility (`hide-from-player`, `show-to-player`, `can-see*`), `respawn`, per-player time/weather, compass/respawn locations, tab latency/listed/order, resource packs, `play-sound*`/`stop-sound`/`spawn-particles`, `send-game-event`, `send-entity-status`, `java-player.get-scoreboard`, and `server.set-server-links` / `player.set-server-links`.
@@ -34,7 +34,7 @@ Derived directly from `crates/server/src/plugin/` ([details in `plugins/README.m
 
 | WIT Interface | Status | Supported Operations | Traps / Unsupported |
 |---|---|---|---|
-| `logging` | Live | `log`, `log-tracing` (structured `tracing_serde_structured` postcard decoding; `TRACE`/`DEBUG` gated on `CALCITE_PLUGIN_DEBUG`) | — |
+| `logging` | Live | `log`, `log-tracing` (structured `tracing_serde_structured` postcard decoding; `TRACE`/`DEBUG` gated on `MAGMA_PLUGIN_DEBUG` / `CALCITE_PLUGIN_DEBUG`) | — |
 | `context` | Live | `register-command`, `register-permission`, `get-data-folder` (`"data"`), `get-server`, `get-marketplace-metadata` (`none`), `register-event` for 29 events (`server-tick-start`, `server-tick-end`, `player-join`, `player-leave`, `player-chat`, `player-command-send`, `player-move`, `player-teleport`, `player-gamemode-change`, `block-break`, `block-place`, `server-command`, `server-broadcast`, `inventory-click`, `inventory-open`, `inventory-close`, `player-item-held`, `player-drop-item`, `player-swap-hands`, `player-interact`, `player-toggle-sneak`, `player-toggle-sprint`, `player-toggle-flight`, `player-resource-pack-status`, `player-custom-payload`, `player-hide-entity`, `player-show-entity`, `packet-received`, `packet-sent`, with dynamic fallback for older `v0.1` ABIs) | Other event types warn and are ignored |
 | `text` | Live | Plain/translatable/keybind/selector components, legacy & JSON parsing/serialization, named/RGB colors, styles, click/hover events, NBT encoding | `rainbow` is a no-op |
 | `scheduler` | Live | `schedule-delayed-task`, `schedule-repeating-task`, `cancel-task` | — |
@@ -115,11 +115,11 @@ impl exports::pumpkin::plugin::metadata::Guest for MyPlugin {
 ```
 
 2. Drop the `.wasm` component into `plugins/` next to the server binary (`plugins/my_plugin.wasm`; the directory is created automatically on first startup).
-3. Start the server (`./calcite-server nogui`) and run `/plugin` (or `/plugins`) to verify the plugin is active. See [plugins/README.md](plugins/README.md) for directory layout and interface details.
+3. Start the server (`./magma-plugin nogui`) and run `/plugin` (or `/plugins`) to verify the plugin is active. See [plugins/README.md](plugins/README.md) for directory layout and interface details.
 
 ### `pumpkin.toml` Compatibility & Velocity Modern Forwarding
 
-`server.properties` remains the primary configuration source, and Magma-plugins **does not** auto-create `pumpkin.toml` in the server root.
+`server.properties` remains the primary configuration source, and Magma Plugin **does not** auto-create `pumpkin.toml` in the server root.
 
 - **Read-only plugin compat view (`plugins/.compat/pumpkin.toml`):** On every startup, the server generates `plugins/.compat/pumpkin.toml` from `server.properties` (with host secrets such as RCON/management passwords and Velocity secrets redacted) and mounts `plugins/.compat/` read-only at WASI guest path `"."`. Plugins expecting to read `pumpkin.toml` see the server's configured bind address, port, MOTD, `online_mode`, difficulty, game mode, and proxy status without gaining access to the server root or secrets.
 - **Velocity forwarding (optional root `pumpkin.toml` overlay):** For plugins such as **Multiversion** or an external **Velocity** proxy, create `pumpkin.toml` next to the server binary:
@@ -146,7 +146,7 @@ tools/vanilla.sh
 cargo build --release -p calcite-server
 ```
 
-The server binary is written to `target/release/calcite-server` (add `--features gui` for the GUI window). Run `./calcite-server nogui`; it creates `plugins/` automatically if missing and loads any `plugins/*.wasm` components.
+The server binary is written to `target/release/magma-plugin` (or `target/dist/magma-plugin` with `--profile dist`; add `--features gui` for the GUI window). Run `./magma-plugin nogui`; it creates `plugins/` automatically if missing and loads any `plugins/*.wasm` components.
 
 On Windows, run the commands below in **Git Bash** with Rust's GNU toolchain and [MinGW-w64](https://github.com/niXman/mingw-builds-binaries/releases) (`win32` thread model) on your `PATH`. MSVC cannot compile one of the C dependencies (`core-math`). Verified on GitHub Actions `windows-latest`:
 
@@ -163,7 +163,8 @@ The workflow in [.github/workflows/ci.yml](.github/workflows/ci.yml) runs on pus
 - `fmt` — runs `rustfmt --edition 2024 --config skip_children=true --check` on the fork's plugin host, Java packet codecs, and bridge modules.
 - `clippy` — runs `cargo clippy --no-deps -p calcite-server --all-targets -- -D warnings` (enforcing `#[deny(clippy::all)]` on the fork's plugin modules while allowing pre-existing upstream `calcite-server` lints).
 - `test` — runs `cargo test --workspace --lib --bins -- --skip _match_vanilla --skip _matches_vanilla` (including the bundled WASM fixture tests under `crates/server/src/plugin/tests.rs` and the Java Play packet codec/bridge unit tests under `crates/server/src/plugin/java_packets/` and `crates/server/src/game/plugin_packets/`), skipping integration/Java-parity harnesses that require a JVM vanilla server.
-- `build` — builds `x86_64-unknown-linux-gnu` and `x86_64-pc-windows-gnu` (`--features gui`) with separate caches for `.vanilla/` and Cargo `target/`, sets `CALCITE_BUILD` to the commit SHA, and uploads `calcite-server-linux-x86_64` and `calcite-server-windows-x86_64` workflow artifacts.
+- `build` — builds `x86_64-unknown-linux-gnu` and `x86_64-pc-windows-gnu` (`--features gui`) with separate caches for `.vanilla/` and Cargo `target/`, sets `MAGMA_BUILD` / `CALCITE_BUILD` to the commit SHA, and uploads `magma-plugin-linux-x86_64` and `magma-plugin-windows-x86_64` workflow artifacts.
+- **Release** ([.github/workflows/release.yml](.github/workflows/release.yml)) — triggered on `v*` tags (or `workflow_dispatch`), builds optimized `--profile dist` binaries (`magma-plugin-linux-x86_64` and `magma-plugin-windows-x86_64.exe`) plus `SHA256SUMS.txt` and publishes a GitHub Release (automatically marked pre-release for tags containing `-`).
 
 > [!NOTE]
 > Optimized BOLT/zigbuild release artifacts (`tools/dist.sh`) are **not** produced by GitHub Actions because `tools/dist.sh` requires `perf` (`kernel.perf_event_paranoid <= 1`), BOLT, and `cargo-zigbuild`, which GitHub-hosted runners do not support.

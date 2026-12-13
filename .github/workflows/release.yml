@@ -1,0 +1,136 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Git tag to build and release (e.g. v0.1.0-pre.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  MAGMA_BUILD: ${{ inputs.tag || github.ref_name }}
+  CALCITE_BUILD: ${{ inputs.tag || github.ref_name }}
+  TARGET_CPU: x86-64-v2
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            toolchain: stable
+            target: x86_64-unknown-linux-gnu
+            binary: magma-plugin
+            asset: magma-plugin-linux-x86_64
+            features: ""
+          - os: windows-latest
+            toolchain: stable-x86_64-pc-windows-gnu
+            target: x86_64-pc-windows-gnu
+            binary: magma-plugin.exe
+            asset: magma-plugin-windows-x86_64.exe
+            features: "--features gui"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: Cache MinGW-w64 (win32)
+        if: runner.os == 'Windows'
+        uses: actions/cache@v6
+        with:
+          path: C:\mingw-win32
+          key: mingw-win32-16.2.0-rt_v14-rev1
+      - name: Setup MinGW-w64 (win32)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -x /c/mingw-win32/mingw64/bin/gcc.exe ]]; then
+            mkdir -p /c/mingw-win32
+            curl -fsSL "https://github.com/niXman/mingw-builds-binaries/releases/download/16.2.0-rt_v14-rev1/x86_64-16.2.0-release-win32-seh-msvcrt-rt_v14-rev1.7z" -o /tmp/mingw.7z
+            7z x -y -o/c/mingw-win32 /tmp/mingw.7z >/dev/null
+            rm -f /tmp/mingw.7z
+          fi
+          if [[ ! -x /c/mingw-win32/mingw64/bin/x86_64-w64-mingw32-windres.exe && -x /c/mingw-win32/mingw64/bin/windres.exe ]]; then
+            cp /c/mingw-win32/mingw64/bin/windres.exe /c/mingw-win32/mingw64/bin/x86_64-w64-mingw32-windres.exe
+          fi
+          echo 'C:\mingw-win32\mingw64\bin' >> "$GITHUB_PATH"
+          export PATH="/c/mingw-win32/mingw64/bin:$PATH"
+          gcc -v 2>&1
+          gcc -v 2>&1 | grep -q 'Thread model: win32'
+          x86_64-w64-mingw32-windres --version
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+          targets: ${{ matrix.target }}
+      - uses: actions/cache@v6
+        with:
+          path: .vanilla
+          key: vanilla-${{ runner.os }}-${{ hashFiles('vanilla.toml') }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: dist-x86-64-v2-${{ matrix.target }}
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y jq unzip
+      - name: Prepare vanilla reference data
+        shell: bash
+        run: tools/vanilla.sh
+      - name: Build magma-plugin (dist)
+        shell: bash
+        run: cargo build --profile dist -p calcite-server --target ${{ matrix.target }} ${{ matrix.features }}
+      - name: Package release asset
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          cp "target/${{ matrix.target }}/dist/${{ matrix.binary }}" "release-assets/${{ matrix.asset }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.asset }}
+          path: release-assets/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate checksums and publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          chmod +x release-assets/magma-plugin-linux-x86_64
+          (cd release-assets && sha256sum magma-plugin-linux-x86_64 magma-plugin-windows-x86_64.exe > SHA256SUMS.txt)
+          ls -lh release-assets
+          cat release-assets/SHA256SUMS.txt
+
+          if gh release view "$RELEASE_TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-assets/* --clobber --repo "${GITHUB_REPOSITORY}"
+          elif [[ "$RELEASE_TAG" == *-* ]]; then
+            gh release create "$RELEASE_TAG" release-assets/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "Magma Plugin ${RELEASE_TAG}" \
+              --generate-notes \
+              --prerelease
+          else
+            gh release create "$RELEASE_TAG" release-assets/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "Magma Plugin ${RELEASE_TAG}" \
+              --generate-notes
+          fi

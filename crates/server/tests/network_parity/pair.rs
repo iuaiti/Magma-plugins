@@ -118,7 +118,7 @@ fn dies_with_parent(command: Command) -> Command {
 
 fn ours(dir: &Path, args: &[&str]) -> Command {
     calcite_parity::provide_game_jar(env!("CARGO_MANIFEST_DIR"), dir);
-    let mut command = Command::new(env!("CARGO_BIN_EXE_calcite-server"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_magma-plugin"));
     command.args(args).current_dir(dir).env_remove("DISPLAY");
     command
 }

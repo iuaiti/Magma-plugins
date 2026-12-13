@@ -47,7 +47,7 @@ pub(crate) fn register_world(linker: &mut Linker<PluginState>) -> wasmtime::Resu
 }
 
 pub(crate) fn unsupported(method: &str) -> wasmtime::Error {
-    wasmtime::format_err!("unsupported in Magma-plugins (Phase 3): {method}")
+    wasmtime::format_err!("unsupported in Magma Plugin (Phase 3): {method}")
 }
 
 pub(crate) fn unexpected_reply(method: &str, reply: HostReply) -> wasmtime::Error {

@@ -53,7 +53,7 @@ max-backoff-exponent = 6
 brand = "vanilla"
 # The brand players see on their debug screen (F3). Vanilla sends brand above; Calcite sends this
 # instead so players can tell which server they are on, while level.dat keeps brand.
-client-brand = "Calcite"
+client-brand = "Magma Plugin"
 # The feature flags of a world with no experiments enabled (FeatureFlags.DEFAULT_FLAGS).
 enabled-features = ["minecraft:vanilla"]
 # The built-in data pack offered to clients (BuiltInPackSource.CORE_PACK_INFO). Its version is the
@@ -176,9 +176,9 @@ game-files-failed = "Failed to get the vanilla game files"
 # 100 that the settings window moves in steps of `step`: new terrain caps how many worker threads
 # generate at once, saved world how many parse chunks read from disk, and saving rests the chunk IO
 # thread between writes so it writes for that share of the time.
-file = "calcite.toml"
+file = "magma-plugin.toml"
 header = [
-  "How much of this computer Calcite may use for work outside the game tick. The game itself always",
+  "How much of this computer Magma Plugin may use for work outside the game tick. The game itself always",
   "runs at full speed; these only slow work done in the background.",
   "mode: maximum, balanced, saver or custom. The percentages under [custom] apply with custom.",
   "new-terrain: creating chunks that never existed. Lower: new terrain appears more slowly while exploring.",
@@ -198,8 +198,8 @@ saver = { new-terrain = 25, saved-world = 50, saving = 25, compression = 100 }
 # The window shown without nogui when a display is present (MinecraftServerGui, in Calcite's own
 # look): its titles, before and after closing it has asked the server to stop, and its starting
 # and smallest sizes in pixels.
-title = "Calcite Server"
-closing-title = "Calcite Server - shutting down"
+title = "Magma Plugin Server"
+closing-title = "Magma Plugin Server - shutting down"
 width = 980.0
 height = 620.0
 min-width = 820.0
@@ -215,7 +215,7 @@ command-history = 100
 suggestions-shown = 8
 # The settings window's choices are kept in this file in the server folder, and the open folder
 # button runs this program on the folder.
-preferences-file = "calcite-gui.toml"
+preferences-file = "magma-plugin-gui.toml"
 folder-opener-windows = "explorer"
 folder-opener-macos = "open"
 folder-opener-unix = "xdg-open"
@@ -253,7 +253,7 @@ budget-millis = 50.0
 player-list-ticks = 20
 
 [gui.texts]
-brand = "Calcite"
+brand = "Magma Plugin"
 starting = "Starting"
 running = "Running"
 stopping = "Stopping"

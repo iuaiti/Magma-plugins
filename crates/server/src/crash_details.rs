@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use crate::system_info;
 
 const MAX_FRAMES: usize = 64;
-const BINARY: &str = "calcite-server";
+const BINARY: &str = "magma-plugin";
 #[cfg(target_os = "linux")]
 const MAPS: &str = "/proc/self/maps";
 
@@ -34,7 +34,7 @@ fn describe(info: &PanicHookInfo) -> String {
     if let Some(location) = info.location() {
         let _ = writeln!(out, "\tLocation: {}:{}:{}", location.file(), location.line(), location.column());
     }
-    let _ = writeln!(out, "\tCalcite Build: {}", system_info::build());
+    let _ = writeln!(out, "\tMagma Plugin Build: {}", system_info::build());
     out.push_str("\tStack:\n");
     let range = executable_range();
     let mut frames = 0;

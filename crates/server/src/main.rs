@@ -103,7 +103,7 @@ Caused by: {cause}"));
         return ExitCode::SUCCESS;
     }
     if options.has("jfrProfile") {
-        log::warn_from(MAIN_THREAD, "Java Flight Recorder profiling is not available in Calcite");
+        log::warn_from(MAIN_THREAD, "Java Flight Recorder profiling is not available in Magma Plugin");
     }
     let init_settings = options.has("initSettings");
     let config = match bootstrap() {

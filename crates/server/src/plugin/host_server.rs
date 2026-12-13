@@ -90,7 +90,7 @@ fn difficulty_from_u8(difficulty: u8) -> Difficulty {
 }
 
 pub(crate) fn unsupported(method: &str) -> wasmtime::Error {
-    wasmtime::format_err!("unsupported in Magma-plugins: {method}")
+    wasmtime::format_err!("unsupported in Magma Plugin: {method}")
 }
 
 pub(crate) fn unexpected_reply(method: &str, reply: HostReply) -> wasmtime::Error {
@@ -230,6 +230,7 @@ impl HostServer for PluginState {
         let total_memory = Some(system_info::total_kilobytes().saturating_mul(1024));
         #[cfg(not(feature = "gui"))]
         let total_memory = None;
+        let build = system_info::build();
 
         Ok(SysInfo {
             cpu_count: u32::try_from(system_info::cores()).ok(),
@@ -237,7 +238,7 @@ impl HostServer for PluginState {
             used_memory: Some(system_info::resident_kilobytes().saturating_mul(1024)),
             os_name: Some(system_info::distribution()),
             os_version: Some(system_info::kernel()),
-            pumpkin_version: format!("calcite-{} (pumpkin-wit-0.1.0)", system_info::build()),
+            pumpkin_version: format!("magma-plugin-{build} (pumpkin-wit-0.1.0)"),
         })
     }
 

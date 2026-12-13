@@ -26,7 +26,7 @@ The table below covers **every interface imported by `plugin.wit`** (32 rows).
 
 | Interface | Status | Notes |
 |---|---|---|
-| `logging` | implemented | `log`, `log-tracing` (structured `tracing_serde_structured` postcard decoding; `TRACE`/`DEBUG` gated on `CALCITE_PLUGIN_DEBUG`) forward to server logs with `[plugin:<name>]` prefix. |
+| `logging` | implemented | `log`, `log-tracing` (structured `tracing_serde_structured` postcard decoding; `TRACE`/`DEBUG` gated on `MAGMA_PLUGIN_DEBUG` / `CALCITE_PLUGIN_DEBUG`) forward to server logs with `[plugin:<name>]` prefix. |
 | `context` | implemented | `register-command`, `register-permission`, `get-data-folder`, `get-server`, `get-marketplace-metadata` (always `none`), `register-event` (priority-sorted, blocking write-back) for 29 events (`packet-received`, `packet-sent`, bidirectional `player-custom-payload`). |
 | `text` | implemented | Builders, JSON/legacy conversion, colors, gradient, decorations, click/hover events. `rainbow` is a documented no-op. |
 | `scheduler` | implemented | `schedule-delayed-task`, `schedule-repeating-task`, `cancel-task`, drained via the main tick queue. |
@@ -89,8 +89,8 @@ Not every native 26.4 value can fit the frozen v0.1 fields. Such packets decode 
 A trapped method is linked and instantiable — the plugin loads normally — but the moment the guest calls it, the host function returns an error and Wasmtime raises a trap. The guest sees the import failure as a trap inside the calling function, and the host logs it, e.g.:
 
 ```text
-unsupported in Magma-plugins: player.get-statistic
-unsupported in Magma-plugins (Phase 3): chunk-buffer.fill-layer
+unsupported in Magma Plugin: player.get-statistic
+unsupported in Magma Plugin (Phase 3): chunk-buffer.fill-layer
 unknown import: `pumpkin:plugin/recipe@0.1.0#register-shaped` has not been defined
 ```
 

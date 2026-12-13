@@ -45,7 +45,7 @@ pub fn vanilla(dir: &Path) -> Command {
 
 pub fn ours(dir: &Path) -> Command {
     calcite_parity::provide_game_jar(MANIFEST_DIR, dir);
-    let mut command = Command::new(env!("CARGO_BIN_EXE_calcite-server"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_magma-plugin"));
     command.arg("nogui").current_dir(dir);
     command
 }
