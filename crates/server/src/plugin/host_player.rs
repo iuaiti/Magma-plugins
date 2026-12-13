@@ -1495,9 +1495,9 @@ impl HostPlayer for PluginState {
             },
         )? {
             HostReply::I32(value) => Ok(value),
-            HostReply::Result(Err(err)) => Err(wasmtime::format_err!(
-                "player.get-statistic: {err}"
-            )),
+            HostReply::Result(Err(err)) => {
+                Err(wasmtime::format_err!("player.get-statistic: {err}"))
+            }
             other => Err(unexpected_reply("player.get-statistic", other)),
         }
     }
@@ -1520,9 +1520,9 @@ impl HostPlayer for PluginState {
             },
         )? {
             HostReply::Unit => Ok(()),
-            HostReply::Result(Err(err)) => Err(wasmtime::format_err!(
-                "player.set-statistic: {err}"
-            )),
+            HostReply::Result(Err(err)) => {
+                Err(wasmtime::format_err!("player.set-statistic: {err}"))
+            }
             other => Err(unexpected_reply("player.set-statistic", other)),
         }
     }
@@ -1581,9 +1581,9 @@ impl HostPlayer for PluginState {
             },
         )? {
             HostReply::I32(value) => Ok(value),
-            HostReply::Result(Err(err)) => Err(wasmtime::format_err!(
-                "player.get-custom-statistic: {err}"
-            )),
+            HostReply::Result(Err(err)) => {
+                Err(wasmtime::format_err!("player.get-custom-statistic: {err}"))
+            }
             other => Err(unexpected_reply("player.get-custom-statistic", other)),
         }
     }
@@ -1604,9 +1604,9 @@ impl HostPlayer for PluginState {
             },
         )? {
             HostReply::Unit => Ok(()),
-            HostReply::Result(Err(err)) => Err(wasmtime::format_err!(
-                "player.set-custom-statistic: {err}"
-            )),
+            HostReply::Result(Err(err)) => {
+                Err(wasmtime::format_err!("player.set-custom-statistic: {err}"))
+            }
             other => Err(unexpected_reply("player.set-custom-statistic", other)),
         }
     }
@@ -3777,12 +3777,8 @@ mod tests {
         .expect("increment custom statistic");
         HostPlayer::send_stats(&mut state, Resource::new_borrow(player_res.rep()))
             .expect("send stats");
-        HostPlayer::delete_message_by_id(
-            &mut state,
-            Resource::new_borrow(player_res.rep()),
-            9,
-        )
-        .expect("delete by id");
+        HostPlayer::delete_message_by_id(&mut state, Resource::new_borrow(player_res.rep()), 9)
+            .expect("delete by id");
         HostPlayer::delete_message_by_signature(
             &mut state,
             Resource::new_borrow(player_res.rep()),

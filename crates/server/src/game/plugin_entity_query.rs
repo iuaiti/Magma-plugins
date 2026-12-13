@@ -22,8 +22,8 @@ use calcite_java::uuid::uuid_to_string;
 use calcite_nbt::{Accounter, Compound, Tag, read_named, write_named};
 use calcite_pathfinding::PathType;
 use calcite_physics::{Aabb, ClipBlock, ClipFluid};
-use calcite_protocol::plain_text;
 use calcite_protocol::PacketWriter;
+use calcite_protocol::plain_text;
 use calcite_protocol::play::{self, EntityValue};
 use calcite_world::{StatKey, stat_types, stat_values};
 
@@ -37,7 +37,9 @@ use super::entities::{
 };
 use super::mounting::Mount;
 use super::play::equipment::slot_packet;
-use super::play::{DamageSource, PlayListener, Relatives, custom_key_by_wit_id, pack_block_position};
+use super::play::{
+    DamageSource, PlayListener, Relatives, custom_key_by_wit_id, pack_block_position,
+};
 use super::plugin_query::component_from_tag;
 use super::{Game, Listener, Shared, send};
 use crate::messages::ConnectionId;
@@ -3017,7 +3019,8 @@ impl Game {
                 if self.player(conn_id).is_none() {
                     return HostReply::Unavailable;
                 }
-                let mut packet = PacketWriter::new(calcite_data::packets::play::clientbound::DELETE_CHAT);
+                let mut packet =
+                    PacketWriter::new(calcite_data::packets::play::clientbound::DELETE_CHAT);
                 match (signature, signature_id) {
                     (Some(signature), _) => {
                         if signature.len() != 256 {

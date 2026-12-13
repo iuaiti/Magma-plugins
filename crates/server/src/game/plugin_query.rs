@@ -1058,7 +1058,8 @@ impl Game {
                     return HostReply::Result(Err(format!("unknown block state id {state_id}")));
                 };
                 let world_pos = [(x << 4) + pos[0], pos[1], (z << 4) + pos[2]];
-                let changed = world_level.set_block(world_pos, state, crate::world::blocks::UPDATE_ALL);
+                let changed =
+                    world_level.set_block(world_pos, state, crate::world::blocks::UPDATE_ALL);
                 self.broadcast_block_changes(level);
                 HostReply::Bool(changed)
             }
@@ -1093,7 +1094,13 @@ impl Game {
                 let world_z = (z << 4) + local_z;
                 HostReply::I32(world_level.height(HeightmapKind::WorldSurface, world_x, world_z))
             }
-            HostQuery::ChunkGetLight { level, x, z, pos, sky } => {
+            HostQuery::ChunkGetLight {
+                level,
+                x,
+                z,
+                pos,
+                sky,
+            } => {
                 let Some(world_level) = self.shared.world.levels.get(level) else {
                     return HostReply::Unavailable;
                 };
@@ -1106,8 +1113,8 @@ impl Game {
                     LightLayer::Block
                 };
                 let world_pos = [(x << 4) + pos[0], pos[1], (z << 4) + pos[2]];
-                let value =
-                    u8::try_from(world_level.brightness(layer, world_pos).clamp(0, 15)).unwrap_or(0);
+                let value = u8::try_from(world_level.brightness(layer, world_pos).clamp(0, 15))
+                    .unwrap_or(0);
                 HostReply::U8(value)
             }
             HostQuery::WorldGetBiomeName { level, pos } => {

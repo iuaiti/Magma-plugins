@@ -1743,7 +1743,7 @@ impl HostChunk for PluginState {
         self_: Resource<Chunk>,
         pos: BlockPos,
     ) -> wasmtime::Result<BlockState> {
-        let state_id = self.get_block_state_id(self_, pos)?;
+        let state_id = HostChunk::get_block_state_id(self, self_, pos)?;
         let state = DataBlockState::from_id(state_id)
             .ok_or_else(|| wasmtime::format_err!("unknown block state id {state_id}"))?;
         Ok(wit_block_state(state))
@@ -1769,7 +1769,7 @@ impl HostChunk for PluginState {
     }
 
     fn get_block(&mut self, self_: Resource<Chunk>, pos: BlockPos) -> wasmtime::Result<Block> {
-        let state = self.get_block_state(self_, pos)?;
+        let state = HostChunk::get_block_state(self, self_, pos)?;
         let block = DataBlockState::from_id(state.id)
             .map(DataBlockState::block)
             .or_else(|| DataBlock::from_id(state.block_id))
@@ -1787,7 +1787,7 @@ impl HostChunk for PluginState {
             .or_else(|| lookup_block_by_name(&block.name))
             .ok_or_else(|| wasmtime::format_err!("unknown block id {}", block.id))?
             .default_state();
-        self.set_block_state(self_, pos, state.id())
+        HostChunk::set_block_state(self, self_, pos, state.id())
     }
 
     fn set_block_by_id(
@@ -1799,7 +1799,7 @@ impl HostChunk for PluginState {
         let state = DataBlock::from_id(block_id)
             .ok_or_else(|| wasmtime::format_err!("unknown block id {block_id}"))?
             .default_state();
-        self.set_block_state(self_, pos, state.id())
+        HostChunk::set_block_state(self, self_, pos, state.id())
     }
 
     fn get_biome(&mut self, self_: Resource<Chunk>, pos: BlockPos) -> wasmtime::Result<Biome> {
@@ -1822,11 +1822,7 @@ impl HostChunk for PluginState {
         pos: BlockPos,
     ) -> wasmtime::Result<Option<BlockEntityType>> {
         let chunk = self.chunk_ref(&self_)?;
-        let world_pos = [
-            (chunk.x << 4) + pos.x,
-            pos.y,
-            (chunk.z << 4) + pos.z,
-        ];
+        let world_pos = [(chunk.x << 4) + pos.x, pos.y, (chunk.z << 4) + pos.z];
         match self.require_live(
             "chunk.get-block-entity",
             HostQuery::GetBlockEntity {
@@ -1841,12 +1837,7 @@ impl HostChunk for PluginState {
         }
     }
 
-    fn get_top_block_y(
-        &mut self,
-        self_: Resource<Chunk>,
-        x: i32,
-        z: i32,
-    ) -> wasmtime::Result<i32> {
+    fn get_top_block_y(&mut self, self_: Resource<Chunk>, x: i32, z: i32) -> wasmtime::Result<i32> {
         let chunk = self.chunk_ref(&self_)?;
         self.require_i32(
             "chunk.get-top-block-y",
@@ -2192,7 +2183,12 @@ mod tests {
                 HostQuery::WorldGetLight { level: 0, sky, .. } => {
                     HostReply::U8(if sky { 15 } else { 7 })
                 }
-                HostQuery::WorldSetLight { level: 0, sky, value, .. } => {
+                HostQuery::WorldSetLight {
+                    level: 0,
+                    sky,
+                    value,
+                    ..
+                } => {
                     log.push(format!("set_light:{sky}:{value}"));
                     HostReply::Unit
                 }
@@ -2201,7 +2197,9 @@ mod tests {
                     HostReply::Bool(true)
                 }
                 HostQuery::ChunkGetBlockStateId { level: 0, .. } => HostReply::U16(1),
-                HostQuery::ChunkSetBlockState { level: 0, state_id, .. } => {
+                HostQuery::ChunkSetBlockState {
+                    level: 0, state_id, ..
+                } => {
                     log.push(format!("chunk_set:{state_id}"));
                     HostReply::Bool(true)
                 }
@@ -2445,9 +2443,7 @@ mod tests {
                 }
                 HostQuery::ChunkGetBlockStateId { level: 0, .. } => HostReply::U16(1),
                 HostQuery::ChunkSetBlockState {
-                    level: 0,
-                    state_id,
-                    ..
+                    level: 0, state_id, ..
                 } => {
                     log.push(format!("chunk_set:{state_id}"));
                     HostReply::Bool(true)
