@@ -89,7 +89,7 @@ Not every native 26.4 value can fit the frozen v0.1 fields. Such packets decode 
 A trapped method is linked and instantiable — the plugin loads normally — but the moment the guest calls it, the host function returns an error and Wasmtime raises a trap. The guest sees the import failure as a trap inside the calling function, and the host logs it, e.g.:
 
 ```text
-unsupported in Magma-plugins: player.open-book
+unsupported in Magma-plugins: player.get-statistic
 unsupported in Magma-plugins (Phase 3): chunk-buffer.fill-layer
 unknown import: `pumpkin:plugin/recipe@0.1.0#register-shaped` has not been defined
 ```
