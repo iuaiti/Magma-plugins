@@ -967,7 +967,6 @@ impl PluginEvent {
     }
 }
 
-
 fn serverbound_packet(
     packet: &JavaServerboundPacket,
     custom_payload: &Option<(String, Vec<u8>)>,
@@ -2014,18 +2013,13 @@ fn apply_dynamic_result(
             custom_payload,
             cancelled,
             ..
-        } => apply_packet_dynamic_result(
-            fields,
-            packet_id,
-            raw_payload,
-            cancelled,
-            store,
-            |value| {
+        } => {
+            apply_packet_dynamic_result(fields, packet_id, raw_payload, cancelled, store, |value| {
                 if let Some(updated) = dynamic::serverbound_from_val(value) {
                     apply_serverbound_packet(packet, custom_payload, updated);
                 }
-            },
-        ),
+            })
+        }
         PluginEvent::PacketSent {
             packet,
             packet_id,
@@ -2033,18 +2027,13 @@ fn apply_dynamic_result(
             custom_payload,
             cancelled,
             ..
-        } => apply_packet_dynamic_result(
-            fields,
-            packet_id,
-            raw_payload,
-            cancelled,
-            store,
-            |value| {
+        } => {
+            apply_packet_dynamic_result(fields, packet_id, raw_payload, cancelled, store, |value| {
                 if let Some(updated) = dynamic::clientbound_from_val(value) {
                     apply_clientbound_packet(packet, custom_payload, updated);
                 }
-            },
-        ),
+            })
+        }
         PluginEvent::InventoryClick { cancelled, .. }
         | PluginEvent::InventoryOpen { cancelled, .. }
         | PluginEvent::PlayerDropItem { cancelled, .. }

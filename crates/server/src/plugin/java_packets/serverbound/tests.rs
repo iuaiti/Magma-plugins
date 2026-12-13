@@ -1,10 +1,12 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::all)]
 
-use calcite_protocol::play;
 use crate::plugin::bindings::generated::pumpkin::plugin::uuid::Uuid;
+use calcite_protocol::play;
 
-use super::{decode, encode, fields, java, packet_id, serverbound, NativeServerbound, PacketWriter, Reader};
+use super::{
+    NativeServerbound, PacketWriter, Reader, decode, encode, fields, java, packet_id, serverbound,
+};
 use java::ServerboundPacket as Packet;
 
 fn decoded(body: &[u8]) -> Packet {
@@ -18,7 +20,11 @@ fn round_trip(packet: &Packet) {
     let projected = decoded(&body);
     assert!(!matches!(projected, Packet::Unknown), "{packet:?}");
     let rebuilt = encode(&projected).unwrap();
-    assert_eq!(NativeServerbound::decode(&rebuilt).unwrap(), native, "{packet:?}");
+    assert_eq!(
+        NativeServerbound::decode(&rebuilt).unwrap(),
+        native,
+        "{packet:?}"
+    );
     assert_eq!(encode(&decoded(&rebuilt)).unwrap(), rebuilt, "{packet:?}");
     if !matches!(native, NativeServerbound::Ignored) {
         let mut reader = Reader::new(&body);
@@ -28,7 +34,10 @@ fn round_trip(packet: &Packet) {
 
 #[test]
 fn all_frozen_play_cases_encode_project_and_redecode_natively() {
-    let uuid = || Uuid { high: 0x12345678_abcdef01, low: 0x23456789_abcdef01 };
+    let uuid = || Uuid {
+        high: 0x12345678_abcdef01,
+        low: 0x23456789_abcdef01,
+    };
     let packets = vec![
         Packet::SAttack(java::SAttack { entity_id: 300 }),
         Packet::SBlockEntityTagQuery(java::SBlockEntityTagQuery { transaction_id: 17, location: (-33_554_432, -2048, 33_554_431) }),
@@ -100,15 +109,40 @@ fn all_frozen_play_cases_encode_project_and_redecode_natively() {
         Packet::SUseItemOn(java::SUseItemOn { hand: 1, position: (-1, 64, 1), face: 5, cursor_pos: (0.125, 0.5, 1.0), inside_block: true, is_against_world_border: true, sequence: 900 }),
     ];
     assert_eq!(packets.len(), 68);
-    for packet in &packets { round_trip(packet); }
+    for packet in &packets {
+        round_trip(packet);
+    }
     for packet in [
         Packet::SSeenAdvancement(java::SSeenAdvancement::CloseTab),
-        Packet::SCookieResponse(java::SCookieResponse { key: "example:absent".to_owned(), payload: None }),
-        Packet::SCustomClickAction(java::SCustomClickAction { action_id: "example:absent".to_owned(), payload: None }),
-        Packet::SSetCreativeSlot(java::SSetCreativeSlot { slot: -1, clicked_item: "{}".to_owned() }),
-        Packet::SEditBook(java::SEditBook { slot: 0, pages: vec![], title: None }),
-        Packet::SChatMessage(java::SChatMessage { message: String::new(), timestamp: 0, salt: 0, signature: None, message_count: 0, acknowledged: vec![0; 3], checksum: 0 }),
-    ] { round_trip(&packet); }
+        Packet::SCookieResponse(java::SCookieResponse {
+            key: "example:absent".to_owned(),
+            payload: None,
+        }),
+        Packet::SCustomClickAction(java::SCustomClickAction {
+            action_id: "example:absent".to_owned(),
+            payload: None,
+        }),
+        Packet::SSetCreativeSlot(java::SSetCreativeSlot {
+            slot: -1,
+            clicked_item: "{}".to_owned(),
+        }),
+        Packet::SEditBook(java::SEditBook {
+            slot: 0,
+            pages: vec![],
+            title: None,
+        }),
+        Packet::SChatMessage(java::SChatMessage {
+            message: String::new(),
+            timestamp: 0,
+            salt: 0,
+            signature: None,
+            message_count: 0,
+            acknowledged: vec![0; 3],
+            checksum: 0,
+        }),
+    ] {
+        round_trip(&packet);
+    }
 }
 
 fn signing_key() -> Vec<u8> {
@@ -125,10 +159,19 @@ fn signing_key() -> Vec<u8> {
 fn custom_channels_keep_brand_and_mod_list_bytes() {
     let mut brand = Vec::new();
     calcite_protocol::write_utf(&mut brand, "custom brand 😀", 32767).unwrap();
-    for (channel, data) in [("minecraft:brand", brand), ("minecraft:mod_list", vec![0]), ("voicechat:request_secret", vec![0, 255, 1])] {
-        let packet = Packet::SCustomPayload(java::SCustomPayload { channel: channel.to_owned(), data: data.clone() });
+    for (channel, data) in [
+        ("minecraft:brand", brand),
+        ("minecraft:mod_list", vec![0]),
+        ("voicechat:request_secret", vec![0, 255, 1]),
+    ] {
+        let packet = Packet::SCustomPayload(java::SCustomPayload {
+            channel: channel.to_owned(),
+            data: data.clone(),
+        });
         let body = encode(&packet).unwrap();
-        let Packet::SCustomPayload(value) = decoded(&body) else { panic!("missing custom payload"); };
+        let Packet::SCustomPayload(value) = decoded(&body) else {
+            panic!("missing custom payload");
+        };
         assert_eq!(value.channel, channel);
         assert_eq!(value.data, data);
         assert_eq!(encode(&Packet::SCustomPayload(value)).unwrap(), body);
@@ -137,21 +180,51 @@ fn custom_channels_keep_brand_and_mod_list_bytes() {
 
 #[test]
 fn raw_only_and_default_fields_are_never_invented() {
-    let info = calcite_protocol::configuration::ClientInformation { language: "en_us".to_owned(), view_distance: 12, chat_visibility: 0, chat_colors: true, model_customisation: 127, main_hand: 1, text_filtering: false, allows_listing: true, particle_status: 2 };
+    let info = calcite_protocol::configuration::ClientInformation {
+        language: "en_us".to_owned(),
+        view_distance: 12,
+        chat_visibility: 0,
+        chat_colors: true,
+        model_customisation: 127,
+        main_hand: 1,
+        text_filtering: false,
+        allows_listing: true,
+        particle_status: 2,
+    };
     let configuration = calcite_protocol::configuration::client_information(&info).unwrap();
     let mut r = Reader::new(&configuration);
     r.varint().unwrap();
-    assert!(matches!(decode(serverbound::CLIENT_INFORMATION, r.rest()), Packet::Unknown));
+    assert!(matches!(
+        decode(serverbound::CLIENT_INFORMATION, r.rest()),
+        Packet::Unknown
+    ));
     for flags in [2, 3, 255] {
-        assert!(matches!(decode(serverbound::MOVE_PLAYER_STATUS_ONLY, &[flags]), Packet::Unknown));
-        let body = PacketWriter::new(serverbound::MOVE_PLAYER_ROT).f32(1.0).f32(2.0).u8(flags).finish();
+        assert!(matches!(
+            decode(serverbound::MOVE_PLAYER_STATUS_ONLY, &[flags]),
+            Packet::Unknown
+        ));
+        let body = PacketWriter::new(serverbound::MOVE_PLAYER_ROT)
+            .f32(1.0)
+            .f32(2.0)
+            .u8(flags)
+            .finish();
         assert!(matches!(decoded(&body), Packet::Unknown));
     }
     for subscriptions in [vec![], vec![0, 0]] {
-        assert!(matches!(decoded(&play::debug_subscription_request(&subscriptions)), Packet::Unknown));
+        assert!(matches!(
+            decoded(&play::debug_subscription_request(&subscriptions)),
+            Packet::Unknown
+        ));
     }
     assert!(matches!(decode(serverbound::PUNCH, &[]), Packet::Unknown));
-    let teleport = PacketWriter::new(serverbound::ACCEPT_TELEPORTATION).varint(1).f64(0.0).f64(0.0).f64(0.0).f32(0.0).f32(0.0).finish();
+    let teleport = PacketWriter::new(serverbound::ACCEPT_TELEPORTATION)
+        .varint(1)
+        .f64(0.0)
+        .f64(0.0)
+        .f64(0.0)
+        .f32(0.0)
+        .f32(0.0)
+        .finish();
     assert!(matches!(decoded(&teleport), Packet::Unknown));
     let recipe = play::place_recipe(256, 1, false);
     assert!(matches!(decoded(&recipe), Packet::Unknown));
@@ -163,29 +236,110 @@ fn raw_only_and_default_fields_are_never_invented() {
 fn malformed_and_non_play_values_fail_closed() {
     assert!(matches!(decode(-1, &[]), Packet::Unknown));
     assert!(matches!(decode(i32::MAX, &[]), Packet::Unknown));
-    assert!(matches!(decode(serverbound::KEEP_ALIVE, &[0; 7]), Packet::Unknown));
-    assert!(matches!(decode(serverbound::CLIENT_TICK_END, &[0]), Packet::Unknown));
-    assert!(matches!(decode(serverbound::RENAME_ITEM, &[1, 255]), Packet::Unknown));
+    assert!(matches!(
+        decode(serverbound::KEEP_ALIVE, &[0; 7]),
+        Packet::Unknown
+    ));
+    assert!(matches!(
+        decode(serverbound::CLIENT_TICK_END, &[0]),
+        Packet::Unknown
+    ));
+    assert!(matches!(
+        decode(serverbound::RENAME_ITEM, &[1, 255]),
+        Packet::Unknown
+    ));
     assert!(encode(&Packet::Unknown).unwrap_err().contains("Unknown"));
-    assert!(encode(&Packet::StatusSStatusRequest).unwrap_err().contains("non-Play"));
-    assert!(encode(&Packet::SChatMessage(java::SChatMessage { message: "hello".to_owned(), timestamp: 0, salt: 0, signature: Some(vec![0; 255]), message_count: 0, acknowledged: vec![0; 3], checksum: 0 })).is_err());
-    assert!(encode(&Packet::SPlayerAbilities(java::SPlayerAbilities { flags: 2, fly_speed: Some(0.05), walk_speed: None })).is_err());
-    assert!(encode(&Packet::SPlayerCommand(java::SPlayerCommand { entity_id: 1, action: java::Action::StartSneaking, jump_boost: 0 })).is_err());
-    assert!(encode(&Packet::SInteract(java::SInteract { entity_id: 1, r_type: 0, target_position: None, hand: Some(0), sneaking: false })).is_err());
+    assert!(
+        encode(&Packet::StatusSStatusRequest)
+            .unwrap_err()
+            .contains("non-Play")
+    );
+    assert!(
+        encode(&Packet::SChatMessage(java::SChatMessage {
+            message: "hello".to_owned(),
+            timestamp: 0,
+            salt: 0,
+            signature: Some(vec![0; 255]),
+            message_count: 0,
+            acknowledged: vec![0; 3],
+            checksum: 0
+        }))
+        .is_err()
+    );
+    assert!(
+        encode(&Packet::SPlayerAbilities(java::SPlayerAbilities {
+            flags: 2,
+            fly_speed: Some(0.05),
+            walk_speed: None
+        }))
+        .is_err()
+    );
+    assert!(
+        encode(&Packet::SPlayerCommand(java::SPlayerCommand {
+            entity_id: 1,
+            action: java::Action::StartSneaking,
+            jump_boost: 0
+        }))
+        .is_err()
+    );
+    assert!(
+        encode(&Packet::SInteract(java::SInteract {
+            entity_id: 1,
+            r_type: 0,
+            target_position: None,
+            hand: Some(0),
+            sneaking: false
+        }))
+        .is_err()
+    );
     assert!(encode(&Packet::SSetHeldItem(java::SSetHeldItem { slot: 32768 })).is_err());
-    assert!(encode(&Packet::SCustomClickAction(java::SCustomClickAction { action_id: "example:action".to_owned(), payload: Some(vec![10, 0, 0]) })).is_err());
-    let invalid_click = PacketWriter::new(serverbound::CUSTOM_CLICK_ACTION).utf("example:action", 32767).unwrap().varint(3).bytes(&[10, 0, 0]).finish();
+    assert!(
+        encode(&Packet::SCustomClickAction(java::SCustomClickAction {
+            action_id: "example:action".to_owned(),
+            payload: Some(vec![10, 0, 0])
+        }))
+        .is_err()
+    );
+    let invalid_click = PacketWriter::new(serverbound::CUSTOM_CLICK_ACTION)
+        .utf("example:action", 32767)
+        .unwrap()
+        .varint(3)
+        .bytes(&[10, 0, 0])
+        .finish();
     assert!(matches!(decoded(&invalid_click), Packet::Unknown));
 }
 
 #[test]
 fn native_id_mapping_preserves_collapsed_and_movement_variants() {
     assert_eq!(packet_id(&NativeServerbound::Ignored), -1);
-    assert_eq!(packet_id(&NativeServerbound::UnreadCommandSuggestion), serverbound::COMMAND_SUGGESTION);
-    assert_eq!(packet_id(&NativeServerbound::CookieResponse), serverbound::COOKIE_RESPONSE);
+    assert_eq!(
+        packet_id(&NativeServerbound::UnreadCommandSuggestion),
+        serverbound::COMMAND_SUGGESTION
+    );
+    assert_eq!(
+        packet_id(&NativeServerbound::CookieResponse),
+        serverbound::COOKIE_RESPONSE
+    );
     assert_eq!(packet_id(&NativeServerbound::Punch), serverbound::PUNCH);
-    for (position, rotation, expected) in [(None, None, serverbound::MOVE_PLAYER_STATUS_ONLY), (Some([0.0; 3]), None, serverbound::MOVE_PLAYER_POS), (None, Some([0.0; 2]), serverbound::MOVE_PLAYER_ROT), (Some([0.0; 3]), Some([0.0; 2]), serverbound::MOVE_PLAYER_POS_ROT)] {
-        assert_eq!(packet_id(&NativeServerbound::MovePlayer(play::MovePlayer { position, rotation, on_ground: true, horizontal_collision: true })), expected);
+    for (position, rotation, expected) in [
+        (None, None, serverbound::MOVE_PLAYER_STATUS_ONLY),
+        (Some([0.0; 3]), None, serverbound::MOVE_PLAYER_POS),
+        (None, Some([0.0; 2]), serverbound::MOVE_PLAYER_ROT),
+        (
+            Some([0.0; 3]),
+            Some([0.0; 2]),
+            serverbound::MOVE_PLAYER_POS_ROT,
+        ),
+    ] {
+        assert_eq!(
+            packet_id(&NativeServerbound::MovePlayer(play::MovePlayer {
+                position,
+                rotation,
+                on_ground: true,
+                horizontal_collision: true
+            })),
+            expected
+        );
     }
     assert!(fields::write_creative_item("{id:'minecraft:stone',count:1}").is_ok());
 }

@@ -25,8 +25,8 @@ use crate::plugin::bridge::{
     CommandExecutionRequest, CommandSuggestionRequest, PlayerEquipSlot, PluginClient,
 };
 use crate::plugin::dynamic_event::{InteractActionKind, PluginEvent};
-use crate::plugin::java_packets::{clientbound, dynamic, serverbound};
 use crate::plugin::host_item_stack::item_registry_key;
+use crate::plugin::java_packets::{clientbound, dynamic, serverbound};
 use crate::plugin::state::{
     HostAction, OpSnapshot, PlayerSnapshot, SenderOrigin, SenderSnapshot, ServerSnapshot,
 };
@@ -1840,7 +1840,6 @@ fn decode_custom_payload_body(body: &[u8]) -> Option<(String, Vec<u8>)> {
 fn serverbound_packet_id(packet: &Serverbound) -> i32 {
     serverbound::packet_id(packet)
 }
-
 
 #[cfg(test)]
 mod tests {
