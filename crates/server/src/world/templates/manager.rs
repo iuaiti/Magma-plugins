@@ -17,7 +17,25 @@ use crate::log;
 pub struct TemplateManager {
     generated: PathBuf,
     pack_files: HashMap<String, Vec<u8>>,
-    cache: HashMap<String, Option<StructureTemplate>>,
+    cache: HashMap<String, Option<Loaded>>,
+}
+
+pub struct Loaded {
+    pub size: [i32; 3],
+    pub author: String,
+    template: Arc<worldgen::Template>,
+}
+
+impl Loaded {
+    fn new(template: StructureTemplate) -> Loaded {
+        let compact = worldgen::Template::new(template.size, template.palettes, template.entities);
+        Loaded { size: template.size, author: template.author, template: Arc::new(compact) }
+    }
+
+    pub fn structure(&self) -> StructureTemplate {
+        let (palettes, entities) = self.template.parts();
+        StructureTemplate { size: self.size, palettes, entities, author: self.author.clone() }
+    }
 }
 
 #[derive(Clone)]
@@ -42,10 +60,6 @@ impl SharedTemplates {
     }
 }
 
-fn for_worldgen(template: &StructureTemplate) -> worldgen::Template {
-    worldgen::Template::new(template.size, template.palettes.clone(), template.entities.clone())
-}
-
 impl TemplateManager {
     pub fn set_pack_files(&mut self, files: HashMap<String, Vec<u8>>) {
         self.pack_files = files;
@@ -53,11 +67,11 @@ impl TemplateManager {
         worldgen::forget_all();
     }
 
-    fn worldgen_template(&mut self, id: &str) -> worldgen::Template {
-        self.get(id).map(for_worldgen).unwrap_or_default()
+    fn worldgen_template(&mut self, id: &str) -> Arc<worldgen::Template> {
+        self.get(id).map(|loaded| Arc::clone(&loaded.template)).unwrap_or_default()
     }
 
-    pub fn get(&mut self, id: &str) -> Option<&StructureTemplate> {
+    pub fn get(&mut self, id: &str) -> Option<&Loaded> {
         if !self.cache.contains_key(id) {
             let loaded = self.load(id);
             self.cache.insert(id.to_owned(), loaded);
@@ -67,13 +81,15 @@ impl TemplateManager {
 
     pub fn store(&mut self, id: &str, template: StructureTemplate) {
         worldgen::forget(id);
-        self.cache.insert(id.to_owned(), Some(template));
+        self.cache.insert(id.to_owned(), Some(Loaded::new(template)));
     }
 
     pub fn set_entities(&mut self, id: &str, entities: Vec<TemplateEntity>) {
         worldgen::forget(id);
-        if let Some(Some(template)) = self.cache.get_mut(id) {
+        if let Some(Some(loaded)) = self.cache.get_mut(id) {
+            let mut template = loaded.structure();
             template.entities = entities;
+            *loaded = Loaded::new(template);
         }
     }
 
@@ -98,7 +114,7 @@ impl TemplateManager {
         let Some(file) = structure_file(&self.generated, id) else {
             return false;
         };
-        match write_template(&file, template) {
+        match write_template(&file, &template.structure()) {
             Ok(()) => true,
             Err(error) => {
                 log::warn(&format!("Failed to save structure file {id} to {}\n{error}", file.display()));
@@ -107,8 +123,8 @@ impl TemplateManager {
         }
     }
 
-    fn load(&self, id: &str) -> Option<StructureTemplate> {
-        self.load_generated(id).or_else(|| self.load_pack(id))
+    fn load(&self, id: &str) -> Option<Loaded> {
+        self.load_generated(id).or_else(|| self.load_pack(id)).map(Loaded::new)
     }
 
     fn load_generated(&self, id: &str) -> Option<StructureTemplate> {

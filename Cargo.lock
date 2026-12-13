@@ -584,6 +584,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "calcite-reparse"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "calcite-server"
 version = "0.1.0"
 dependencies = [
@@ -614,6 +621,7 @@ dependencies = [
  "calcite-random",
  "calcite-recipes",
  "calcite-registries",
+ "calcite-reparse",
  "calcite-snbt",
  "calcite-structures",
  "calcite-vanilla",
@@ -628,7 +636,6 @@ dependencies = [
  "gethostname",
  "getrandom 0.4.3",
  "hmac",
- "httparse",
  "jiff",
  "mimalloc",
  "pbkdf2",

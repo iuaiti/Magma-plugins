@@ -55,7 +55,6 @@ aes.workspace = true
 cbc.workspace = true
 hmac.workspace = true
 pbkdf2.workspace = true
-httparse.workspace = true
 flate2.workspace = true
 fancy-regex.workspace = true
 wasmtime.workspace = true
@@ -70,6 +69,7 @@ gui = ["dep:eframe", "dep:winit", "dep:calcite-console"]
 rustix.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+calcite-reparse.workspace = true
 windows.workspace = true
 windows-registry.workspace = true
 gethostname.workspace = true

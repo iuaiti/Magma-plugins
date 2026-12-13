@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
+use calcite_protocol::connection_details::{KEY_ID, MalformedQuery, query_property};
 use socket2::{Domain, Protocol, Socket, Type};
 use tokio::net::TcpListener;
 
@@ -50,7 +51,7 @@ pub struct NetworkState {
     pub live: Arc<LiveFlags>,
     pub online_mode: bool,
     pub prevent_proxy_connections: bool,
-    pub allowed_connection_ids: Vec<String>,
+    pub allowed_connection_ids: Option<Vec<String>>,
     pub legacy_status: bool,
     pub keys: ServerKeys,
     pub compression_threshold: Option<usize>,
@@ -63,6 +64,18 @@ pub struct NetworkState {
     pub open: Arc<AtomicUsize>,
     pub notifier: crate::management::Notifier,
     pub velocity: Option<VelocityConfig>,
+}
+
+impl NetworkState {
+    pub fn accepts_connection(&self, host: Option<&str>) -> Result<bool, MalformedQuery> {
+        let Some(allowed) = &self.allowed_connection_ids else {
+            return Ok(true);
+        };
+        let Some(host) = host else {
+            return Ok(false);
+        };
+        Ok(query_property(host, KEY_ID)?.is_some_and(|id| allowed.contains(&id)))
+    }
 }
 
 pub async fn accept(listener: TcpListener, state: Arc<NetworkState>) {

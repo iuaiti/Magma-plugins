@@ -5,6 +5,7 @@ mod books;
 mod catalysts;
 mod dolphins;
 mod debug_entities;
+mod player_triggers;
 mod sculk;
 mod sculk_drops;
 mod vibrations;
@@ -191,6 +192,9 @@ mod grass_ladders;
 mod seat_enchants;
 mod shutdown_riders;
 mod mount_knockback;
+mod dragon_jabs;
+mod flowing_moisture;
+mod connection_ids;
 mod adventure_predicates;
 mod block_hits;
 mod special_breaks;
@@ -2186,6 +2190,42 @@ const GROUPS: &[Group] = &[
         },
     },
     Group {
+        name: dragon_jabs::GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            dragon_jabs::compare(vanilla, ours)
+        },
+    },
+    Group {
+        name: flowing_moisture::GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[players::OPERATOR],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            flowing_moisture::compare(vanilla, ours)
+        },
+    },
+    Group {
+        name: connection_ids::LISTED_GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            connection_ids::compare(vanilla, ours)
+        },
+    },
+    Group {
+        name: connection_ids::SEPARATORS_GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            connection_ids::compare(vanilla, ours)
+        },
+    },
+    Group {
         name: "villager-life",
         mode: Mode::Offline,
         whitelisted: &[players::OPERATOR],
@@ -2941,6 +2981,15 @@ const GROUPS: &[Group] = &[
         run: |pair| {
             let (vanilla, ours) = pair.addresses();
             puffer_stings::compare(vanilla, ours)
+        },
+    },
+    Group {
+        name: player_triggers::GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[players::OPERATOR],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            player_triggers::compare(vanilla, ours)
         },
     },
     Group {
@@ -4290,6 +4339,15 @@ const GROUPS: &[Group] = &[
         run: |pair| {
             let (vanilla, ours) = pair.addresses();
             copper_golems::compare(vanilla, ours)
+        },
+    },
+    Group {
+        name: copper_golems::SPLIT_GROUP,
+        mode: Mode::Offline,
+        whitelisted: &[players::OPERATOR],
+        run: |pair| {
+            let (vanilla, ours) = pair.addresses();
+            copper_golems::compare_splits(vanilla, ours)
         },
     },
     Group {

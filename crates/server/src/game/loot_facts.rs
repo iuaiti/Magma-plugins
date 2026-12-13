@@ -127,7 +127,7 @@ impl Game {
     pub(super) fn facts_to_depth(&self, target: Target, depth: u8) -> Option<EntityFacts> {
         let mut facts = self.own_facts(target)?;
         if calcite_loot::loot_reads().lightning {
-            facts.lightning = self.lightning_facts(target, depth.saturating_sub(1)).map(Box::new);
+            facts.lightning = self.lightning_facts(target, depth.checked_sub(1)).map(Box::new);
         }
         self.relations(target, depth).attach(&mut facts);
         Some(facts)
@@ -191,13 +191,16 @@ impl Game {
         wanted.then(|| Box::new(self.own_parts(level, id)))
     }
 
-    fn lightning_facts(&self, target: Target, depth: u8) -> Option<LightningFacts> {
+    fn lightning_facts(&self, target: Target, below: Option<u8>) -> Option<LightningFacts> {
         let Target::Entity(level, id) = target else {
             return None;
         };
         let store = &self.entities[level];
         let (fire, hit) = super::entities::lightning::bolt_record(store.get(id)?)?;
-        let struck = hit.iter().filter_map(|member| self.facts_to_depth(Target::of(level, *member), depth)).collect();
+        let struck = match below {
+            Some(below) => hit.iter().filter_map(|member| self.facts_to_depth(Target::of(level, *member), below)).collect(),
+            None => Vec::new(),
+        };
         Some(LightningFacts { fire, struck })
     }
 

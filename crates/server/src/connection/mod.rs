@@ -28,6 +28,7 @@ use crate::outbox::Outbox;
 use login::LoginState;
 
 const RATE_PERIOD: std::time::Duration = std::time::Duration::from_secs(1);
+const KEPT_OUT_CAPACITY: usize = 64 * 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Flow {
@@ -142,8 +143,10 @@ impl Connection<'_> {
                     deadline = Instant::now() + crate::clock::real(self.state.read_timeout);
                     if first_read {
                         first_read = false;
-                        if let Some(reply) = self.legacy_reply(&buffer) {
-                            let _ = stream.write_all(&reply).await;
+                        if let Some(answer) = self.legacy_reply(&buffer) {
+                            if let Some(reply) = answer {
+                                let _ = stream.write_all(&reply).await;
+                            }
                             return closed_by_client();
                         }
                     }
@@ -173,6 +176,7 @@ impl Connection<'_> {
                     return internal_exception(crate::log::connection_reset());
                 }
                 self.out.clear();
+                self.out.shrink_to(KEPT_OUT_CAPACITY);
             }
             if flow == Flow::Close {
                 return self.closed_by.take().unwrap_or_else(closed_by_client);
@@ -180,15 +184,23 @@ impl Connection<'_> {
         }
     }
 
-    fn legacy_reply(&self, buffer: &[u8]) -> Option<Vec<u8>> {
+    fn legacy_reply(&self, buffer: &[u8]) -> Option<Option<Vec<u8>>> {
         if !self.state.live.replies_to_status() || !self.state.legacy_status {
             return None;
         }
+        let ping = legacy::detect(buffer)?;
+        let host = match &ping {
+            LegacyPing::Since1_4(Some(host)) => Some(host.as_str()),
+            _ => None,
+        };
+        if !self.state.accepts_connection(host).ok()? {
+            return Some(None);
+        }
         let replies = self.state.replies.current();
-        Some(match legacy::detect(buffer)? {
+        Some(Some(match ping {
             LegacyPing::Before1_3 => replies.legacy_before_1_3.clone(),
-            LegacyPing::Since1_4 => replies.legacy_since_1_4.clone(),
-        })
+            LegacyPing::Since1_4(_) => replies.legacy_since_1_4.clone(),
+        }))
     }
 
     fn receive_frames(&mut self, buffer: &mut Vec<u8>) -> Flow {

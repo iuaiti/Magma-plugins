@@ -199,6 +199,7 @@ impl Game {
         self.unload_plugins();
         log::info("Saving players");
         self.no_save = false;
+        self.add_all_worldgen_entities();
         self.save_all(true, true);
         self.disconnect_for_shutdown();
         log::info("Saving worlds");

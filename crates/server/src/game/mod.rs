@@ -195,7 +195,6 @@ use crate::world::saved_reads::{MINECRAFT, load_saved, read_saved};
 
 const CLOSED_CHANNEL: &str = "io.netty.channel.StacklessClosedChannelException";
 use boss_bars::BossBars;
-use commands::CommandSource;
 use configuration::{ConfigurationListener, Joining};
 use login::LoginListener;
 use play::PlayListener;
@@ -213,6 +212,7 @@ pub fn generation_hooks() -> crate::world::GenerationHooks {
         finalize: entities::finalize_structure_entity,
         create: entities::create_structure_entity,
         spawn_original: spawning::spawn_original_mobs,
+        spawn_debug: spawning::spawn_debug_entities,
     }
 }
 pub(crate) use commands::{check_loot_path, copy_custom_data, stored_number};
@@ -282,7 +282,7 @@ pub struct Game {
     ticks_until_autosave: i32,
     stopping: bool,
     no_save: bool,
-    console_input: Vec<(String, CommandSource)>,
+    console_input: Vec<String>,
     command_output: command_blocks::CommandOutput,
     trace: std::cell::RefCell<Option<commands::Tracer>>,
     profiles: profile_resolver::ProfileResolver,

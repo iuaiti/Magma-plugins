@@ -69,6 +69,8 @@ use crate::log::MAIN_THREAD;
 const GAME_TEST_MAIN: &str = "gametest";
 
 fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    let _ = rustix::thread::disable_transparent_huge_pages(true);
     clock::read_speed();
     log_file::open(SystemTime::now());
     crash_details::install();

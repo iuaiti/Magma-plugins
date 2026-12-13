@@ -1,13 +1,22 @@
 mod bonus;
+mod corner_constraints;
 mod crash;
+mod debug_world;
 mod folders;
+mod frozen_debug;
 mod game_test_server;
 #[path = "../common/keystore.rs"]
 mod keystore;
 mod launch;
+mod links;
 mod old_lists;
+mod oversized_chunks;
 mod registries;
 mod startup;
+mod state_providers;
+mod structure_refs;
+mod unfinished_starts;
+mod unloaded_pieces;
 #[path = "../network_parity/regions.rs"]
 mod regions;
 #[path = "../network_parity/saved.rs"]

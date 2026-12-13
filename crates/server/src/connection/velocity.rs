@@ -462,7 +462,7 @@ mod tests {
                 }),
                 online_mode: false,
                 prevent_proxy_connections: false,
-                allowed_connection_ids: Vec::new(),
+                allowed_connection_ids: None,
                 legacy_status: false,
                 keys: ServerKeys::new(properties.key_rotation_period_seconds),
                 compression_threshold: None,

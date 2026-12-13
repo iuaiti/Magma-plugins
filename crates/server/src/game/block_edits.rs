@@ -55,6 +55,7 @@ impl Game {
         let placed = world.levels[level].place_jigsaw(&request, &arrivals);
         let joined = arrivals.joined();
         self.admit_placed(level, joined);
+        self.add_worldgen_entities(level);
         self.send_level_events(level);
         if let Ok(Err(thrown)) = placed {
             self.fail_generate(id, &format!("{}: {}", thrown.class, thrown.message));
