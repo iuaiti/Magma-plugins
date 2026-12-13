@@ -6,9 +6,9 @@ use calcite_data::game_rule_ids::SEND_COMMAND_FEEDBACK;
 use calcite_items::ItemStack;
 use calcite_nbt::Tag;
 use calcite_protocol::play::{self, ItemAction, PlayerAction, Serverbound};
-use calcite_protocol::{PacketWriter, Reader, plain_text};
 #[cfg(test)]
 use calcite_protocol::write_utf;
+use calcite_protocol::{PacketWriter, Reader, plain_text};
 
 use super::chat::PlayerChatMessage;
 use super::commands::{
