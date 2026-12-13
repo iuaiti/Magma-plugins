@@ -2695,7 +2695,10 @@ mod tests {
         let PluginEvent::PacketReceived { custom_payload, .. } = &recv_evt else {
             panic!("expected PacketReceived");
         };
-        assert!(custom_payload.is_none());
+        assert!(
+            custom_payload.is_some(),
+            "unknown must preserve the typed packet"
+        );
 
         let built_recv_unknown = recv_evt.build_typed(store.data_mut());
         let Event::PacketReceivedEvent(recv_unknown_data) = built_recv_unknown else {

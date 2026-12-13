@@ -76,7 +76,7 @@ fn all_frozen_play_cases_encode_project_and_redecode_natively() {
         Packet::SPlayPingRequest(java::SPlayPingRequest { payload: i64::MAX }),
         Packet::SPlaceRecipe(java::SPlaceRecipe { container_id: 255, recipe_display_id: 600, use_max_items: true }),
         Packet::SPlayerAbilities(java::SPlayerAbilities { flags: 0x82, fly_speed: None, walk_speed: None }),
-        Packet::SPlayerAction(java::SPlayerAction { status: 9, position: (-1, -64, 1), face: 5, sequence: 999 }),
+        Packet::SPlayerAction(java::SPlayerAction { status: 8, position: (-1, -64, 1), face: 5, sequence: 999 }),
         Packet::SPlayerCommand(java::SPlayerCommand { entity_id: 300, action: java::Action::StartFlyingElytra, jump_boost: 6 }),
         Packet::SSetPlayerGround(java::SSetPlayerGround { on_ground: true }),
         Packet::SPlayerInput(java::SPlayerInput { input: 0xff }),

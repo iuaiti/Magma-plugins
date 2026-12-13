@@ -3136,6 +3136,25 @@ mod tests {
                 HostQuery::PlayerGetServerAddress(7) => {
                     HostReply::String("play.example.com:25565".to_owned())
                 }
+                HostQuery::PlayerSendRawPacket { conn_id: 7, bytes } => {
+                    let mut reader = calcite_protocol::Reader::new(&bytes);
+                    let id = reader.varint().expect("packet ID");
+                    match super::super::java_packets::clientbound::decode(id, reader.rest()) {
+                        JavaPacket::CCustomPayload(payload) => {
+                            log.push(format!(
+                                "payload:{}:{}",
+                                payload.channel,
+                                payload.data.len()
+                            ));
+                        }
+                        JavaPacket::CKeepAlive(_) => log.push("raw:keep-alive".to_owned()),
+                        JavaPacket::CRemoveEntities(_) => {
+                            log.push("raw:remove-entities".to_owned())
+                        }
+                        other => panic!("unexpected packet: {other:?}"),
+                    }
+                    HostReply::Unit
+                }
                 HostQuery::PlayerSendCustomPayload {
                     conn_id: 7,
                     channel,
