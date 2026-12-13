@@ -151,6 +151,8 @@ pub enum Event {
     Play {
         id: ConnectionId,
         packet: play::Serverbound,
+        /// The complete unframed body, captured while PacketReceivedEvent is subscribed.
+        raw_packet: Option<Vec<u8>>,
     },
     Closed {
         id: ConnectionId,

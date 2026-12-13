@@ -31,6 +31,7 @@ use crate::plugin::bindings::generated::pumpkin::plugin::{
 use crate::plugin::host_gui::{screen_from_id, screen_wit_name};
 use crate::plugin::host_server::{game_mode_from_u8, game_mode_to_u8};
 use crate::plugin::host_text::PluginText;
+use crate::plugin::java_packets::dynamic;
 use crate::plugin::state::{PlayerSnapshot, PluginState};
 
 pub(crate) type HandleEventTypedFunc = TypedFunc<(u32, Resource<Server>, Event), (Event,)>;
@@ -197,6 +198,7 @@ pub enum PluginEvent {
     },
     PacketReceived {
         player: PlayerSnapshot,
+        packet: JavaServerboundPacket,
         packet_id: i32,
         raw_payload: Vec<u8>,
         custom_payload: Option<(String, Vec<u8>)>,
@@ -204,6 +206,7 @@ pub enum PluginEvent {
     },
     PacketSent {
         player: PlayerSnapshot,
+        packet: JavaClientboundPacket,
         packet_id: i32,
         raw_payload: Vec<u8>,
         custom_payload: Option<(String, Vec<u8>)>,
@@ -607,20 +610,16 @@ impl PluginEvent {
             }),
             Self::PacketReceived {
                 player,
+                packet,
                 packet_id,
                 raw_payload,
                 custom_payload,
                 cancelled,
             } => Event::PacketReceivedEvent(PacketReceivedEventData {
                 player: state.push_player(player.clone()),
-                packet: match custom_payload {
-                    Some((channel, data)) => ServerboundPacket::Java(
-                        JavaServerboundPacket::SCustomPayload(SCustomPayload {
-                            channel: channel.clone(),
-                            data: data.clone(),
-                        }),
-                    ),
-                    None => ServerboundPacket::Unknown,
+                packet: match serverbound_packet(packet, custom_payload) {
+                    JavaServerboundPacket::Unknown => ServerboundPacket::Unknown,
+                    packet => ServerboundPacket::Java(packet),
                 },
                 packet_id: *packet_id,
                 raw_payload: raw_payload.clone(),
@@ -628,20 +627,16 @@ impl PluginEvent {
             }),
             Self::PacketSent {
                 player,
+                packet,
                 packet_id,
                 raw_payload,
                 custom_payload,
                 cancelled,
             } => Event::PacketSentEvent(PacketSentEventData {
                 player: state.push_player(player.clone()),
-                packet: match custom_payload {
-                    Some((channel, data)) => ClientboundPacket::Java(
-                        JavaClientboundPacket::CCustomPayload(CCustomPayload {
-                            channel: channel.clone(),
-                            data: data.clone(),
-                        }),
-                    ),
-                    None => ClientboundPacket::Unknown,
+                packet: match clientbound_packet(packet, custom_payload) {
+                    JavaClientboundPacket::Unknown => ClientboundPacket::Unknown,
+                    packet => ClientboundPacket::Java(packet),
                 },
                 packet_id: *packet_id,
                 raw_payload: raw_payload.clone(),
@@ -927,6 +922,8 @@ impl PluginEvent {
             }
             (
                 Self::PacketReceived {
+                    packet,
+                    packet_id,
                     raw_payload,
                     custom_payload,
                     cancelled,
@@ -937,17 +934,17 @@ impl PluginEvent {
                 let _ = state.players.remove(ev.player.rep());
                 if apply_changes {
                     *cancelled = ev.cancelled;
+                    *packet_id = ev.packet_id;
                     *raw_payload = ev.raw_payload;
-                    *custom_payload = match ev.packet {
-                        ServerboundPacket::Java(JavaServerboundPacket::SCustomPayload(p)) => {
-                            Some((p.channel, p.data))
-                        }
-                        _ => None,
-                    };
+                    if let ServerboundPacket::Java(updated) = ev.packet {
+                        apply_serverbound_packet(packet, custom_payload, updated);
+                    }
                 }
             }
             (
                 Self::PacketSent {
+                    packet,
+                    packet_id,
                     raw_payload,
                     custom_payload,
                     cancelled,
@@ -958,18 +955,81 @@ impl PluginEvent {
                 let _ = state.players.remove(ev.player.rep());
                 if apply_changes {
                     *cancelled = ev.cancelled;
+                    *packet_id = ev.packet_id;
                     *raw_payload = ev.raw_payload;
-                    *custom_payload = match ev.packet {
-                        ClientboundPacket::Java(JavaClientboundPacket::CCustomPayload(p)) => {
-                            Some((p.channel, p.data))
-                        }
-                        _ => None,
-                    };
+                    if let ClientboundPacket::Java(updated) = ev.packet {
+                        apply_clientbound_packet(packet, custom_payload, updated);
+                    }
                 }
             }
             _ => {}
         }
     }
+}
+
+
+fn serverbound_packet(
+    packet: &JavaServerboundPacket,
+    custom_payload: &Option<(String, Vec<u8>)>,
+) -> JavaServerboundPacket {
+    match (packet, custom_payload) {
+        (JavaServerboundPacket::Unknown, Some((channel, data))) => {
+            JavaServerboundPacket::SCustomPayload(SCustomPayload {
+                channel: channel.clone(),
+                data: data.clone(),
+            })
+        }
+        _ => packet.clone(),
+    }
+}
+
+fn apply_serverbound_packet(
+    packet: &mut JavaServerboundPacket,
+    custom_payload: &mut Option<(String, Vec<u8>)>,
+    updated: JavaServerboundPacket,
+) {
+    if matches!(updated, JavaServerboundPacket::Unknown) {
+        return;
+    }
+    *custom_payload = match &updated {
+        JavaServerboundPacket::SCustomPayload(payload) => {
+            Some((payload.channel.clone(), payload.data.clone()))
+        }
+        _ => None,
+    };
+    *packet = updated;
+}
+
+fn clientbound_packet(
+    packet: &JavaClientboundPacket,
+    custom_payload: &Option<(String, Vec<u8>)>,
+) -> JavaClientboundPacket {
+    match (packet, custom_payload) {
+        (JavaClientboundPacket::Unknown, Some((channel, data))) => {
+            JavaClientboundPacket::CCustomPayload(CCustomPayload {
+                channel: channel.clone(),
+                data: data.clone(),
+            })
+        }
+        _ => packet.clone(),
+    }
+}
+
+fn apply_clientbound_packet(
+    packet: &mut JavaClientboundPacket,
+    custom_payload: &mut Option<(String, Vec<u8>)>,
+    updated: JavaClientboundPacket,
+) {
+    if matches!(updated, JavaClientboundPacket::Unknown) {
+        return;
+    }
+    *custom_payload = match &updated {
+        JavaClientboundPacket::CCustomPayload(payload) => {
+            Some((payload.channel.clone(), payload.data.clone()))
+        }
+        _ => None,
+    };
+    *packet = updated;
 }
 
 fn interact_action_wit(action: InteractActionKind) -> InteractAction {
@@ -1469,37 +1529,38 @@ fn build_dynamic_event_val(
             player,
             packet_id,
             raw_payload,
-            custom_payload,
             cancelled,
+            ..
         }
         | PluginEvent::PacketSent {
             player,
             packet_id,
             raw_payload,
-            custom_payload,
             cancelled,
+            ..
         } => {
-            let payload_case = if matches!(event, PluginEvent::PacketReceived { .. }) {
-                "s-custom-payload"
-            } else {
-                "c-custom-payload"
-            };
-            let packet_val = match custom_payload {
-                Some((channel, data)) => Val::Variant(
-                    "java".to_owned(),
-                    Some(Box::new(Val::Variant(
-                        payload_case.to_owned(),
-                        Some(Box::new(Val::Record(vec![
-                            ("channel".to_owned(), Val::String(channel.clone())),
-                            ("data".to_owned(), u8_list_val(data)),
-                        ]))),
-                    ))),
-                ),
-                None => Val::Variant("unknown".to_owned(), None),
+            let packet = match event {
+                PluginEvent::PacketReceived {
+                    packet,
+                    custom_payload,
+                    ..
+                } => dynamic::serverbound_to_val(&serverbound_packet(packet, custom_payload)),
+                PluginEvent::PacketSent {
+                    packet,
+                    custom_payload,
+                    ..
+                } => dynamic::clientbound_to_val(&clientbound_packet(packet, custom_payload)),
+                _ => unreachable!(),
             };
             Val::Record(vec![
                 ("player".to_owned(), push_player_val(store, player)?),
-                ("packet".to_owned(), packet_val),
+                (
+                    "packet".to_owned(),
+                    match packet {
+                        Val::Variant(name, None) if name == "unknown" => Val::Variant(name, None),
+                        packet => Val::Variant("java".to_owned(), Some(Box::new(packet))),
+                    },
+                ),
                 ("packet-id".to_owned(), Val::S32(*packet_id)),
                 ("raw-payload".to_owned(), u8_list_val(raw_payload)),
                 ("cancelled".to_owned(), Val::Bool(*cancelled)),
@@ -1636,110 +1697,44 @@ fn take_u8_list(val: Val, store: &mut Store<PluginState>) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-enum PacketPayloadUpdate {
-    Unchanged,
-    Clear,
-    Custom(String, Vec<u8>),
-}
-
-fn take_packet_custom_payload(
-    val: Val,
-    expected_payload_case: &str,
-    store: &mut Store<PluginState>,
-) -> PacketPayloadUpdate {
-    let Val::Variant(outer_case, outer_payload) = val else {
-        drop_val_resources(val, store);
-        return PacketPayloadUpdate::Unchanged;
-    };
-    match outer_case.as_str() {
-        "unknown" | "bedrock" => {
-            if let Some(inner) = outer_payload {
-                drop_val_resources(*inner, store);
-            }
-            PacketPayloadUpdate::Clear
-        }
-        "java" => {
-            let Some(inner) = outer_payload else {
-                return PacketPayloadUpdate::Unchanged;
-            };
-            let Val::Variant(inner_case, inner_payload) = *inner else {
-                drop_val_resources(*inner, store);
-                return PacketPayloadUpdate::Unchanged;
-            };
-            if inner_case != expected_payload_case {
-                if let Some(payload) = inner_payload {
-                    drop_val_resources(*payload, store);
-                }
-                return PacketPayloadUpdate::Clear;
-            }
-            let Some(rec) = inner_payload else {
-                return PacketPayloadUpdate::Unchanged;
-            };
-            let Val::Record(fields) = *rec else {
-                drop_val_resources(*rec, store);
-                return PacketPayloadUpdate::Unchanged;
-            };
-            let mut channel = None;
-            let mut data = None;
-            for (k, v) in fields {
-                match k.as_str() {
-                    "channel" => {
-                        if let Val::String(s) = v {
-                            channel = Some(s);
-                        } else {
-                            drop_val_resources(v, store);
-                        }
-                    }
-                    "data" => {
-                        if let Some(bytes) = take_u8_list(v, store) {
-                            data = Some(bytes);
-                        }
-                    }
-                    _ => drop_val_resources(v, store),
-                }
-            }
-            match (channel, data) {
-                (Some(ch), Some(bytes)) => PacketPayloadUpdate::Custom(ch, bytes),
-                _ => PacketPayloadUpdate::Unchanged,
-            }
-        }
-        _ => {
-            if let Some(inner) = outer_payload {
-                drop_val_resources(*inner, store);
-            }
-            PacketPayloadUpdate::Unchanged
-        }
-    }
-}
-
 fn apply_packet_dynamic_result(
     fields: Vec<(String, Val)>,
-    expected_payload_case: &str,
+    packet_id: &mut i32,
     raw_payload: &mut Vec<u8>,
-    custom_payload: &mut Option<(String, Vec<u8>)>,
     cancelled: &mut bool,
     store: &mut Store<PluginState>,
+    mut update_packet: impl FnMut(&Val),
 ) {
-    for (k, v) in fields {
-        match k.as_str() {
-            "packet" => match take_packet_custom_payload(v, expected_payload_case, store) {
-                PacketPayloadUpdate::Unchanged => {}
-                PacketPayloadUpdate::Clear => *custom_payload = None,
-                PacketPayloadUpdate::Custom(ch, bytes) => *custom_payload = Some((ch, bytes)),
-            },
+    for (name, value) in fields {
+        match name.as_str() {
+            "packet-id" => {
+                if let Val::S32(value) = value {
+                    *packet_id = value;
+                } else {
+                    drop_val_resources(value, store);
+                }
+            }
+            "packet" => {
+                if let Val::Variant(name, Some(packet)) = &value
+                    && name == "java"
+                {
+                    update_packet(packet);
+                }
+                drop_val_resources(value, store);
+            }
             "raw-payload" => {
-                if let Some(bytes) = take_u8_list(v, store) {
+                if let Some(bytes) = take_u8_list(value, store) {
                     *raw_payload = bytes;
                 }
             }
             "cancelled" => {
-                if let Val::Bool(c) = v {
-                    *cancelled = c;
+                if let Val::Bool(value) = value {
+                    *cancelled = value;
                 } else {
-                    drop_val_resources(v, store);
+                    drop_val_resources(value, store);
                 }
             }
-            _ => drop_val_resources(v, store),
+            _ => drop_val_resources(value, store),
         }
     }
 }
@@ -2013,30 +2008,42 @@ fn apply_dynamic_result(
             }
         }
         PluginEvent::PacketReceived {
+            packet,
+            packet_id,
             raw_payload,
             custom_payload,
             cancelled,
             ..
         } => apply_packet_dynamic_result(
             fields,
-            "s-custom-payload",
+            packet_id,
             raw_payload,
-            custom_payload,
             cancelled,
             store,
+            |value| {
+                if let Some(updated) = dynamic::serverbound_from_val(value) {
+                    apply_serverbound_packet(packet, custom_payload, updated);
+                }
+            },
         ),
         PluginEvent::PacketSent {
+            packet,
+            packet_id,
             raw_payload,
             custom_payload,
             cancelled,
             ..
         } => apply_packet_dynamic_result(
             fields,
-            "c-custom-payload",
+            packet_id,
             raw_payload,
-            custom_payload,
             cancelled,
             store,
+            |value| {
+                if let Some(updated) = dynamic::clientbound_from_val(value) {
+                    apply_clientbound_packet(packet, custom_payload, updated);
+                }
+            },
         ),
         PluginEvent::InventoryClick { cancelled, .. }
         | PluginEvent::InventoryOpen { cancelled, .. }
@@ -2601,6 +2608,10 @@ mod tests {
         // PacketReceived roundtrip (typed + dynamic)
         let mut recv_evt = PluginEvent::PacketReceived {
             player: test_player("Alice"),
+            packet: JavaServerboundPacket::SCustomPayload(SCustomPayload {
+                channel: "minecraft:brand".to_owned(),
+                data: vec![1, 2],
+            }),
             packet_id: 21,
             raw_payload: vec![10, 20],
             custom_payload: Some(("minecraft:brand".to_owned(), vec![1, 2])),
@@ -2805,6 +2816,10 @@ mod tests {
         // PacketSent roundtrip (typed + dynamic)
         let mut sent_evt = PluginEvent::PacketSent {
             player: test_player("Bob"),
+            packet: JavaClientboundPacket::CCustomPayload(CCustomPayload {
+                channel: "voicechat:audio".to_owned(),
+                data: vec![3, 4],
+            }),
             packet_id: 25,
             raw_payload: vec![30, 40],
             custom_payload: Some(("voicechat:audio".to_owned(), vec![3, 4])),

@@ -1,6 +1,7 @@
 pub(crate) mod bindings;
 pub mod bridge;
 pub mod dynamic_event;
+pub(crate) mod java_packets;
 #[deny(clippy::all)]
 mod host_block_entity;
 mod host_boss_bar;
@@ -504,6 +505,7 @@ impl PluginHost {
         host_block_entity::register_block_entity(&mut linker)?;
         host_display::register_display(&mut linker)?;
         host_player::register_player(&mut linker)?;
+        java_packets::dynamic::register_send_packet(&mut linker)?;
         host_scoreboard::register_scoreboard(&mut linker)?;
         host_boss_bar::register_boss_bar(&mut linker)?;
         host_item_stack::register_item_stack(&mut linker)?;

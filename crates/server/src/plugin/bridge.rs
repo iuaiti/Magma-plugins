@@ -1354,6 +1354,10 @@ pub enum HostQuery {
         channel: String,
         data: Vec<u8>,
     },
+    PlayerSendRawPacket {
+        conn_id: ConnectionId,
+        bytes: Vec<u8>,
+    },
     SpawnEntity {
         level: usize,
         entity_type: String,

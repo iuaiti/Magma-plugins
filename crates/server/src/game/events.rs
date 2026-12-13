@@ -37,7 +37,7 @@ impl Game {
         if matches!(event, Event::ProfileFetched { .. } | Event::ProfileNamed { .. }) {
             return true;
         }
-        let Event::Play { id, packet } = event else {
+        let Event::Play { id, packet, .. } = event else {
             return false;
         };
         let playing = self.peers.get(id).is_some_and(|peer| matches!(peer.listener, Listener::Play(_)));
@@ -129,8 +129,8 @@ impl Game {
                     Reply::Join(joining) => self.join(id, *joining, now),
                 }
             }
-            Event::Play { id, mut packet } => {
-                if self.intercept_plugin_play_packet(id, &mut packet) {
+            Event::Play { id, mut packet, raw_packet } => {
+                if self.intercept_plugin_play_packet(id, &mut packet, raw_packet.as_deref()) {
                     return;
                 }
                 self.sync_vehicle_movement(id);

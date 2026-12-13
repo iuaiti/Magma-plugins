@@ -3223,6 +3223,18 @@ impl Game {
                 self.open_plugin_gui(conn_id, GuiBacking::Virtual(gui_id));
                 HostReply::Unit
             }
+            HostQuery::PlayerSendRawPacket { conn_id, bytes } => {
+                let Some(peer) = self.peers.get(&conn_id).filter(|peer| {
+                    peer.closing.is_none() && matches!(peer.listener, Listener::Play(_))
+                }) else {
+                    return HostReply::Unavailable;
+                };
+                HostReply::Result(
+                    peer.commands
+                        .send(crate::messages::Command::Send(bytes))
+                        .map_err(|_| "player connection is closed".to_owned()),
+                )
+            }
             HostQuery::PlayerSendCustomPayload {
                 conn_id,
                 channel,

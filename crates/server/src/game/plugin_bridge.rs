@@ -3,7 +3,6 @@ use std::rc::Rc;
 
 use calcite_brigadier::{Flags, Kind, ROOT, Suggestions, SyntaxError};
 use calcite_data::game_rule_ids::SEND_COMMAND_FEEDBACK;
-use calcite_data::packets::play::{clientbound, serverbound};
 use calcite_items::ItemStack;
 use calcite_nbt::Tag;
 use calcite_protocol::play::{self, ItemAction, PlayerAction, Serverbound};
@@ -26,6 +25,7 @@ use crate::plugin::bridge::{
     CommandExecutionRequest, CommandSuggestionRequest, PlayerEquipSlot, PluginClient,
 };
 use crate::plugin::dynamic_event::{InteractActionKind, PluginEvent};
+use crate::plugin::java_packets::{clientbound, dynamic, serverbound};
 use crate::plugin::host_item_stack::item_registry_key;
 use crate::plugin::state::{
     HostAction, OpSnapshot, PlayerSnapshot, SenderOrigin, SenderSnapshot, ServerSnapshot,
@@ -79,6 +79,12 @@ impl Game {
     }
 
     fn sync_plugin_hooks(&mut self) {
+        use std::sync::atomic::Ordering;
+
+        self.shared.live.plugin_packet_received.store(
+            self.plugin_has_event(EventType::PacketReceivedEvent),
+            Ordering::Relaxed,
+        );
         self.shared.plugin_block_break_hook = self
             .plugins
             .as_ref()
@@ -1087,6 +1093,7 @@ impl Game {
         &mut self,
         id: ConnectionId,
         packet: &mut Serverbound,
+        raw_packet: Option<&[u8]>,
     ) -> bool {
         let Some(peer) = self.peers.get(&id) else {
             return false;
@@ -1108,7 +1115,7 @@ impl Game {
             return true;
         }
         if self.plugin_has_event(EventType::PacketReceivedEvent)
-            && self.dispatch_plugin_packet_received(id, packet)
+            && self.dispatch_plugin_packet_received(id, packet, raw_packet)
         {
             return true;
         }
@@ -1509,6 +1516,7 @@ impl Game {
         &mut self,
         id: ConnectionId,
         packet: &mut Serverbound,
+        raw_packet: Option<&[u8]>,
     ) -> bool {
         let Some(player) = self
             .player(id)
@@ -1516,26 +1524,35 @@ impl Game {
         else {
             return false;
         };
-        let packet_id = serverbound_packet_id(packet);
-        let custom_payload = match packet {
-            Serverbound::CustomPayload { channel, data } => Some((channel.clone(), data.clone())),
+        let packet_id = serverbound::packet_id(packet);
+        let raw_payload = raw_packet
+            .and_then(|bytes| {
+                let mut reader = Reader::new(bytes);
+                reader.varint().ok()?;
+                Some(reader.rest().to_vec())
+            })
+            .unwrap_or_default();
+        let decoded = serverbound::decode(packet_id, &raw_payload);
+        let original_packet = dynamic::serverbound_to_val(&decoded);
+        let custom_payload = match &decoded {
+            crate::plugin::bindings::generated::pumpkin::plugin::java_packets::ServerboundPacket::SCustomPayload(payload) => {
+                Some((payload.channel.clone(), payload.data.clone()))
+            }
             _ => None,
         };
-        let raw_payload = match &custom_payload {
-            Some((channel, data)) => encode_custom_payload_body(channel, data),
-            None => Vec::new(),
-        };
-        let orig_custom = custom_payload.clone();
         let mut event = PluginEvent::PacketReceived {
             player,
+            packet: decoded,
             packet_id,
-            raw_payload,
+            raw_payload: raw_payload.clone(),
             custom_payload,
             cancelled: false,
         };
         self.dispatch_plugin_event(&mut event);
         let PluginEvent::PacketReceived {
-            custom_payload: updated_custom,
+            packet: updated,
+            packet_id: updated_id,
+            raw_payload: updated_raw,
             cancelled,
             ..
         } = event
@@ -1545,12 +1562,32 @@ impl Game {
         if cancelled {
             return true;
         }
-        if updated_custom != orig_custom
-            && let Some((new_channel, new_data)) = updated_custom
-            && let Serverbound::CustomPayload { channel, data } = packet
+        if !matches!(updated, crate::plugin::bindings::generated::pumpkin::plugin::java_packets::ServerboundPacket::Unknown)
+            && dynamic::serverbound_to_val(&updated) != original_packet
         {
-            *channel = new_channel;
-            *data = new_data;
+            match serverbound::encode(&updated) {
+                Ok(bytes) => match Serverbound::decode(&bytes) {
+                    Ok(decoded) => *packet = decoded,
+                    Err(error) => {
+                        log::warn(&format!("Discarding invalid plugin serverbound packet: {}", error.java_message()));
+                        return true;
+                    }
+                },
+                Err(error) => {
+                    log::warn(&format!("Discarding invalid plugin serverbound packet: {error}"));
+                    return true;
+                }
+            }
+        } else if updated_id != packet_id || updated_raw != raw_payload {
+            let mut writer = PacketWriter::new(updated_id);
+            writer.bytes(&updated_raw);
+            match Serverbound::decode(&writer.finish()) {
+                Ok(decoded) => *packet = decoded,
+                Err(error) => {
+                    log::warn(&format!("Discarding invalid plugin serverbound packet: {}", error.java_message()));
+                    return true;
+                }
+            }
         }
         false
     }
@@ -1625,24 +1662,28 @@ impl Game {
         let Ok(packet_id) = reader.varint() else {
             return OutgoingPacketFilter::KeepUnchanged;
         };
-        let orig_raw = reader.rest().to_vec();
-        let orig_custom = if packet_id == clientbound::CUSTOM_PAYLOAD {
-            decode_custom_payload_body(&orig_raw)
-        } else {
-            None
+        let raw_payload = reader.rest().to_vec();
+        let packet = clientbound::decode(packet_id, &raw_payload);
+        let original_packet = dynamic::clientbound_to_val(&packet);
+        let custom_payload = match &packet {
+            crate::plugin::bindings::generated::pumpkin::plugin::java_packets::ClientboundPacket::CCustomPayload(payload) => {
+                Some((payload.channel.clone(), payload.data.clone()))
+            }
+            _ => None,
         };
         let mut event = PluginEvent::PacketSent {
             player: player.clone(),
+            packet,
             packet_id,
-            raw_payload: orig_raw.clone(),
-            custom_payload: orig_custom.clone(),
+            raw_payload: raw_payload.clone(),
+            custom_payload,
             cancelled: false,
         };
         self.dispatch_plugin_event(&mut event);
         let PluginEvent::PacketSent {
-            packet_id: out_id,
-            raw_payload: out_raw,
-            custom_payload: out_custom,
+            packet: updated,
+            packet_id: updated_id,
+            raw_payload: updated_raw,
             cancelled,
             ..
         } = event
@@ -1652,15 +1693,20 @@ impl Game {
         if cancelled {
             return OutgoingPacketFilter::Drop;
         }
-        if out_custom != orig_custom
-            && let Some((channel, data)) = out_custom
-            && let Ok(rebuilt) = play::custom_payload(&channel, &data)
+        if !matches!(updated, crate::plugin::bindings::generated::pumpkin::plugin::java_packets::ClientboundPacket::Unknown)
+            && dynamic::clientbound_to_val(&updated) != original_packet
         {
-            return OutgoingPacketFilter::KeepModified(rebuilt);
+            return match clientbound::encode(&updated) {
+                Ok(bytes) => OutgoingPacketFilter::KeepModified(bytes),
+                Err(error) => {
+                    log::warn(&format!("Discarding invalid plugin clientbound packet: {error}"));
+                    OutgoingPacketFilter::Drop
+                }
+            };
         }
-        if out_raw != orig_raw || out_id != packet_id {
-            let mut writer = PacketWriter::new(out_id);
-            writer.bytes(&out_raw);
+        if updated_id != packet_id || updated_raw != raw_payload {
+            let mut writer = PacketWriter::new(updated_id);
+            writer.bytes(&updated_raw);
             return OutgoingPacketFilter::KeepModified(writer.finish());
         }
         OutgoingPacketFilter::KeepUnchanged
@@ -1792,81 +1838,9 @@ fn decode_custom_payload_body(body: &[u8]) -> Option<(String, Vec<u8>)> {
 }
 
 fn serverbound_packet_id(packet: &Serverbound) -> i32 {
-    match packet {
-        Serverbound::AcceptTeleportation { .. } => serverbound::ACCEPT_TELEPORTATION,
-        Serverbound::ChunkBatchReceived(_) => serverbound::CHUNK_BATCH_RECEIVED,
-        Serverbound::MovePlayer(req) => match (req.position.is_some(), req.rotation.is_some()) {
-            (true, false) => serverbound::MOVE_PLAYER_POS,
-            (true, true) => serverbound::MOVE_PLAYER_POS_ROT,
-            (false, true) => serverbound::MOVE_PLAYER_ROT,
-            (false, false) => serverbound::MOVE_PLAYER_STATUS_ONLY,
-        },
-        Serverbound::MoveVehicle(_) => serverbound::MOVE_VEHICLE,
-        Serverbound::PaddleBoat { .. } => serverbound::PADDLE_BOAT,
-        Serverbound::SpectatorAction(_) => serverbound::SPECTATOR_ACTION,
-        Serverbound::TeleportToEntity(_) => serverbound::TELEPORT_TO_ENTITY,
-        Serverbound::ClientTickEnd => serverbound::CLIENT_TICK_END,
-        Serverbound::PlayerLoaded => serverbound::PLAYER_LOADED,
-        Serverbound::KeepAlive(_) => serverbound::KEEP_ALIVE,
-        Serverbound::ClientInformation(_) => serverbound::CLIENT_INFORMATION,
-        Serverbound::PlayerInput { .. } => serverbound::PLAYER_INPUT,
-        Serverbound::PlayerCommand(..) => serverbound::PLAYER_COMMAND,
-        Serverbound::SetCarriedItem(_) => serverbound::SET_CARRIED_ITEM,
-        Serverbound::PlayerAbilities { .. } => serverbound::PLAYER_ABILITIES,
-        Serverbound::Chat(_) => serverbound::CHAT,
-        Serverbound::ChatAck(_) => serverbound::CHAT_ACK,
-        Serverbound::ChatCommand(_) => serverbound::CHAT_COMMAND,
-        Serverbound::ChatCommandSigned(_) => serverbound::CHAT_COMMAND_SIGNED,
-        Serverbound::ChatSessionUpdate(_) => serverbound::CHAT_SESSION_UPDATE,
-        Serverbound::CommandSuggestion { .. } | Serverbound::UnreadCommandSuggestion => {
-            serverbound::COMMAND_SUGGESTION
-        }
-        Serverbound::Punch => serverbound::PUNCH,
-        Serverbound::ClientCommand(_) => serverbound::CLIENT_COMMAND,
-        Serverbound::ContainerClick(_) => serverbound::CONTAINER_CLICK,
-        Serverbound::ContainerClose(_) => serverbound::CONTAINER_CLOSE,
-        Serverbound::ContainerButtonClick { .. } => serverbound::CONTAINER_BUTTON_CLICK,
-        Serverbound::RenameItem(_) => serverbound::RENAME_ITEM,
-        Serverbound::SelectTrade(_) => serverbound::SELECT_TRADE,
-        Serverbound::SetBeacon { .. } => serverbound::SET_BEACON,
-        Serverbound::ContainerSlotStateChanged { .. } => serverbound::CONTAINER_SLOT_STATE_CHANGED,
-        Serverbound::SetCreativeModeSlot { .. } => serverbound::SET_CREATIVE_MODE_SLOT,
-        Serverbound::PlaceRecipe { .. } => serverbound::PLACE_RECIPE,
-        Serverbound::Action(_) => serverbound::PLAYER_ACTION,
-        Serverbound::UseItemOn(_) => serverbound::USE_ITEM_ON,
-        Serverbound::UseItem(_) => serverbound::USE_ITEM,
-        Serverbound::PickItemFromBlock { .. } => serverbound::PICK_ITEM_FROM_BLOCK,
-        Serverbound::Attack(_) => serverbound::ATTACK,
-        Serverbound::Interact(_) => serverbound::INTERACT,
-        Serverbound::SignUpdate { .. } => serverbound::SIGN_UPDATE,
-        Serverbound::BundleItemSelected { .. } => serverbound::BUNDLE_ITEM_SELECTED,
-        Serverbound::SetCommandBlock(_) => serverbound::SET_COMMAND_BLOCK,
-        Serverbound::SetCommandMinecart { .. } => serverbound::SET_COMMAND_MINECART,
-        Serverbound::SetStructureBlock(_) => serverbound::SET_STRUCTURE_BLOCK,
-        Serverbound::TestInstanceBlockAction(_) => serverbound::TEST_INSTANCE_BLOCK_ACTION,
-        Serverbound::ChangeGameMode(_) => serverbound::CHANGE_GAME_MODE,
-        Serverbound::ChangeDifficulty(_) => serverbound::CHANGE_DIFFICULTY,
-        Serverbound::LockDifficulty(_) => serverbound::LOCK_DIFFICULTY,
-        Serverbound::RecipeBookSettings { .. } => serverbound::RECIPE_BOOK_CHANGE_SETTINGS,
-        Serverbound::RecipeSeen(_) => serverbound::RECIPE_BOOK_SEEN_RECIPE,
-        Serverbound::SeenAdvancements(_) => serverbound::SEEN_ADVANCEMENTS,
-        Serverbound::BlockEntityTagQuery { .. } => serverbound::BLOCK_ENTITY_TAG_QUERY,
-        Serverbound::EntityTagQuery { .. } => serverbound::ENTITY_TAG_QUERY,
-        Serverbound::SetGameRule(_) => serverbound::SET_GAME_RULE,
-        Serverbound::EditBook { .. } => serverbound::EDIT_BOOK,
-        Serverbound::PickItemFromEntity { .. } => serverbound::PICK_ITEM_FROM_ENTITY,
-        Serverbound::ConfigurationAcknowledged => serverbound::CONFIGURATION_ACKNOWLEDGED,
-        Serverbound::SetJigsawBlock(_) => serverbound::SET_JIGSAW_BLOCK,
-        Serverbound::JigsawGenerate(_) => serverbound::JIGSAW_GENERATE,
-        Serverbound::SetTestBlock { .. } => serverbound::SET_TEST_BLOCK,
-        Serverbound::DebugSubscriptionRequest(_) => serverbound::DEBUG_SUBSCRIPTION_REQUEST,
-        Serverbound::PingRequest(_) => serverbound::PING_REQUEST,
-        Serverbound::CookieResponse => serverbound::COOKIE_RESPONSE,
-        Serverbound::ResourcePack { .. } => serverbound::RESOURCE_PACK,
-        Serverbound::CustomPayload { .. } => serverbound::CUSTOM_PAYLOAD,
-        Serverbound::Ignored => -1,
-    }
+    serverbound::packet_id(packet)
 }
+
 
 #[cfg(test)]
 mod tests {
@@ -1911,7 +1885,7 @@ mod tests {
         };
         assert_eq!(
             serverbound_packet_id(&custom_pkt),
-            serverbound::CUSTOM_PAYLOAD
+            calcite_data::packets::play::serverbound::CUSTOM_PAYLOAD
         );
         let ignored = Serverbound::Ignored;
         assert_eq!(serverbound_packet_id(&ignored), -1);

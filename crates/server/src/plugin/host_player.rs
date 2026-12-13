@@ -2488,11 +2488,16 @@ impl HostJavaPlayer for PluginState {
         self_: Resource<JavaPlayer>,
         packet: JavaPacket,
     ) -> wasmtime::Result<()> {
-        match packet {
-            JavaPacket::CCustomPayload(payload) => {
-                self.send_custom_payload(self_, payload.channel, payload.data)
-            }
-            _ => Err(unsupported("java-player.send-packet")),
+        let conn_id = self.get_java_player(&self_)?.conn_id;
+        let bytes = super::java_packets::clientbound::encode(&packet)
+            .map_err(|message| wasmtime::format_err!("java-player.send-packet: {message}"))?;
+        match self.require_live(
+            "java-player.send-packet",
+            HostQuery::PlayerSendRawPacket { conn_id, bytes },
+        )? {
+            HostReply::Result(Ok(())) | HostReply::Unit => Ok(()),
+            HostReply::Result(Err(message)) => Err(wasmtime::format_err!("{message}")),
+            other => Err(unexpected_reply("java-player.send-packet", other)),
         }
     }
 
