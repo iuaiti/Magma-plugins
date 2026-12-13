@@ -236,6 +236,103 @@ fn skin_parts_to_u8(parts: SkinParts) -> u8 {
     bits
 }
 
+fn statistic_category_id(category: StatisticCategory) -> u8 {
+    match category {
+        StatisticCategory::Mined => 0,
+        StatisticCategory::Crafted => 1,
+        StatisticCategory::Used => 2,
+        StatisticCategory::Broken => 3,
+        StatisticCategory::PickedUp => 4,
+        StatisticCategory::Dropped => 5,
+        StatisticCategory::Killed => 6,
+        StatisticCategory::KilledBy => 7,
+        StatisticCategory::Custom => 8,
+    }
+}
+
+fn custom_statistic_id(stat: CustomStatistic) -> i32 {
+    match stat {
+        CustomStatistic::LeaveGame => 0,
+        CustomStatistic::PlayTime => 1,
+        CustomStatistic::TotalWorldTime => 2,
+        CustomStatistic::TimeSinceDeath => 3,
+        CustomStatistic::TimeSinceRest => 4,
+        CustomStatistic::SneakTime => 5,
+        CustomStatistic::WalkOneCm => 6,
+        CustomStatistic::CrouchOneCm => 7,
+        CustomStatistic::SprintOneCm => 8,
+        CustomStatistic::WalkOnWaterOneCm => 9,
+        CustomStatistic::FallOneCm => 10,
+        CustomStatistic::ClimbOneCm => 11,
+        CustomStatistic::FlyOneCm => 12,
+        CustomStatistic::WalkUnderWaterOneCm => 13,
+        CustomStatistic::MinecartOneCm => 14,
+        CustomStatistic::BoatOneCm => 15,
+        CustomStatistic::PigOneCm => 16,
+        CustomStatistic::HappyGhastOneCm => 17,
+        CustomStatistic::HorseOneCm => 18,
+        CustomStatistic::AviateOneCm => 19,
+        CustomStatistic::SwimOneCm => 20,
+        CustomStatistic::StriderOneCm => 21,
+        CustomStatistic::NautilusOneCm => 22,
+        CustomStatistic::Jump => 23,
+        CustomStatistic::Drop => 24,
+        CustomStatistic::DamageDealt => 25,
+        CustomStatistic::DamageDealtAbsorbed => 26,
+        CustomStatistic::DamageDealtResisted => 27,
+        CustomStatistic::DamageTaken => 28,
+        CustomStatistic::DamageBlockedByShield => 29,
+        CustomStatistic::DamageAbsorbed => 30,
+        CustomStatistic::DamageResisted => 31,
+        CustomStatistic::Deaths => 32,
+        CustomStatistic::MobKills => 33,
+        CustomStatistic::AnimalsBred => 34,
+        CustomStatistic::PlayerKills => 35,
+        CustomStatistic::FishCaught => 36,
+        CustomStatistic::TalkedToVillager => 37,
+        CustomStatistic::TradedWithVillager => 38,
+        CustomStatistic::EatCakeSlice => 39,
+        CustomStatistic::FillCauldron => 40,
+        CustomStatistic::UseCauldron => 41,
+        CustomStatistic::CleanArmor => 42,
+        CustomStatistic::CleanBanner => 43,
+        CustomStatistic::CleanShulkerBox => 44,
+        CustomStatistic::InteractWithBrewingstand => 45,
+        CustomStatistic::InteractWithBeacon => 46,
+        CustomStatistic::InspectDropper => 47,
+        CustomStatistic::InspectHopper => 48,
+        CustomStatistic::InspectDispenser => 49,
+        CustomStatistic::PlayNoteblock => 50,
+        CustomStatistic::TuneNoteblock => 51,
+        CustomStatistic::PotFlower => 52,
+        CustomStatistic::TriggerTrappedChest => 53,
+        CustomStatistic::OpenEnderchest => 54,
+        CustomStatistic::EnchantItem => 55,
+        CustomStatistic::PlayRecord => 56,
+        CustomStatistic::InteractWithFurnace => 57,
+        CustomStatistic::InteractWithCraftingTable => 58,
+        CustomStatistic::OpenChest => 59,
+        CustomStatistic::SleepInBed => 60,
+        CustomStatistic::SleepInStrawBed => 61,
+        CustomStatistic::OpenShulkerBox => 62,
+        CustomStatistic::OpenBarrel => 63,
+        CustomStatistic::InteractWithBlastFurnace => 64,
+        CustomStatistic::InteractWithSmoker => 65,
+        CustomStatistic::InteractWithLectern => 66,
+        CustomStatistic::InteractWithCampfire => 67,
+        CustomStatistic::InteractWithCartographyTable => 68,
+        CustomStatistic::InteractWithLoom => 69,
+        CustomStatistic::InteractWithStonecutter => 70,
+        CustomStatistic::BellRing => 71,
+        CustomStatistic::RaidTrigger => 72,
+        CustomStatistic::RaidWin => 73,
+        CustomStatistic::InteractWithAnvil => 74,
+        CustomStatistic::InteractWithGrindstone => 75,
+        CustomStatistic::TargetHit => 76,
+        CustomStatistic::InteractWithSmithingTable => 77,
+    }
+}
+
 impl PluginState {
     fn player_snapshot_or_err(
         &self,
@@ -574,18 +671,46 @@ impl HostPlayer for PluginState {
 
     fn delete_message_by_signature(
         &mut self,
-        _self_: Resource<Player>,
-        _signature: Vec<u8>,
+        self_: Resource<Player>,
+        signature: Vec<u8>,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.delete-message-by-signature"))
+        if signature.len() != 256 {
+            return Err(wasmtime::format_err!(
+                "player.delete-message-by-signature: signature must be 256 bytes"
+            ));
+        }
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.delete-message-by-signature",
+            HostQuery::PlayerDeleteMessage {
+                conn_id,
+                signature: Some(signature),
+                signature_id: None,
+            },
+        )
     }
 
     fn delete_message_by_id(
         &mut self,
-        _self_: Resource<Player>,
-        _signature_id: i32,
+        self_: Resource<Player>,
+        signature_id: i32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.delete-message-by-id"))
+        if signature_id <= 0 {
+            return Err(wasmtime::format_err!(
+                "player.delete-message-by-id: signature id must be positive"
+            ));
+        }
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.delete-message-by-id",
+            HostQuery::PlayerDeleteMessage {
+                conn_id,
+                signature: None,
+                signature_id: Some(signature_id),
+            },
+        )
     }
 
     fn set_tab_list_header_footer(
@@ -1353,61 +1478,182 @@ impl HostPlayer for PluginState {
 
     fn get_statistic(
         &mut self,
-        _self_: Resource<Player>,
-        _category: StatisticCategory,
-        _stat_id: i32,
+        self_: Resource<Player>,
+        category: StatisticCategory,
+        stat_id: i32,
     ) -> wasmtime::Result<i32> {
-        Err(unsupported("player.get-statistic"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        match self.require_live(
+            "player.get-statistic",
+            HostQuery::PlayerGetStatistic {
+                conn_id,
+                category: statistic_category_id(category),
+                stat_id,
+            },
+        )? {
+            HostReply::I32(value) => Ok(value),
+            HostReply::Result(Err(err)) => Err(wasmtime::format_err!(
+                "player.get-statistic: {err}"
+            )),
+            other => Err(unexpected_reply("player.get-statistic", other)),
+        }
     }
 
     fn set_statistic(
         &mut self,
-        _self_: Resource<Player>,
-        _category: StatisticCategory,
-        _stat_id: i32,
-        _value: i32,
+        self_: Resource<Player>,
+        category: StatisticCategory,
+        stat_id: i32,
+        value: i32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-statistic"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        match self.require_live(
+            "player.set-statistic",
+            HostQuery::PlayerSetStatistic {
+                conn_id,
+                category: statistic_category_id(category),
+                stat_id,
+                value,
+            },
+        )? {
+            HostReply::Unit => Ok(()),
+            HostReply::Result(Err(err)) => Err(wasmtime::format_err!(
+                "player.set-statistic: {err}"
+            )),
+            other => Err(unexpected_reply("player.set-statistic", other)),
+        }
     }
 
     fn increment_statistic(
         &mut self,
-        _self_: Resource<Player>,
-        _category: StatisticCategory,
-        _stat_id: i32,
-        _amount: i32,
+        self_: Resource<Player>,
+        category: StatisticCategory,
+        stat_id: i32,
+        amount: i32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.increment-statistic"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        let current = match self.require_live(
+            "player.increment-statistic",
+            HostQuery::PlayerGetStatistic {
+                conn_id,
+                category: statistic_category_id(category),
+                stat_id,
+            },
+        )? {
+            HostReply::I32(value) => value,
+            HostReply::Result(Err(err)) => {
+                return Err(wasmtime::format_err!("player.increment-statistic: {err}"));
+            }
+            other => return Err(unexpected_reply("player.increment-statistic", other)),
+        };
+        let next = current.saturating_add(amount);
+        match self.require_live(
+            "player.increment-statistic",
+            HostQuery::PlayerSetStatistic {
+                conn_id,
+                category: statistic_category_id(category),
+                stat_id,
+                value: next,
+            },
+        )? {
+            HostReply::Unit => Ok(()),
+            HostReply::Result(Err(err)) => {
+                Err(wasmtime::format_err!("player.increment-statistic: {err}"))
+            }
+            other => Err(unexpected_reply("player.increment-statistic", other)),
+        }
     }
 
     fn get_custom_statistic(
         &mut self,
-        _self_: Resource<Player>,
-        _stat: CustomStatistic,
+        self_: Resource<Player>,
+        stat: CustomStatistic,
     ) -> wasmtime::Result<i32> {
-        Err(unsupported("player.get-custom-statistic"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        match self.require_live(
+            "player.get-custom-statistic",
+            HostQuery::PlayerGetCustomStatistic {
+                conn_id,
+                stat_id: custom_statistic_id(stat),
+            },
+        )? {
+            HostReply::I32(value) => Ok(value),
+            HostReply::Result(Err(err)) => Err(wasmtime::format_err!(
+                "player.get-custom-statistic: {err}"
+            )),
+            other => Err(unexpected_reply("player.get-custom-statistic", other)),
+        }
     }
 
     fn set_custom_statistic(
         &mut self,
-        _self_: Resource<Player>,
-        _stat: CustomStatistic,
-        _value: i32,
+        self_: Resource<Player>,
+        stat: CustomStatistic,
+        value: i32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.set-custom-statistic"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        match self.require_live(
+            "player.set-custom-statistic",
+            HostQuery::PlayerSetCustomStatistic {
+                conn_id,
+                stat_id: custom_statistic_id(stat),
+                value,
+            },
+        )? {
+            HostReply::Unit => Ok(()),
+            HostReply::Result(Err(err)) => Err(wasmtime::format_err!(
+                "player.set-custom-statistic: {err}"
+            )),
+            other => Err(unexpected_reply("player.set-custom-statistic", other)),
+        }
     }
 
     fn increment_custom_statistic(
         &mut self,
-        _self_: Resource<Player>,
-        _stat: CustomStatistic,
-        _amount: i32,
+        self_: Resource<Player>,
+        stat: CustomStatistic,
+        amount: i32,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("player.increment-custom-statistic"))
+        let conn_id = self.get_player(&self_)?.conn_id;
+        let stat_id = custom_statistic_id(stat);
+        let current = match self.require_live(
+            "player.increment-custom-statistic",
+            HostQuery::PlayerGetCustomStatistic { conn_id, stat_id },
+        )? {
+            HostReply::I32(value) => value,
+            HostReply::Result(Err(err)) => {
+                return Err(wasmtime::format_err!(
+                    "player.increment-custom-statistic: {err}"
+                ));
+            }
+            other => {
+                return Err(unexpected_reply("player.increment-custom-statistic", other));
+            }
+        };
+        let next = current.saturating_add(amount);
+        match self.require_live(
+            "player.increment-custom-statistic",
+            HostQuery::PlayerSetCustomStatistic {
+                conn_id,
+                stat_id,
+                value: next,
+            },
+        )? {
+            HostReply::Unit => Ok(()),
+            HostReply::Result(Err(err)) => Err(wasmtime::format_err!(
+                "player.increment-custom-statistic: {err}"
+            )),
+            other => Err(unexpected_reply("player.increment-custom-statistic", other)),
+        }
     }
 
-    fn send_stats(&mut self, _self_: Resource<Player>) -> wasmtime::Result<()> {
-        Err(unsupported("player.send-stats"))
+    fn send_stats(&mut self, self_: Resource<Player>) -> wasmtime::Result<()> {
+        let conn_id = self.get_player(&self_)?.conn_id;
+        require_live_unit(
+            self,
+            "player.send-stats",
+            HostQuery::PlayerSendStats(conn_id),
+        )
     }
 
     fn get_team(&mut self, self_: Resource<Player>) -> wasmtime::Result<Option<String>> {
@@ -3385,5 +3631,165 @@ mod tests {
         assert!(log.iter().any(|e| e == "skin_parts:0x41"));
         assert!(log.iter().any(|e| e == "launch:minecraft:wind_charge"));
         assert!(log.iter().any(|e| e == "payload:demo:chan:3"));
+    }
+
+    #[test]
+    fn statistics_and_delete_message_route_through_bridge() {
+        let log_queries: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let recorded = Arc::clone(&log_queries);
+        let bridge = HostBridge::from_fn(move |query| {
+            let mut log = recorded.lock().expect("lock recorded queries");
+            match query {
+                HostQuery::PlayerGetState(7) => {
+                    HostReply::PlayerState(Some(Box::new(sample_live_player())))
+                }
+                HostQuery::PlayerGetStatistic {
+                    conn_id: 7,
+                    category,
+                    stat_id,
+                } => {
+                    log.push(format!("stat_get:{category}:{stat_id}"));
+                    HostReply::I32(42)
+                }
+                HostQuery::PlayerSetStatistic {
+                    conn_id: 7,
+                    category,
+                    stat_id,
+                    value,
+                } => {
+                    log.push(format!("stat_set:{category}:{stat_id}:{value}"));
+                    HostReply::Unit
+                }
+                HostQuery::PlayerGetCustomStatistic {
+                    conn_id: 7,
+                    stat_id,
+                } => {
+                    log.push(format!("custom_get:{stat_id}"));
+                    HostReply::I32(9)
+                }
+                HostQuery::PlayerSetCustomStatistic {
+                    conn_id: 7,
+                    stat_id,
+                    value,
+                } => {
+                    log.push(format!("custom_set:{stat_id}:{value}"));
+                    HostReply::Unit
+                }
+                HostQuery::PlayerSendStats(7) => {
+                    log.push("send_stats".to_owned());
+                    HostReply::Unit
+                }
+                HostQuery::PlayerDeleteMessage {
+                    conn_id: 7,
+                    signature,
+                    signature_id,
+                } => {
+                    log.push(format!(
+                        "delete:{}:{}",
+                        signature.map_or(0, |sig| sig.len()),
+                        signature_id.unwrap_or_default()
+                    ));
+                    HostReply::Unit
+                }
+                _ => HostReply::Unavailable,
+            }
+        });
+
+        let mut state = PluginState::new(
+            "player_test".to_owned(),
+            None,
+            ServerSnapshot::default(),
+            false,
+            IpcRouter::default(),
+            Some(bridge),
+        )
+        .expect("create PluginState");
+        let player_res = state.push_player(sample_live_player().snapshot);
+
+        assert_eq!(
+            HostPlayer::get_statistic(
+                &mut state,
+                Resource::new_borrow(player_res.rep()),
+                StatisticCategory::Mined,
+                12,
+            )
+            .expect("get statistic"),
+            42
+        );
+        HostPlayer::set_statistic(
+            &mut state,
+            Resource::new_borrow(player_res.rep()),
+            StatisticCategory::Crafted,
+            5,
+            77,
+        )
+        .expect("set statistic");
+        HostPlayer::increment_statistic(
+            &mut state,
+            Resource::new_borrow(player_res.rep()),
+            StatisticCategory::Used,
+            3,
+            4,
+        )
+        .expect("increment statistic");
+        assert_eq!(
+            HostPlayer::get_custom_statistic(
+                &mut state,
+                Resource::new_borrow(player_res.rep()),
+                CustomStatistic::Jump,
+            )
+            .expect("get custom statistic"),
+            9
+        );
+        HostPlayer::set_custom_statistic(
+            &mut state,
+            Resource::new_borrow(player_res.rep()),
+            CustomStatistic::MobKills,
+            11,
+        )
+        .expect("set custom statistic");
+        HostPlayer::increment_custom_statistic(
+            &mut state,
+            Resource::new_borrow(player_res.rep()),
+            CustomStatistic::Deaths,
+            2,
+        )
+        .expect("increment custom statistic");
+        HostPlayer::send_stats(&mut state, Resource::new_borrow(player_res.rep()))
+            .expect("send stats");
+        HostPlayer::delete_message_by_id(
+            &mut state,
+            Resource::new_borrow(player_res.rep()),
+            9,
+        )
+        .expect("delete by id");
+        HostPlayer::delete_message_by_signature(
+            &mut state,
+            Resource::new_borrow(player_res.rep()),
+            vec![0u8; 256],
+        )
+        .expect("delete by signature");
+        assert!(
+            HostPlayer::delete_message_by_signature(
+                &mut state,
+                Resource::new_borrow(player_res.rep()),
+                vec![0u8; 12],
+            )
+            .is_err()
+        );
+        HostPlayer::drop(&mut state, player_res).expect("drop player");
+
+        let log = log_queries.lock().expect("lock recorded");
+        assert!(log.iter().any(|e| e == "stat_get:0:12"));
+        assert!(log.iter().any(|e| e == "stat_set:1:5:77"));
+        assert!(log.iter().any(|e| e == "stat_get:2:3"));
+        assert!(log.iter().any(|e| e == "stat_set:2:3:46"));
+        assert!(log.iter().any(|e| e == "custom_get:23"));
+        assert!(log.iter().any(|e| e == "custom_set:33:11"));
+        assert!(log.iter().any(|e| e == "custom_get:32"));
+        assert!(log.iter().any(|e| e == "custom_set:32:11"));
+        assert!(log.iter().any(|e| e == "send_stats"));
+        assert!(log.iter().any(|e| e == "delete:0:9"));
+        assert!(log.iter().any(|e| e == "delete:256:0"));
     }
 }

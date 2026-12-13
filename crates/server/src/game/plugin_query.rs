@@ -438,7 +438,14 @@ impl Game {
             | HostQuery::WorldSetThundering { .. }
             | HostQuery::WorldBroadcastSystemMessage { .. }
             | HostQuery::WorldGetLight { .. }
+            | HostQuery::WorldSetLight { .. }
             | HostQuery::WorldGetBiomeName { .. }
+            | HostQuery::WorldGetChunk { .. }
+            | HostQuery::ChunkGetBlockStateId { .. }
+            | HostQuery::ChunkSetBlockState { .. }
+            | HostQuery::ChunkGetBiomeName { .. }
+            | HostQuery::ChunkGetTopBlockY { .. }
+            | HostQuery::ChunkGetLight { .. }
             | HostQuery::WorldGetGameRule(_)
             | HostQuery::WorldSetGameRule { .. }
             | HostQuery::WorldSave(_)
@@ -502,7 +509,13 @@ impl Game {
             | HostQuery::PlayerSetSkin { .. }
             | HostQuery::PlayerSetSkinParts { .. }
             | HostQuery::PlayerLaunchProjectile { .. }
-            | HostQuery::PlayerGetServerAddress(_) => self.query_player_phase43(query),
+            | HostQuery::PlayerGetServerAddress(_)
+            | HostQuery::PlayerDeleteMessage { .. }
+            | HostQuery::PlayerGetStatistic { .. }
+            | HostQuery::PlayerSetStatistic { .. }
+            | HostQuery::PlayerGetCustomStatistic { .. }
+            | HostQuery::PlayerSetCustomStatistic { .. }
+            | HostQuery::PlayerSendStats(_) => self.query_player_phase43(query),
 
             _ => self.query_player(query),
         }
@@ -984,6 +997,115 @@ impl Game {
                 };
                 let value =
                     u8::try_from(world_level.brightness(layer, pos).clamp(0, 15)).unwrap_or(0);
+                HostReply::U8(value)
+            }
+            HostQuery::WorldSetLight {
+                level,
+                pos,
+                sky,
+                value,
+            } => {
+                let Some(world_level) = self.shared.world.levels.get_mut(level) else {
+                    return HostReply::Unavailable;
+                };
+                let layer = if sky {
+                    LightLayer::Sky
+                } else {
+                    LightLayer::Block
+                };
+                if world_level.set_light(layer, pos, value) {
+                    HostReply::Unit
+                } else {
+                    HostReply::Unavailable
+                }
+            }
+            HostQuery::WorldGetChunk { level, x, z } => {
+                let Some(world_level) = self.shared.world.levels.get(level) else {
+                    return HostReply::Unavailable;
+                };
+                if world_level.loaded_chunk(x, z).is_some() {
+                    HostReply::Bool(true)
+                } else {
+                    HostReply::Bool(false)
+                }
+            }
+            HostQuery::ChunkGetBlockStateId { level, x, z, pos } => {
+                let Some(world_level) = self.shared.world.levels.get(level) else {
+                    return HostReply::Unavailable;
+                };
+                if world_level.loaded_chunk(x, z).is_none() {
+                    return HostReply::Unavailable;
+                }
+                let world_pos = [(x << 4) + pos[0], pos[1], (z << 4) + pos[2]];
+                HostReply::U16(world_level.block(world_pos).id())
+            }
+            HostQuery::ChunkSetBlockState {
+                level,
+                x,
+                z,
+                pos,
+                state_id,
+            } => {
+                let Some(world_level) = self.shared.world.levels.get_mut(level) else {
+                    return HostReply::Unavailable;
+                };
+                if world_level.loaded_chunk(x, z).is_none() {
+                    return HostReply::Unavailable;
+                }
+                let Some(state) = BlockState::from_id(state_id) else {
+                    return HostReply::Result(Err(format!("unknown block state id {state_id}")));
+                };
+                let world_pos = [(x << 4) + pos[0], pos[1], (z << 4) + pos[2]];
+                let changed = world_level.set_block(world_pos, state, crate::world::blocks::UPDATE_ALL);
+                self.broadcast_block_changes(level);
+                HostReply::Bool(changed)
+            }
+            HostQuery::ChunkGetBiomeName { level, x, z, pos } => {
+                let Some(world_level) = self.shared.world.levels.get(level) else {
+                    return HostReply::Unavailable;
+                };
+                if world_level.loaded_chunk(x, z).is_none() {
+                    return HostReply::Unavailable;
+                }
+                let world_pos = [(x << 4) + pos[0], pos[1], (z << 4) + pos[2]];
+                let name = world_level
+                    .biome_id(world_pos)
+                    .and_then(|id| biome_registry().get(id as usize).copied())
+                    .unwrap_or("minecraft:plains");
+                HostReply::String(name.to_owned())
+            }
+            HostQuery::ChunkGetTopBlockY {
+                level,
+                x,
+                z,
+                local_x,
+                local_z,
+            } => {
+                let Some(world_level) = self.shared.world.levels.get(level) else {
+                    return HostReply::Unavailable;
+                };
+                if world_level.loaded_chunk(x, z).is_none() {
+                    return HostReply::Unavailable;
+                }
+                let world_x = (x << 4) + local_x;
+                let world_z = (z << 4) + local_z;
+                HostReply::I32(world_level.height(HeightmapKind::WorldSurface, world_x, world_z))
+            }
+            HostQuery::ChunkGetLight { level, x, z, pos, sky } => {
+                let Some(world_level) = self.shared.world.levels.get(level) else {
+                    return HostReply::Unavailable;
+                };
+                if world_level.loaded_chunk(x, z).is_none() {
+                    return HostReply::Unavailable;
+                }
+                let layer = if sky {
+                    LightLayer::Sky
+                } else {
+                    LightLayer::Block
+                };
+                let world_pos = [(x << 4) + pos[0], pos[1], (z << 4) + pos[2]];
+                let value =
+                    u8::try_from(world_level.brightness(layer, world_pos).clamp(0, 15)).unwrap_or(0);
                 HostReply::U8(value)
             }
             HostQuery::WorldGetBiomeName { level, pos } => {

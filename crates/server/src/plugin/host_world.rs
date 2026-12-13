@@ -698,11 +698,20 @@ impl HostWorld for PluginState {
 
     fn get_chunk(
         &mut self,
-        _self_: Resource<World>,
-        _x: i32,
-        _z: i32,
+        self_: Resource<World>,
+        x: i32,
+        z: i32,
     ) -> wasmtime::Result<Option<Resource<Chunk>>> {
-        Err(unsupported("world.get-chunk"))
+        let level = self.world_ref(&self_)?.level_index;
+        match self.require_live("world.get-chunk", HostQuery::WorldGetChunk { level, x, z })? {
+            HostReply::Bool(true) => Ok(Some(self.push_chunk(crate::plugin::state::ChunkHandle {
+                level_index: level,
+                x,
+                z,
+            }))),
+            HostReply::Bool(false) => Ok(None),
+            other => Err(unexpected_reply("world.get-chunk", other)),
+        }
     }
 
     fn get_block_state_id(
@@ -1079,11 +1088,20 @@ impl HostWorld for PluginState {
 
     fn set_sky_light(
         &mut self,
-        _self_: Resource<World>,
-        _pos: BlockPos,
-        _level: u8,
+        self_: Resource<World>,
+        pos: BlockPos,
+        level: u8,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("world.set-sky-light"))
+        let level_index = self.world_ref(&self_)?.level_index;
+        self.require_unit(
+            "world.set-sky-light",
+            HostQuery::WorldSetLight {
+                level: level_index,
+                pos: [pos.x, pos.y, pos.z],
+                sky: true,
+                value: level,
+            },
+        )
     }
 
     fn get_block_light(&mut self, self_: Resource<World>, pos: BlockPos) -> wasmtime::Result<u8> {
@@ -1100,11 +1118,20 @@ impl HostWorld for PluginState {
 
     fn set_block_light(
         &mut self,
-        _self_: Resource<World>,
-        _pos: BlockPos,
-        _level: u8,
+        self_: Resource<World>,
+        pos: BlockPos,
+        level: u8,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("world.set-block-light"))
+        let level_index = self.world_ref(&self_)?.level_index;
+        self.require_unit(
+            "world.set-block-light",
+            HostQuery::WorldSetLight {
+                level: level_index,
+                pos: [pos.x, pos.y, pos.z],
+                sky: false,
+                value: level,
+            },
+        )
     }
 
     fn get_biome(&mut self, self_: Resource<World>, pos: BlockPos) -> wasmtime::Result<Biome> {
@@ -1686,88 +1713,182 @@ impl HostWorldBorder for PluginState {
 }
 
 impl HostChunk for PluginState {
-    fn get_x(&mut self, _self_: Resource<Chunk>) -> wasmtime::Result<i32> {
-        Err(unsupported("chunk.get-x"))
+    fn get_x(&mut self, self_: Resource<Chunk>) -> wasmtime::Result<i32> {
+        Ok(self.chunk_ref(&self_)?.x)
     }
 
-    fn get_z(&mut self, _self_: Resource<Chunk>) -> wasmtime::Result<i32> {
-        Err(unsupported("chunk.get-z"))
+    fn get_z(&mut self, self_: Resource<Chunk>) -> wasmtime::Result<i32> {
+        Ok(self.chunk_ref(&self_)?.z)
     }
 
     fn get_block_state_id(
         &mut self,
-        _self_: Resource<Chunk>,
-        _pos: BlockPos,
+        self_: Resource<Chunk>,
+        pos: BlockPos,
     ) -> wasmtime::Result<u16> {
-        Err(unsupported("chunk.get-block-state-id"))
+        let chunk = self.chunk_ref(&self_)?;
+        match self.require_live(
+            "chunk.get-block-state-id",
+            HostQuery::ChunkGetBlockStateId {
+                level: chunk.level_index,
+                x: chunk.x,
+                z: chunk.z,
+                pos: [pos.x, pos.y, pos.z],
+            },
+        )? {
+            HostReply::U16(id) => Ok(id),
+            other => Err(unexpected_reply("chunk.get-block-state-id", other)),
+        }
     }
 
     fn get_block_state(
         &mut self,
-        _self_: Resource<Chunk>,
-        _pos: BlockPos,
+        self_: Resource<Chunk>,
+        pos: BlockPos,
     ) -> wasmtime::Result<BlockState> {
-        Err(unsupported("chunk.get-block-state"))
+        let state_id = self.get_block_state_id(self_, pos)?;
+        let state = DataBlockState::from_id(state_id)
+            .ok_or_else(|| wasmtime::format_err!("unknown block state id {state_id}"))?;
+        Ok(wit_block_state(state))
     }
 
     fn set_block_state(
         &mut self,
-        _self_: Resource<Chunk>,
-        _pos: BlockPos,
-        _state: u16,
+        self_: Resource<Chunk>,
+        pos: BlockPos,
+        state: u16,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("chunk.set-block-state"))
+        let chunk = self.chunk_ref(&self_)?;
+        self.require_unit(
+            "chunk.set-block-state",
+            HostQuery::ChunkSetBlockState {
+                level: chunk.level_index,
+                x: chunk.x,
+                z: chunk.z,
+                pos: [pos.x, pos.y, pos.z],
+                state_id: state,
+            },
+        )
     }
 
-    fn get_block(&mut self, _self_: Resource<Chunk>, _pos: BlockPos) -> wasmtime::Result<Block> {
-        Err(unsupported("chunk.get-block"))
+    fn get_block(&mut self, self_: Resource<Chunk>, pos: BlockPos) -> wasmtime::Result<Block> {
+        let state = self.get_block_state(self_, pos)?;
+        let block = DataBlockState::from_id(state.id)
+            .map(DataBlockState::block)
+            .or_else(|| DataBlock::from_id(state.block_id))
+            .ok_or_else(|| wasmtime::format_err!("unknown block state id {}", state.id))?;
+        Ok(wit_block(block))
     }
 
     fn set_block(
         &mut self,
-        _self_: Resource<Chunk>,
-        _pos: BlockPos,
-        _block: Block,
+        self_: Resource<Chunk>,
+        pos: BlockPos,
+        block: Block,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("chunk.set-block"))
+        let state = DataBlock::from_id(block.id)
+            .or_else(|| lookup_block_by_name(&block.name))
+            .ok_or_else(|| wasmtime::format_err!("unknown block id {}", block.id))?
+            .default_state();
+        self.set_block_state(self_, pos, state.id())
     }
 
     fn set_block_by_id(
         &mut self,
-        _self_: Resource<Chunk>,
-        _pos: BlockPos,
-        _block_id: u16,
+        self_: Resource<Chunk>,
+        pos: BlockPos,
+        block_id: u16,
     ) -> wasmtime::Result<()> {
-        Err(unsupported("chunk.set-block-by-id"))
+        let state = DataBlock::from_id(block_id)
+            .ok_or_else(|| wasmtime::format_err!("unknown block id {block_id}"))?
+            .default_state();
+        self.set_block_state(self_, pos, state.id())
     }
 
-    fn get_biome(&mut self, _self_: Resource<Chunk>, _pos: BlockPos) -> wasmtime::Result<Biome> {
-        Err(unsupported("chunk.get-biome"))
+    fn get_biome(&mut self, self_: Resource<Chunk>, pos: BlockPos) -> wasmtime::Result<Biome> {
+        let chunk = self.chunk_ref(&self_)?;
+        let name = self.require_string(
+            "chunk.get-biome",
+            HostQuery::ChunkGetBiomeName {
+                level: chunk.level_index,
+                x: chunk.x,
+                z: chunk.z,
+                pos: [pos.x, pos.y, pos.z],
+            },
+        )?;
+        Ok(biome_from_name(&name))
     }
 
     fn get_block_entity(
         &mut self,
-        _self_: Resource<Chunk>,
-        _pos: BlockPos,
+        self_: Resource<Chunk>,
+        pos: BlockPos,
     ) -> wasmtime::Result<Option<BlockEntityType>> {
-        Err(unsupported("chunk.get-block-entity"))
+        let chunk = self.chunk_ref(&self_)?;
+        let world_pos = [
+            (chunk.x << 4) + pos.x,
+            pos.y,
+            (chunk.z << 4) + pos.z,
+        ];
+        match self.require_live(
+            "chunk.get-block-entity",
+            HostQuery::GetBlockEntity {
+                level: chunk.level_index,
+                pos: world_pos,
+            },
+        )? {
+            HostReply::BlockEntity(opt) => {
+                Ok(opt.map(|snap| block_entity_type_from_snapshot(self, *snap)))
+            }
+            other => Err(unexpected_reply("chunk.get-block-entity", other)),
+        }
     }
 
     fn get_top_block_y(
         &mut self,
-        _self_: Resource<Chunk>,
-        _x: i32,
-        _z: i32,
+        self_: Resource<Chunk>,
+        x: i32,
+        z: i32,
     ) -> wasmtime::Result<i32> {
-        Err(unsupported("chunk.get-top-block-y"))
+        let chunk = self.chunk_ref(&self_)?;
+        self.require_i32(
+            "chunk.get-top-block-y",
+            HostQuery::ChunkGetTopBlockY {
+                level: chunk.level_index,
+                x: chunk.x,
+                z: chunk.z,
+                local_x: x,
+                local_z: z,
+            },
+        )
     }
 
-    fn get_sky_light(&mut self, _self_: Resource<Chunk>, _pos: BlockPos) -> wasmtime::Result<u8> {
-        Err(unsupported("chunk.get-sky-light"))
+    fn get_sky_light(&mut self, self_: Resource<Chunk>, pos: BlockPos) -> wasmtime::Result<u8> {
+        let chunk = self.chunk_ref(&self_)?;
+        self.require_u8(
+            "chunk.get-sky-light",
+            HostQuery::ChunkGetLight {
+                level: chunk.level_index,
+                x: chunk.x,
+                z: chunk.z,
+                pos: [pos.x, pos.y, pos.z],
+                sky: true,
+            },
+        )
     }
 
-    fn get_block_light(&mut self, _self_: Resource<Chunk>, _pos: BlockPos) -> wasmtime::Result<u8> {
-        Err(unsupported("chunk.get-block-light"))
+    fn get_block_light(&mut self, self_: Resource<Chunk>, pos: BlockPos) -> wasmtime::Result<u8> {
+        let chunk = self.chunk_ref(&self_)?;
+        self.require_u8(
+            "chunk.get-block-light",
+            HostQuery::ChunkGetLight {
+                level: chunk.level_index,
+                x: chunk.x,
+                z: chunk.z,
+                pos: [pos.x, pos.y, pos.z],
+                sky: false,
+            },
+        )
     }
 
     fn set_custom_data(
@@ -1807,7 +1928,8 @@ impl HostChunk for PluginState {
         Err(unsupported("chunk.has-custom-data"))
     }
 
-    fn drop(&mut self, _rep: Resource<Chunk>) -> wasmtime::Result<()> {
+    fn drop(&mut self, rep: Resource<Chunk>) -> wasmtime::Result<()> {
+        self.chunks.remove(rep.rep());
         Ok(())
     }
 }
@@ -2073,6 +2195,26 @@ mod tests {
                 HostQuery::WorldGetLight { level: 0, sky, .. } => {
                     HostReply::U8(if sky { 15 } else { 7 })
                 }
+                HostQuery::WorldSetLight { level: 0, sky, value, .. } => {
+                    log.push(format!("set_light:{sky}:{value}"));
+                    HostReply::Unit
+                }
+                HostQuery::WorldGetChunk { level: 0, x, z } => {
+                    log.push(format!("chunk:{x}:{z}"));
+                    HostReply::Bool(true)
+                }
+                HostQuery::ChunkGetBlockStateId { level: 0, .. } => HostReply::U16(1),
+                HostQuery::ChunkSetBlockState { level: 0, state_id, .. } => {
+                    log.push(format!("chunk_set:{state_id}"));
+                    HostReply::Bool(true)
+                }
+                HostQuery::ChunkGetBiomeName { level: 0, .. } => {
+                    HostReply::String("minecraft:sulfur_caves".to_owned())
+                }
+                HostQuery::ChunkGetTopBlockY { level: 0, .. } => HostReply::I32(70),
+                HostQuery::ChunkGetLight { level: 0, sky, .. } => {
+                    HostReply::U8(if sky { 15 } else { 7 })
+                }
                 HostQuery::WorldGetBiomeName { level: 0, .. } => {
                     HostReply::String("minecraft:sulfur_caves".to_owned())
                 }
@@ -2291,5 +2433,133 @@ mod tests {
         assert!(log.iter().any(|entry| entry == "border_warn_time:200"));
         assert!(log.iter().any(|entry| entry == "border_size:200:100"));
         assert!(log.iter().any(|entry| entry == "broadcast:true"));
+    }
+
+    #[test]
+    fn chunk_and_light_queries_route_through_bridge() {
+        let recorded: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let recorded_cb = Arc::clone(&recorded);
+        let bridge = HostBridge::from_fn(move |query| {
+            let mut log = recorded_cb.lock().expect("lock recorded queries");
+            match query {
+                HostQuery::WorldGetChunk { level: 0, x, z } => {
+                    log.push(format!("chunk:{x}:{z}"));
+                    HostReply::Bool(true)
+                }
+                HostQuery::ChunkGetBlockStateId { level: 0, .. } => HostReply::U16(1),
+                HostQuery::ChunkSetBlockState {
+                    level: 0,
+                    state_id,
+                    ..
+                } => {
+                    log.push(format!("chunk_set:{state_id}"));
+                    HostReply::Bool(true)
+                }
+                HostQuery::ChunkGetBiomeName { level: 0, .. } => {
+                    HostReply::String("minecraft:sulfur_caves".to_owned())
+                }
+                HostQuery::ChunkGetTopBlockY { level: 0, .. } => HostReply::I32(70),
+                HostQuery::ChunkGetLight { level: 0, sky, .. } => {
+                    HostReply::U8(if sky { 15 } else { 7 })
+                }
+                HostQuery::WorldSetLight {
+                    level: 0,
+                    sky,
+                    value,
+                    ..
+                } => {
+                    log.push(format!("set_light:{sky}:{value}"));
+                    HostReply::Unit
+                }
+                _ => HostReply::Unavailable,
+            }
+        });
+
+        let mut state = test_state(Some(bridge));
+        let world_res = state.push_world(WorldHandle {
+            level_index: 0,
+            name: "minecraft:overworld".to_owned(),
+        });
+        let borrow: Resource<World> = Resource::new_borrow(world_res.rep());
+
+        let chunk = HostWorld::get_chunk(&mut state, Resource::new_borrow(borrow.rep()), 2, -3)
+            .expect("get chunk")
+            .expect("chunk loaded");
+        assert_eq!(
+            HostChunk::get_x(&mut state, Resource::new_borrow(chunk.rep())).expect("chunk x"),
+            2
+        );
+        assert_eq!(
+            HostChunk::get_z(&mut state, Resource::new_borrow(chunk.rep())).expect("chunk z"),
+            -3
+        );
+        let state_id = HostChunk::get_block_state_id(
+            &mut state,
+            Resource::new_borrow(chunk.rep()),
+            BlockPos { x: 1, y: 64, z: 2 },
+        )
+        .expect("chunk block state");
+        assert_eq!(state_id, 1);
+        HostChunk::set_block_state(
+            &mut state,
+            Resource::new_borrow(chunk.rep()),
+            BlockPos { x: 1, y: 64, z: 2 },
+            1,
+        )
+        .expect("set chunk block state");
+        assert_eq!(
+            HostChunk::get_biome(
+                &mut state,
+                Resource::new_borrow(chunk.rep()),
+                BlockPos { x: 1, y: 64, z: 2 },
+            )
+            .expect("chunk biome"),
+            Biome::SulfurCaves
+        );
+        assert_eq!(
+            HostChunk::get_top_block_y(&mut state, Resource::new_borrow(chunk.rep()), 1, 2)
+                .expect("chunk top y"),
+            70
+        );
+        assert_eq!(
+            HostChunk::get_sky_light(
+                &mut state,
+                Resource::new_borrow(chunk.rep()),
+                BlockPos { x: 1, y: 64, z: 2 },
+            )
+            .expect("chunk sky light"),
+            15
+        );
+        assert_eq!(
+            HostChunk::get_block_light(
+                &mut state,
+                Resource::new_borrow(chunk.rep()),
+                BlockPos { x: 1, y: 64, z: 2 },
+            )
+            .expect("chunk block light"),
+            7
+        );
+        HostWorld::set_sky_light(
+            &mut state,
+            Resource::new_borrow(borrow.rep()),
+            BlockPos { x: 0, y: 64, z: 0 },
+            12,
+        )
+        .expect("set sky light");
+        HostWorld::set_block_light(
+            &mut state,
+            Resource::new_borrow(borrow.rep()),
+            BlockPos { x: 0, y: 64, z: 0 },
+            9,
+        )
+        .expect("set block light");
+        HostChunk::drop(&mut state, chunk).expect("drop chunk");
+        HostWorld::drop(&mut state, world_res).expect("drop world");
+
+        let log = recorded.lock().expect("lock recorded queries");
+        assert!(log.iter().any(|entry| entry == "chunk:2:-3"));
+        assert!(log.iter().any(|entry| entry == "chunk_set:1"));
+        assert!(log.iter().any(|entry| entry == "set_light:true:12"));
+        assert!(log.iter().any(|entry| entry == "set_light:false:9"));
     }
 }
