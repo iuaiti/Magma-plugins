@@ -1569,29 +1569,77 @@ fn build_dynamic_event_val(
     Ok(Val::Variant(case_name, Some(Box::new(payload))))
 }
 
-fn guest_supports_dynamic_case(
-    func: &Func,
-    store: &Store<PluginState>,
-    case_name: &str,
-    payload: &Val,
-) -> bool {
-    let Some((_, Type::Variant(variant_ty))) = func.ty(store).params().nth(2) else {
-        return false;
+fn reflect_dynamic_event_val(event: &PluginEvent, value: &Val, ty: &Type) -> Option<Val> {
+    let (Val::Variant(name, Some(payload)), Type::Variant(variant)) = (value, ty) else {
+        return None;
     };
-    let Some(case_ty) = variant_ty.cases().find(|case| case.name == case_name) else {
-        return false;
+    let payload_ty = variant.cases().find(|case| case.name == name)?.ty?;
+    let (Val::Record(fields), Type::Record(record)) = (&**payload, &payload_ty) else {
+        return None;
     };
-    match (case_ty.ty, payload) {
-        (Some(Type::Record(rec_ty)), Val::Record(fields)) => {
-            let expected: Vec<&str> = rec_ty.fields().map(|f| f.name).collect();
-            expected.len() == fields.len()
-                && expected
-                    .iter()
-                    .zip(fields.iter())
-                    .all(|(lhs, (rhs, _))| lhs == rhs)
-        }
-        _ => false,
+    if fields.len() != record.fields().len() {
+        return None;
     }
+    let fields = record
+        .fields()
+        .map(|field| {
+            let value = if field.name == "packet" {
+                match event {
+                    PluginEvent::PacketReceived {
+                        packet,
+                        custom_payload,
+                        ..
+                    } => {
+                        let packet = serverbound_packet(packet, custom_payload);
+                        reflect_packet(&field.ty, |ty| {
+                            if matches!(packet, JavaServerboundPacket::Unknown) {
+                                return None;
+                            }
+                            dynamic::serverbound_to_guest_val(&packet, ty)
+                        })?
+                    }
+                    PluginEvent::PacketSent {
+                        packet,
+                        custom_payload,
+                        ..
+                    } => {
+                        let packet = clientbound_packet(packet, custom_payload);
+                        reflect_packet(&field.ty, |ty| {
+                            if matches!(packet, JavaClientboundPacket::Unknown) {
+                                return None;
+                            }
+                            dynamic::clientbound_to_guest_val(&packet, ty)
+                        })?
+                    }
+                    _ => return None,
+                }
+            } else {
+                dynamic::adapt_to_type(find_field(fields, field.name)?, &field.ty)?
+            };
+            Some((field.name.to_owned(), value))
+        })
+        .collect::<Option<_>>()?;
+    Some(Val::Variant(
+        name.clone(),
+        Some(Box::new(Val::Record(fields))),
+    ))
+}
+
+fn reflect_packet(ty: &Type, build_java: impl FnOnce(&Type) -> Option<Val>) -> Option<Val> {
+    let Type::Variant(variant) = ty else {
+        return None;
+    };
+    if let Some(java) = variant.cases().find(|case| case.name == "java")
+        && let Some(java_ty) = java.ty
+    {
+        let packet = build_java(&java_ty).or_else(|| {
+            dynamic::adapt_to_type(&Val::Variant("unknown".to_owned(), None), &java_ty)
+        });
+        if let Some(packet) = packet {
+            return Some(Val::Variant("java".to_owned(), Some(Box::new(packet))));
+        }
+    }
+    dynamic::adapt_to_type(&Val::Variant("unknown".to_owned(), None), ty)
 }
 
 fn call_dynamic_event(
@@ -1616,16 +1664,19 @@ fn call_dynamic_event(
             return Err(err);
         }
     };
-    if let Val::Variant(_, Some(payload)) = &event_val
-        && !guest_supports_dynamic_case(func, &*store, case_name, payload)
-    {
+    let reflected = func
+        .ty(&*store)
+        .params()
+        .nth(2)
+        .and_then(|(_, ty)| reflect_dynamic_event_val(event, &event_val, &ty));
+    let Some(event_val) = reflected else {
         crate::log::warn(&format!(
             "[plugin:{plugin_label}] skipping dynamic event `{case_name}`: guest event record schema differs"
         ));
         let _ = server_any.resource_drop(&mut *store);
         drop_val_resources(event_val, &mut *store);
         return Ok(());
-    }
+    };
 
     let mut results = [Val::Bool(false)];
     let call_res = func.call(

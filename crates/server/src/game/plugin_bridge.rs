@@ -37,6 +37,7 @@ use crate::plugin::{
 use crate::world::blocks::Pos;
 use crate::world::portal_kind::{END, NETHER};
 
+#[cfg(test)]
 const MAX_BRAND_CHARS: usize = 32_767;
 
 impl Game {
@@ -1823,6 +1824,7 @@ enum OutgoingPacketFilter {
     Drop,
 }
 
+#[cfg(test)]
 fn encode_custom_payload_body(channel: &str, data: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     let _ = write_utf(&mut out, channel, MAX_BRAND_CHARS);
@@ -1830,6 +1832,7 @@ fn encode_custom_payload_body(channel: &str, data: &[u8]) -> Vec<u8> {
     out
 }
 
+#[cfg(test)]
 fn decode_custom_payload_body(body: &[u8]) -> Option<(String, Vec<u8>)> {
     let mut reader = Reader::new(body);
     let channel = reader.utf(MAX_BRAND_CHARS).ok()?;
@@ -1837,6 +1840,7 @@ fn decode_custom_payload_body(body: &[u8]) -> Option<(String, Vec<u8>)> {
     Some((channel, data))
 }
 
+#[cfg(test)]
 fn serverbound_packet_id(packet: &Serverbound) -> i32 {
     serverbound::packet_id(packet)
 }
