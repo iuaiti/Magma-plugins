@@ -674,7 +674,10 @@ impl PluginState {
         Resource::new_own(self.world_borders.insert(level_index))
     }
 
-    pub fn push_chunk(&mut self, chunk: ChunkHandle) -> Resource<crate::plugin::bindings::generated::pumpkin::plugin::world::Chunk> {
+    pub fn push_chunk(
+        &mut self,
+        chunk: ChunkHandle,
+    ) -> Resource<crate::plugin::bindings::generated::pumpkin::plugin::world::Chunk> {
         Resource::new_own(self.chunks.insert(chunk))
     }
 
