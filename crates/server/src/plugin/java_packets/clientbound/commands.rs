@@ -2,7 +2,7 @@
 #![deny(clippy::all)]
 
 use calcite_protocol::PacketWriter;
-use super::{wit, wire::*};
+use super::super::{wire::*, wit};
 use wit::ArgumentType as A;
 
 fn parser_write(w:&mut PacketWriter,p:&A)->Result<()> {

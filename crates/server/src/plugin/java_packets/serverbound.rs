@@ -116,7 +116,7 @@ pub(crate) fn packet_id(packet: &NativeServerbound) -> i32 {
         NativeServerbound::PingRequest(_) => serverbound::PING_REQUEST,
         NativeServerbound::CookieResponse => serverbound::COOKIE_RESPONSE,
         NativeServerbound::ResourcePack { .. } => serverbound::RESOURCE_PACK,
-        NativeServerbound::CustomPayload(_) => serverbound::CUSTOM_PAYLOAD,
+        NativeServerbound::CustomPayload { .. } => serverbound::CUSTOM_PAYLOAD,
         NativeServerbound::Ignored => -1,
     }
 }

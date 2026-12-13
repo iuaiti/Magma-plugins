@@ -7,7 +7,7 @@ use super::{wit, wire::*, v26_4};
 mod commands;
 #[path = "opaque.rs"]
 mod opaque;
-pub(super) use commands::{commands_read,commands_write};
+pub(crate) use commands::{commands_read, commands_write};
 
 pub(super) fn resource_pack_write(w:&mut PacketWriter,p:&wit::CAddResourcePack)->Result<()> {
     uuid(w,&p.uuid);text(w,&p.url)?;

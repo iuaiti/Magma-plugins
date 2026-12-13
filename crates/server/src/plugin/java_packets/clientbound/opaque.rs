@@ -3,7 +3,7 @@
 //! Parsers for frozen byte/string fields. Every boundary is checked; no opaque
 //! string is accepted as a stand-in for an entire named scalar packet.
 use calcite_protocol::Reader;
-use super::wire::*;
+use super::super::wire::*;
 
 pub(super) fn component_value(r:&mut R)->Result<()> {
     let start=r.bytes;
