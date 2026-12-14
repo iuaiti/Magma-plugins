@@ -52,6 +52,30 @@ pub struct ServerSummary {
 }
 
 #[derive(Debug, Clone)]
+pub struct ServerTickInfoWire {
+    pub tick_rate: f32,
+    pub is_frozen: bool,
+    pub is_sprinting: bool,
+    pub is_stepping: bool,
+    pub average_tick_time: f64,
+    pub tick_count: i32,
+    pub tick_times_nanos: Vec<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ServerExtendedInfo {
+    pub difficulty_locked: bool,
+    pub spawn_protection_radius: u32,
+    pub port: u16,
+    pub java_ip: String,
+    pub pvp_enabled: bool,
+    pub whitelist_enforced: bool,
+    pub op_permission_level: u8,
+    pub idle_timeout: i32,
+    pub default_gamemode: u8,
+}
+
+#[derive(Debug, Clone)]
 pub struct WorldSnapshot {
     pub level_index: usize,
     pub name: String,
@@ -214,6 +238,11 @@ pub struct LivePlayerState {
     pub swimming: bool,
     pub invisible: bool,
     pub on_ground: bool,
+    pub sleeping: bool,
+    pub port: u16,
+    pub last_death: Option<(String, [i32; 3])>,
+    pub respawn_full: Option<(String, [i32; 3], f32, f32)>,
+    pub exp_to_level: i32,
 }
 
 #[derive(Debug, Clone)]
@@ -1595,6 +1624,98 @@ pub enum HostQuery {
         value: i32,
     },
     PlayerSendStats(ConnectionId),
+    ReloadCommandsForEveryone,
+    ServerGetExtendedInfo,
+    ServerSetDifficulty(u8),
+    ServerSetDifficultyLocked(bool),
+    ServerSetIdleTimeout(i32),
+    ServerSetDefaultGameMode(u8),
+    ServerGetTickInfo,
+    ServerSetTickRate(f32),
+    ServerSetTickFrozen(bool),
+    ServerShutdown {
+        save: bool,
+    },
+    PlayerClearDisplayName(ConnectionId),
+    PlayerSendHealth(ConnectionId),
+    PlayerResetTitle(ConnectionId),
+    PlayerStopAllSounds(ConnectionId),
+    PlayerSendBlockDamage {
+        conn_id: ConnectionId,
+        pos: [i32; 3],
+        progress: f32,
+    },
+    PlayerLookAt {
+        conn_id: ConnectionId,
+        target: [f64; 3],
+    },
+    PlayerSwingHand {
+        conn_id: ConnectionId,
+        offhand: bool,
+    },
+    PlayerClearRespawnLocation(ConnectionId),
+    PlayerSetRespawnLocationFull {
+        conn_id: ConnectionId,
+        level: usize,
+        pos: [i32; 3],
+        yaw: f32,
+        pitch: f32,
+        force: bool,
+    },
+    PlayerWakeUp(ConnectionId),
+    PlayerSendCustomChatCompletions {
+        conn_id: ConnectionId,
+        action: i32,
+        entries: Vec<String>,
+    },
+    PlayerPlaySoundWithSeed {
+        conn_id: ConnectionId,
+        sound: String,
+        category: i32,
+        pos: [f64; 3],
+        volume: f32,
+        pitch: f32,
+        seed: i64,
+    },
+    PlayerPlayEntitySound {
+        conn_id: ConnectionId,
+        entity_id: i32,
+        sound: String,
+        category: i32,
+        volume: f32,
+        pitch: f32,
+        seed: i64,
+    },
+    PlayerSendBossbarRaw {
+        conn_id: ConnectionId,
+        id: u128,
+        action: u8,
+        title: Option<Tag>,
+        health: f32,
+        color: u8,
+        division: u8,
+        flags: u8,
+    },
+    PlayerPerformCommand {
+        conn_id: ConnectionId,
+        command: String,
+    },
+    PlayerChat {
+        conn_id: ConnectionId,
+        message: String,
+    },
+    PlayerSetSneaking {
+        conn_id: ConnectionId,
+        sneaking: bool,
+    },
+    PlayerSetSprinting {
+        conn_id: ConnectionId,
+        sprinting: bool,
+    },
+    PlayerSendRawPacketUnobserved {
+        conn_id: ConnectionId,
+        bytes: Vec<u8>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -1653,6 +1774,8 @@ pub enum HostReply {
     Item(Option<Box<ItemStack>>),
     Items(Vec<Option<ItemStack>>),
     Gui(Option<Box<GuiSnapshot>>),
+    ServerExtendedInfo(Box<ServerExtendedInfo>),
+    ServerTickInfo(Box<ServerTickInfoWire>),
 }
 
 #[derive(Clone, Debug, Default)]

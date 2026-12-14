@@ -279,7 +279,7 @@ impl Vitals {
         (self.experience_progress * self.experience_needed() as f32).floor() as i32
     }
 
-    fn experience_needed(&self) -> i32 {
+    pub fn experience_needed(&self) -> i32 {
         let level = self.experience_level;
         if level >= 30 {
             (level - 30).wrapping_mul(9).wrapping_add(112)

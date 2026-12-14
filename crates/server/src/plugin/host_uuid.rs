@@ -49,14 +49,18 @@ pub(crate) fn format_uuid(id: Uuid) -> String {
     )
 }
 
+pub(crate) fn generate_v4_u128() -> wasmtime::Result<u128> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes)
+        .map_err(|err| wasmtime::format_err!("uuid.generate entropy error: {err}"))?;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Ok(u128::from_be_bytes(bytes))
+}
+
 impl Host for PluginState {
     fn generate(&mut self) -> wasmtime::Result<Uuid> {
-        let mut bytes = [0u8; 16];
-        getrandom::fill(&mut bytes)
-            .map_err(|err| wasmtime::format_err!("uuid.generate entropy error: {err}"))?;
-        bytes[6] = (bytes[6] & 0x0f) | 0x40;
-        bytes[8] = (bytes[8] & 0x3f) | 0x80;
-        let raw = u128::from_be_bytes(bytes);
+        let raw = generate_v4_u128()?;
         Ok(Uuid {
             high: (raw >> 64) as u64,
             low: raw as u64,

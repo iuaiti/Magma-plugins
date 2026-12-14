@@ -121,6 +121,10 @@ impl Carried {
         self.kept.insert(RESPAWN.to_owned(), Tag::Compound(respawn));
     }
 
+    pub fn clear_respawn(&mut self) {
+        self.kept.remove(RESPAWN);
+    }
+
     pub fn respawned(&self, keep_respawn: bool) -> Carried {
         let mut kept = Compound::new();
         let copied = RESPAWN_KEPT.iter().copied().chain(keep_respawn.then_some(RESPAWN));

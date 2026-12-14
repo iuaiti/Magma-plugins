@@ -18,7 +18,8 @@ use crate::plugin::bindings::generated::pumpkin::plugin::{
         PlayerResourcePackStatusEventData, PlayerShowEntityEventData, PlayerSwapHandsEventData,
         PlayerTeleportEventData, PlayerToggleFlightEventData, PlayerToggleSneakEventData,
         PlayerToggleSprintEventData, ServerBroadcastEventData, ServerCommandEventData,
-        ServerTickEndEventData, ServerTickStartEventData, ServerboundPacket,
+        ServerListPingAddress, ServerListPingEventData, ServerTickEndEventData,
+        ServerTickStartEventData, ServerboundPacket,
     },
     gui::Gui,
     inventory::{Inventory, PlayerInventory},
@@ -121,6 +122,15 @@ pub enum PluginEvent {
         sender: Tag,
         cancelled: bool,
     },
+    ServerListPing {
+        hostname: String,
+        address_host: String,
+        address_port: u16,
+        motd: Tag,
+        max_players: u32,
+        num_players: u32,
+        favicon: Option<String>,
+    },
     InventoryClick {
         player: PlayerSnapshot,
         window_type: Option<u8>,
@@ -213,6 +223,7 @@ pub enum PluginEvent {
         packet_id: i32,
         raw_payload: Vec<u8>,
         custom_payload: Option<(String, Vec<u8>)>,
+        extra_packets: Vec<(i32, Vec<u8>)>,
         cancelled: bool,
     },
 }
@@ -233,6 +244,7 @@ impl PluginEvent {
             Self::BlockPlace { .. } => EventType::BlockPlaceEvent,
             Self::ServerCommand { .. } => EventType::ServerCommandEvent,
             Self::ServerBroadcast { .. } => EventType::ServerBroadcastEvent,
+            Self::ServerListPing { .. } => EventType::ServerListPingEvent,
             Self::InventoryClick { .. } => EventType::InventoryClickEvent,
             Self::InventoryOpen { .. } => EventType::InventoryOpenEvent,
             Self::InventoryClose { .. } => EventType::InventoryCloseEvent,
@@ -256,6 +268,7 @@ impl PluginEvent {
         match self {
             Self::ServerTickStart { .. }
             | Self::ServerTickEnd { .. }
+            | Self::ServerListPing { .. }
             | Self::InventoryClose { .. }
             | Self::PlayerCustomPayload { .. } => false,
             Self::PlayerJoin { cancelled, .. }
@@ -301,6 +314,7 @@ impl PluginEvent {
             Self::BlockPlace { .. } => "block-place-event",
             Self::ServerCommand { .. } => "server-command-event",
             Self::ServerBroadcast { .. } => "server-broadcast-event",
+            Self::ServerListPing { .. } => "server-list-ping-event",
             Self::InventoryClick { .. } => "inventory-click-event",
             Self::InventoryOpen { .. } => "inventory-open-event",
             Self::InventoryClose { .. } => "inventory-close-event",
@@ -460,6 +474,25 @@ impl PluginEvent {
                 message: state.push_text(PluginText::from_nbt_tag(message.clone())),
                 sender: state.push_text(PluginText::from_nbt_tag(sender.clone())),
                 cancelled: *cancelled,
+            }),
+            Self::ServerListPing {
+                hostname,
+                address_host,
+                address_port,
+                motd,
+                max_players,
+                num_players,
+                favicon,
+            } => Event::ServerListPingEvent(ServerListPingEventData {
+                hostname: hostname.clone(),
+                address: ServerListPingAddress {
+                    host: address_host.clone(),
+                    port: *address_port,
+                },
+                motd: state.push_text(PluginText::from_nbt_tag(motd.clone())),
+                max_players: *max_players,
+                num_players: *num_players,
+                favicon: favicon.clone(),
             }),
             Self::InventoryClick {
                 player,
@@ -634,6 +667,7 @@ impl PluginEvent {
                 packet_id,
                 raw_payload,
                 custom_payload,
+                extra_packets: _,
                 cancelled,
             } => Event::PacketSentEvent(PacketSentEventData {
                 player: state.push_player(player.clone()),
@@ -965,6 +999,26 @@ impl PluginEvent {
                     }
                 }
             }
+            (
+                Self::ServerListPing {
+                    motd,
+                    max_players,
+                    num_players,
+                    favicon,
+                    ..
+                },
+                Event::ServerListPingEvent(ev),
+            ) => {
+                let new_motd = state.take_text(ev.motd).ok();
+                if apply_changes {
+                    if let Some(tc) = new_motd {
+                        *motd = tc.to_nbt();
+                    }
+                    *max_players = ev.max_players;
+                    *num_players = ev.num_players;
+                    *favicon = ev.favicon;
+                }
+            }
             _ => {}
         }
     }
@@ -1098,6 +1152,7 @@ pub(crate) fn is_supported_event_type(ty: EventType) -> bool {
             | EventType::BlockPlaceEvent
             | EventType::ServerCommandEvent
             | EventType::ServerBroadcastEvent
+            | EventType::ServerListPingEvent
             | EventType::InventoryClickEvent
             | EventType::InventoryOpenEvent
             | EventType::InventoryCloseEvent
@@ -1369,6 +1424,31 @@ fn build_dynamic_event_val(
             ("message".to_owned(), push_text_val(store, message)?),
             ("sender".to_owned(), push_text_val(store, sender)?),
             ("cancelled".to_owned(), Val::Bool(*cancelled)),
+        ]),
+        PluginEvent::ServerListPing {
+            hostname,
+            address_host,
+            address_port,
+            motd,
+            max_players,
+            num_players,
+            favicon,
+        } => Val::Record(vec![
+            ("hostname".to_owned(), Val::String(hostname.clone())),
+            (
+                "address".to_owned(),
+                Val::Record(vec![
+                    ("host".to_owned(), Val::String(address_host.clone())),
+                    ("port".to_owned(), Val::U16(*address_port)),
+                ]),
+            ),
+            ("motd".to_owned(), push_text_val(store, motd)?),
+            ("max-players".to_owned(), Val::U32(*max_players)),
+            ("num-players".to_owned(), Val::U32(*num_players)),
+            (
+                "favicon".to_owned(),
+                Val::Option(favicon.clone().map(|s| Box::new(Val::String(s)))),
+            ),
         ]),
         PluginEvent::InventoryClick {
             player,
@@ -2019,6 +2099,50 @@ fn apply_dynamic_result(
                     "cancelled" => {
                         if let Val::Bool(c) = v {
                             *cancelled = c;
+                        }
+                    }
+                    _ => drop_val_resources(v, store),
+                }
+            }
+        }
+        PluginEvent::ServerListPing {
+            motd,
+            max_players,
+            num_players,
+            favicon,
+            ..
+        } => {
+            for (k, v) in fields {
+                match k.as_str() {
+                    "motd" => {
+                        if let Some(tag) = take_text_from_val(v, store) {
+                            *motd = tag;
+                        }
+                    }
+                    "max-players" => {
+                        if let Val::U32(n) = v {
+                            *max_players = n;
+                        }
+                    }
+                    "num-players" => {
+                        if let Val::U32(n) = v {
+                            *num_players = n;
+                        }
+                    }
+                    "favicon" => {
+                        if let Val::Option(opt) = v {
+                            match opt {
+                                None => *favicon = None,
+                                Some(inner) => {
+                                    if let Val::String(s) = *inner {
+                                        *favicon = Some(s);
+                                    } else {
+                                        drop_val_resources(*inner, store);
+                                    }
+                                }
+                            }
+                        } else {
+                            drop_val_resources(v, store);
                         }
                     }
                     _ => drop_val_resources(v, store),
@@ -2880,6 +3004,7 @@ mod tests {
             packet_id: 25,
             raw_payload: vec![30, 40],
             custom_payload: Some(("voicechat:audio".to_owned(), vec![3, 4])),
+            extra_packets: Vec::new(),
             cancelled: false,
         };
         assert_eq!(sent_evt.event_type(), EventType::PacketSentEvent);
@@ -3265,6 +3390,7 @@ mod tests {
             packet_id: 8,
             raw_payload: vec![4],
             custom_payload: None,
+            extra_packets: Vec::new(),
             cancelled: false,
         };
         let Event::PacketSentEvent(mut data) = event.build_typed(store.data_mut()) else {

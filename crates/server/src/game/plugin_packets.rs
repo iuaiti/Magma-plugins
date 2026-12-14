@@ -96,11 +96,16 @@ impl Game {
             packet,
             raw_payload,
             custom_payload,
+            extra_packets: Vec::new(),
             cancelled: false,
         };
         // Includes synchronous host queries and action batches, for every target connection.
         crate::outbox::without_packet_events(|| self.dispatch_plugin_event(&mut event));
-        match apply_sent_result(bytes, &original_packet, event) {
+        let extra = match &event {
+            PluginEvent::PacketSent { extra_packets, .. } => extra_packets.clone(),
+            _ => Vec::new(),
+        };
+        let result = match apply_sent_result(bytes, &original_packet, event) {
             Ok(packet) => packet,
             Err(error) => {
                 log::warn(&format!(
@@ -108,7 +113,26 @@ impl Game {
                 ));
                 None
             }
+        };
+        if !extra.is_empty()
+            && let Some(peer) = self.peers.get(&id)
+        {
+            for (extra_id, payload) in extra {
+                match raw_body(extra_id, &payload) {
+                    Ok(extra_bytes) => {
+                        let _ = peer
+                            .commands
+                            .send(crate::messages::Command::BypassPacketEvents(Box::new(
+                                crate::messages::Command::Send(extra_bytes),
+                            )));
+                    }
+                    Err(error) => log::warn(&format!(
+                        "Discarding invalid plugin extra clientbound packet: {error}"
+                    )),
+                }
+            }
         }
+        result
     }
 }
 

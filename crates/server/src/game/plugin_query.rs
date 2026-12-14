@@ -4,6 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
 
 use calcite_data::damage_type_ids::{GENERIC, GENERIC_KILL};
+use calcite_data::game_rule_ids::PVP;
+use calcite_data::packets::play::clientbound::CUSTOM_CHAT_COMPLETIONS;
 use calcite_data::{
     BlockState, GameRuleKind, damage_type_id, damage_types, entity_type_id, game_rules, registry,
 };
@@ -11,14 +13,17 @@ use calcite_items::ItemStack;
 use calcite_java::date::JavaDate;
 use calcite_lighting::LightLayer;
 use calcite_nbt::Tag;
-use calcite_protocol::{Component, plain_text, play};
+use calcite_protocol::{Component, PacketWriter, plain_text, play};
 use calcite_random::RandomSource;
 use calcite_world::{HeightmapKind, MAX_SIZE, RuleValue, biome_registry};
 
+use super::chat::PlayerChatMessage;
 use super::clocks::clock_updates;
+use super::commands::{parse_line, trim_slash};
 use super::component::{self, Decoding, NAMED_COLORS};
 use super::entities::{Behavior, create_entity};
 use super::explosion::{Explosion, Interaction};
+use super::filtering::Chained;
 use super::play::{DamageSource, EffectInstance, INFINITE, PlayListener, Relatives, effect_id};
 use super::plugin_gui::{ActivePluginGui, GuiBacking, PluginGuiState};
 use super::scoreboard::{
@@ -30,14 +35,14 @@ use super::undelivered::SystemChat;
 use super::{Game, Listener, send, translatable};
 use crate::clock::Moment;
 use crate::log;
-use crate::messages::{ConnectionId, Profile};
+use crate::messages::{Command, ConnectionId, Profile};
 use crate::players::BanDetails;
 use crate::plugin::bridge::{
     BanIpRequest, BanPlayerRequest, BannedIpRecord, BannedPlayerRecord, BorderSnapshot,
     BossBarSnapshot, ExpOp, GameRuleQueryValue, GuiSnapshot, HostQuery, HostReply, LivePlayerState,
-    ParticleRequest, ScoreboardNumberFormatWire, ScoreboardTeamSettingsWire, ServerLinkWire,
-    ServerSummary, SoundRequest, SpawnLocationSnapshot, TitleKind, WhitelistEntryRecord,
-    WorldSnapshot,
+    ParticleRequest, ScoreboardNumberFormatWire, ScoreboardTeamSettingsWire, ServerExtendedInfo,
+    ServerLinkWire, ServerSummary, ServerTickInfoWire, SoundRequest, SpawnLocationSnapshot,
+    TitleKind, WhitelistEntryRecord, WorldSnapshot,
 };
 use crate::plugin::host_item_stack::item_registry_key;
 use crate::plugin::host_media::encode_particle_wire;
@@ -369,7 +374,17 @@ impl Game {
             | HostQuery::SaveAll
             | HostQuery::BroadcastSystemMessage(_)
             | HostQuery::BroadcastTabList { .. }
-            | HostQuery::ServerSetServerLinks(_) => self.query_server(query),
+            | HostQuery::ServerSetServerLinks(_)
+            | HostQuery::ReloadCommandsForEveryone
+            | HostQuery::ServerGetExtendedInfo
+            | HostQuery::ServerSetDifficulty(_)
+            | HostQuery::ServerSetDifficultyLocked(_)
+            | HostQuery::ServerSetIdleTimeout(_)
+            | HostQuery::ServerSetDefaultGameMode(_)
+            | HostQuery::ServerGetTickInfo
+            | HostQuery::ServerSetTickRate(_)
+            | HostQuery::ServerSetTickFrozen(_)
+            | HostQuery::ServerShutdown { .. } => self.query_server(query),
 
             HostQuery::ScoreboardAddObjective { .. }
             | HostQuery::ScoreboardUpdateObjective { .. }
@@ -593,6 +608,84 @@ impl Game {
                 }
                 self.plugin_state.server_links = Some(links);
                 HostReply::Unit
+            }
+            HostQuery::ReloadCommandsForEveryone => {
+                self.broadcast_command_trees();
+                HostReply::Unit
+            }
+            HostQuery::ServerGetExtendedInfo => {
+                let props = &self.shared.properties;
+                HostReply::ServerExtendedInfo(Box::new(ServerExtendedInfo {
+                    difficulty_locked: self.shared.world.data.difficulty_locked,
+                    spawn_protection_radius: u32::try_from(props.spawn_protection.max(0))
+                        .unwrap_or(0),
+                    port: u16::try_from(props.server_port).unwrap_or(25565),
+                    java_ip: props.server_ip.clone(),
+                    pvp_enabled: self.shared.world.rules.boolean(PVP),
+                    whitelist_enforced: props.enforce_whitelist,
+                    op_permission_level: props.op_permission_level,
+                    idle_timeout: props.player_idle_timeout,
+                    default_gamemode: self.shared.settings.default_game_mode,
+                }))
+            }
+            HostQuery::ServerSetDifficulty(difficulty) => {
+                self.change_difficulty(difficulty.min(3));
+                HostReply::Unit
+            }
+            HostQuery::ServerSetDifficultyLocked(locked) => {
+                self.shared.world.data.difficulty_locked = locked;
+                let packet = play::change_difficulty(self.shared.difficulty(), locked);
+                self.broadcast(&packet);
+                HostReply::Unit
+            }
+            HostQuery::ServerSetIdleTimeout(minutes) => {
+                self.shared
+                    .properties
+                    .set_player_idle_timeout(minutes.max(0));
+                HostReply::Unit
+            }
+            HostQuery::ServerSetDefaultGameMode(mode) => {
+                let mode = mode.min(3);
+                self.shared.settings.default_game_mode = mode;
+                self.shared.properties.game_mode = mode;
+                HostReply::Unit
+            }
+            HostQuery::ServerGetTickInfo => {
+                let average_tick_time =
+                    self.tick_times.average(self.tick_count) as f64 / 1_000_000.0;
+                let tick_times_nanos = self
+                    .tick_times
+                    .samples()
+                    .iter()
+                    .map(|&ns| i64::try_from(ns).unwrap_or(i64::MAX))
+                    .collect();
+                HostReply::ServerTickInfo(Box::new(ServerTickInfoWire {
+                    tick_rate: self.shared.tick_rate.rate(),
+                    is_frozen: self.shared.tick_rate.frozen(),
+                    is_sprinting: self.shared.tick_rate.sprinting(),
+                    is_stepping: self.shared.tick_rate.stepping(),
+                    average_tick_time,
+                    tick_count: i32::try_from(self.tick_count).unwrap_or(i32::MAX),
+                    tick_times_nanos,
+                }))
+            }
+            HostQuery::ServerSetTickRate(rate) => {
+                self.shared.tick_rate.set_rate(rate);
+                let packet = self.shared.tick_rate.state_packet();
+                self.broadcast(&packet);
+                HostReply::Unit
+            }
+            HostQuery::ServerSetTickFrozen(frozen) => {
+                self.shared.tick_rate.set_frozen(frozen);
+                let packet = self.shared.tick_rate.state_packet();
+                self.broadcast(&packet);
+                HostReply::Unit
+            }
+            HostQuery::ServerShutdown { save } => {
+                // Only flag shutdown; never call self.stop() reentrantly inside a query.
+                self.no_save = !save;
+                self.stopping = true;
+                HostReply::Result(Ok(()))
             }
             _ => HostReply::Unavailable,
         }
@@ -2329,6 +2422,11 @@ impl Game {
                     swimming: player.is_swimming(),
                     invisible: player.is_invisible(),
                     on_ground: player.is_on_ground(),
+                    sleeping: player.is_sleeping(),
+                    port: peer.address.port(),
+                    last_death: player.last_death_location(),
+                    respawn_full: player.respawn_full_snapshot(),
+                    exp_to_level: player.exp_to_level(),
                 };
                 HostReply::PlayerState(Some(Box::new(state)))
             }
@@ -3383,6 +3481,286 @@ impl Game {
                         "failed to encode custom payload '{channel}': {err:?}"
                     ))),
                 }
+            }
+            HostQuery::PlayerClearDisplayName(conn_id) => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                self.plugin_state.custom_display_names.remove(&conn_id);
+                HostReply::Unit
+            }
+            HostQuery::PlayerSendHealth(conn_id) => {
+                let Some(peer) = self.peers.get(&conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let Listener::Play(player) = &peer.listener else {
+                    return HostReply::Unavailable;
+                };
+                player.send_health_live(&peer.commands);
+                HostReply::Unit
+            }
+            HostQuery::PlayerResetTitle(conn_id) => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                self.send_to_peer(conn_id, play::clear_titles(true));
+                HostReply::Unit
+            }
+            HostQuery::PlayerStopAllSounds(conn_id) => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                if let Ok(packet) = play::stop_sound(None, None) {
+                    self.send_to_peer(conn_id, packet);
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerSendBlockDamage {
+                conn_id,
+                pos,
+                progress,
+            } => {
+                let Some(player) = self.player(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let stage = if (0.0..=1.0).contains(&progress) {
+                    (progress * 9.0).round() as i32
+                } else {
+                    -1
+                };
+                let packet = play::block_destruction(player.entity_id(), pos, stage);
+                self.send_to_peer(conn_id, packet);
+                HostReply::Unit
+            }
+            HostQuery::PlayerLookAt { conn_id, target } => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                self.send_to_peer(conn_id, play::player_look_at(true, target, None));
+                HostReply::Unit
+            }
+            HostQuery::PlayerSwingHand { conn_id, offhand } => {
+                let Some(peer) = self.peers.get_mut(&conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let Listener::Play(player) = &mut peer.listener else {
+                    return HostReply::Unavailable;
+                };
+                player.swing_hand_live(&peer.commands, offhand);
+                self.flush_signals(conn_id);
+                HostReply::Unit
+            }
+            HostQuery::PlayerClearRespawnLocation(conn_id) => {
+                let Some(player) = self.player_mut(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                player.clear_respawn_location_live();
+                HostReply::Unit
+            }
+            HostQuery::PlayerSetRespawnLocationFull {
+                conn_id,
+                level,
+                pos,
+                yaw,
+                pitch,
+                force,
+            } => {
+                let Some(dim) = self
+                    .shared
+                    .world
+                    .levels
+                    .get(level)
+                    .map(|l| l.name.clone())
+                else {
+                    return HostReply::Unavailable;
+                };
+                let Some(player) = self.player_mut(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                player.set_respawn_location_full_live(dim, pos, yaw, pitch, force);
+                HostReply::Unit
+            }
+            HostQuery::PlayerWakeUp(conn_id) => {
+                let Some(player) = self.player(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                if player.is_sleeping() {
+                    self.wake_up(conn_id, false);
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerSendCustomChatCompletions {
+                conn_id,
+                action,
+                entries,
+            } => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                let mut writer = PacketWriter::new(CUSTOM_CHAT_COMPLETIONS);
+                writer
+                    .varint(action.clamp(0, 2))
+                    .varint(i32::try_from(entries.len()).unwrap_or(i32::MAX));
+                for entry in &entries {
+                    if writer.utf(entry, 32_767).is_err() {
+                        return HostReply::Result(Err(
+                            "custom chat completion entry too long".to_owned()
+                        ));
+                    }
+                }
+                self.send_to_peer(conn_id, writer.finish());
+                HostReply::Unit
+            }
+            HostQuery::PlayerPlaySoundWithSeed {
+                conn_id,
+                sound,
+                category,
+                pos,
+                volume,
+                pitch,
+                seed,
+            } => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                let req = SoundRequest {
+                    sound_name: sound,
+                    is_custom: false,
+                    category,
+                    pos: Some(pos),
+                    volume,
+                    pitch,
+                };
+                if let Some(packet) = build_sound_packet(&req, pos, seed) {
+                    self.send_to_peer(conn_id, packet);
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerPlayEntitySound {
+                conn_id,
+                entity_id,
+                sound,
+                category,
+                volume,
+                pitch,
+                seed,
+            } => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                let packet = if let Some(id) =
+                    registry("minecraft:sound_event").and_then(|r| r.id_of(&sound))
+                {
+                    Some(play::sound_entity(
+                        id as i32, category, entity_id, volume, pitch, seed,
+                    ))
+                } else {
+                    play::direct_sound_entity(
+                        &sound,
+                        None,
+                        (category, entity_id),
+                        (volume, pitch),
+                        seed,
+                    )
+                    .ok()
+                };
+                if let Some(packet) = packet {
+                    self.send_to_peer(conn_id, packet);
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerSendBossbarRaw {
+                conn_id,
+                id,
+                action,
+                title,
+                health,
+                color,
+                division,
+                flags,
+            } => {
+                if self.player(conn_id).is_none() {
+                    return HostReply::Unavailable;
+                }
+                let title_tag = title.unwrap_or_else(|| Tag::String(String::new()));
+                let packet = match action {
+                    0 => Some(play::add_boss_bar(
+                        id,
+                        &play::BossBarLook {
+                            name: &title_tag,
+                            progress: health,
+                            color: i32::from(color),
+                            overlay: i32::from(division),
+                            properties: flags,
+                        },
+                    )),
+                    1 => Some(play::remove_boss_bar(id)),
+                    2 => Some(play::boss_bar_progress(id, health)),
+                    3 => Some(play::boss_bar_name(id, &title_tag)),
+                    4 => Some(play::boss_bar_style(id, i32::from(color), i32::from(division))),
+                    5 => Some(play::boss_bar_properties(id, flags)),
+                    _ => None,
+                };
+                if let Some(packet) = packet {
+                    self.send_to_peer(conn_id, packet);
+                }
+                HostReply::Unit
+            }
+            HostQuery::PlayerPerformCommand { conn_id, command } => {
+                let cmd = trim_slash(&command).to_owned();
+                let Some(source) = self.player_source(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let parsed = parse_line(&self.shared.commands, &cmd, &source);
+                let ok = parsed.is_ok();
+                self.perform_finished(source, parsed, &cmd);
+                HostReply::Bool(ok)
+            }
+            HostQuery::PlayerChat { conn_id, message } => {
+                if let Some(cmd) = message.strip_prefix('/') {
+                    let Some(source) = self.player_source(conn_id) else {
+                        return HostReply::Unavailable;
+                    };
+                    self.perform_unsigned_player_command(conn_id, source, cmd);
+                    return HostReply::Unit;
+                }
+                let Some(uuid) = self.player(conn_id).map(PlayListener::uuid) else {
+                    return HostReply::Unavailable;
+                };
+                let msg = PlayerChatMessage::unsigned(uuid, message.clone());
+                self.chain_chat(conn_id, Chained::Chat(msg), Some(message));
+                HostReply::Unit
+            }
+            HostQuery::PlayerSetSneaking { conn_id, sneaking } => {
+                let Some(player) = self.player_mut(conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                player.set_entity_sneaking(sneaking);
+                self.sync_player_dirty(conn_id);
+                HostReply::Unit
+            }
+            HostQuery::PlayerSetSprinting { conn_id, sprinting } => {
+                let Some(peer) = self.peers.get_mut(&conn_id) else {
+                    return HostReply::Unavailable;
+                };
+                let Listener::Play(player) = &mut peer.listener else {
+                    return HostReply::Unavailable;
+                };
+                player.set_entity_sprinting(&peer.commands, sprinting);
+                self.sync_player_dirty(conn_id);
+                HostReply::Unit
+            }
+            HostQuery::PlayerSendRawPacketUnobserved { conn_id, bytes } => {
+                let Some(peer) = self.peers.get(&conn_id).filter(|peer| {
+                    peer.closing.is_none() && matches!(peer.listener, Listener::Play(_))
+                }) else {
+                    return HostReply::Unavailable;
+                };
+                HostReply::Result(
+                    peer.commands
+                        .send(Command::BypassPacketEvents(Box::new(Command::Send(bytes))))
+                        .map_err(|_| "player connection is closed".to_owned()),
+                )
             }
             _ => HostReply::Unavailable,
         }

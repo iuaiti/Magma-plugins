@@ -92,6 +92,7 @@ calcite-world.workspace = true
 calcite-parity.workspace = true
 calcite-vanilla.workspace = true
 calcite-protocol.workspace = true
+wasmtime = { workspace = true, features = ["wat"] }
 
 [lints]
 workspace = true

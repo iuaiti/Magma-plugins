@@ -601,8 +601,29 @@ fn named_color_str(color: NamedColor) -> &'static str {
     }
 }
 
-fn rgb_hex(color: RgbColor) -> String {
+pub(crate) fn rgb_hex(color: RgbColor) -> String {
     format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b)
+}
+
+pub(crate) fn named_color_from_index(idx: u8) -> &'static str {
+    match idx {
+        0 => "black",
+        1 => "dark_blue",
+        2 => "dark_green",
+        3 => "dark_aqua",
+        4 => "dark_red",
+        5 => "dark_purple",
+        6 => "gold",
+        7 => "gray",
+        8 => "dark_gray",
+        9 => "blue",
+        10 => "green",
+        11 => "aqua",
+        12 => "red",
+        13 => "light_purple",
+        14 => "yellow",
+        _ => "white",
+    }
 }
 
 impl PluginState {
@@ -616,13 +637,16 @@ impl PluginState {
             .ok_or_else(|| wasmtime::format_err!("stale text-component handle"))
     }
 
-    fn text_mut(&mut self, handle: &Resource<TextComponent>) -> wasmtime::Result<&mut PluginText> {
+    pub(crate) fn text_mut(
+        &mut self,
+        handle: &Resource<TextComponent>,
+    ) -> wasmtime::Result<&mut PluginText> {
         self.texts
             .get_mut(handle.rep())
             .ok_or_else(|| wasmtime::format_err!("stale text-component handle"))
     }
 
-    fn text_ref(&self, handle: &Resource<TextComponent>) -> wasmtime::Result<&PluginText> {
+    pub(crate) fn text_ref(&self, handle: &Resource<TextComponent>) -> wasmtime::Result<&PluginText> {
         self.texts
             .get(handle.rep())
             .ok_or_else(|| wasmtime::format_err!("stale text-component handle"))

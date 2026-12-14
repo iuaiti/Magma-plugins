@@ -1,6 +1,6 @@
 # Plugins Directory
 
-Place compiled WebAssembly plugin components (`*.wasm`) built against Pumpkin's synchronous **v0.1** WIT contract (`pumpkin:plugin@0.1.0`) directly inside `plugins/`.
+Place compiled WebAssembly plugin components (`*.wasm`) built against Pumpkin's **v0.1** (`pumpkin:plugin@0.1.0`, synchronous WASI Preview 2) or **v0.2** (`pumpkin:plugin@0.2.0`, WASI Preview 3 + WebAssembly Component Model Async) WIT contracts directly inside `plugins/`.
 
 ## Directory Layout
 
@@ -12,11 +12,11 @@ plugins/
 └── my_plugin/            # Host data folder preopened read/write at guest path "data"
 ```
 
-- **Discovery:** At startup (`Game::load_plugins`), the server creates `plugins/` if missing, then scans `plugins/*.wasm` synchronously in sorted path order.
-- **Lifecycle:** Each component is instantiated via Wasmtime (synchronous component model, Cranelift) and called in order: `init-plugin()` → `metadata::get-metadata()` → `on-load(context)`. On shutdown, `on-unload(context)` is called for every loaded plugin.
-- **Data folder & compat `pumpkin.toml`:** `context.get-data-folder()` returns `"data"`, preopened read/write via WASI Preview 2 to `plugins/<file-stem>/` on the host (auto-created on load). `plugins/.compat/` (an auto-generated `pumpkin.toml` synced from `server.properties`, with RCON/management/Velocity secrets redacted) is preopened read-only at guest path `"."`, so plugins reading `pumpkin.toml` never see the server root or secrets.
+- **Discovery & ABI detection:** At startup (`Game::load_plugins`), the server creates `plugins/` if missing, scans `plugins/*.wasm` in sorted path order, and inspects component imports/exports via `detect_plugin_abi` to select either the synchronous **`v0.1`** host pipeline or the async **`v0.2`** actor pipeline.
+- **Lifecycle (`v0.1` & `v0.2`):** Each component is instantiated via Wasmtime (Cranelift; synchronous for `v0.1`, concurrent async actor on Tokio via `Store::run_concurrent` for `v0.2`) and called in order: `init-plugin()` → `metadata::get-metadata()` → `on-load(context)`. On shutdown, `on-unload(context)` is called for every loaded plugin (with a bounded shutdown timeout + task abort for `v0.2` background actors).
+- **Data folder & compat `pumpkin.toml`:** `context.get-data-folder()` returns `"data"`, preopened read/write via WASI Preview 2 (`v0.1`) or WASI Preview 3 (`v0.2`) to `plugins/<file-stem>/` on the host (auto-created on load). `plugins/.compat/` (an auto-generated `pumpkin.toml` synced from `server.properties`, with RCON/management/Velocity secrets redacted) is preopened read-only at guest path `"."`, so plugins reading `pumpkin.toml` never see the server root or secrets.
 - **Active plugin list:** Run `/plugin` (or `/plugins`) from console, RCON, or chat to list active plugins with version, description, and authors (trapped/disabled plugins are excluded).
-- **Event dispatch:** `PluginHost` runs exports synchronously on a dedicated `"Plugin worker"` thread while `Game` services live `HostQuery` callbacks on the server thread. `register-event` accepts 29 event types (including bidirectional `player-custom-payload`, `packet-received`, and `packet-sent`); other types are warned about and ignored (they are not traps).
+- **Event & IPC dispatch:** `PluginHost` drives both ABIs from the `"Plugin worker"` thread while `Game` services live `HostQuery` callbacks on the server thread. `v0.1` `register-event` accepts 29 event types; `v0.2` accepts 30 event types (`player-command-preprocess` maps to the command-send hook alongside `server-list-ping`, `player-custom-payload`, `packet-received`, and `packet-sent`, with resource-based `get-*` / `set-*` accessors enforcing read-only vs blocking mutability). `ipc.send-ipc-message` works across ABIs (`V1 <-> V2`, `V1 <-> V1`, `V2 <-> V2`).
 
 ## Implemented vs. Trapped WIT Interfaces (`pumpkin:plugin@0.1.0`)
 
@@ -62,6 +62,15 @@ The table below covers **every interface imported by `plugin.wit`** (32 rows).
 `item-stack` and `uuid` are registered by the host but are **not** imported by `plugin.wit`; they are reachable only through other interfaces' types. They are fully implemented.
 
 WASI Preview 2 (`wasi:*@0.2.x`) is fully live via `wasmtime_wasi::p2::add_to_linker_sync` and `wasmtime_wasi_http::p2::add_only_http_to_linker_sync`: filesystem (sandboxed `"data"` read/write, `"."` read-only compat), io, clocks, random, cli (env forwarding gated by `sys.env`), and permission-gated `http`/`sockets` (denied by default). Trap registration explicitly skips all `wasi:*@0.2.*` imports so semver resolution of `@0.2.9`, `@0.2.10`, `@0.2.12`, etc. binds cleanly.
+
+## Dual-ABI `v0.2` & WASI Preview 3 Support
+
+WIT sources for **`pumpkin:plugin@0.2.0`** live in [crates/server/wit/pumpkin/v0.2/](../crates/server/wit/pumpkin/v0.2/) (vendored from `Pumpkin-MC/Pumpkin` commit `87a544a5d4638bd959aede4e3bea71ac2b19e22f`; `MIT OR Apache-2.0`; `v0.1/` untouched). Host bindings live in [crates/server/src/plugin/v2/](../crates/server/src/plugin/v2/):
+
+- **WASI Preview 3 & CM Async:** `v0.2` components link `wasmtime_wasi::p3::add_to_linker` (`cli`, `clocks`, `filesystem`, `random`, `sockets`) and `wasmtime_wasi_http::p3::add_to_linker` (`wasi:http/client`, `wasi:http/types`), with semver matching across `wasi:*@0.3.x` (`0.3.0`, `0.3.2`, etc.), sandboxed `"data"` / `"."` mounts, permission-gated `sockets`/`http`/env/DNS, and Component Model Async (`wasm_component_model_async(true)` + `concurrency_support(true)`).
+- **Actor runtime:** `V2PluginActor` instantiates each `v0.2` component with `instantiate_async` and drives exports via `Store::run_concurrent` inside a shared multi-thread Tokio runtime, preserving `Send + 'static` safety on `PluginState`.
+- **Implemented `v0.2` interfaces:** `logging`, `uuid`, `scheduler`, `text`, `context` (incl. `register-java-versions`, `register-bedrock-versions`, async `register-command`, async `reload-commands-for-everyone`), `ipc` (async `V1 <-> V2` routing), `command`, `server` (plus `get-minecraft-version`, `get-port`, `get-java-ip`, `get-tick-info`, `set-tick-rate`, `set-tick-frozen`, `list-sounds`, permission-gated `shutdown`, op/ban/whitelist managers), `player` & `java-player` (plus `get-port`, `get-exp-to-level`, `get-last-death-location`, `get-respawn-location-full`, `java-player.get-connection-id`, `java-player.send-raw-packet-data-unobserved`), and `event` (`get-*` / `set-*` across all 30 hooked events including `server-list-ping`, `player-command-preprocess`, `player-custom-payload`, `packet-received`, and `packet-sent` with `extra-packets`, read-only vs blocking enforcement, and `Err(())` for unhooked event types).
+- **Unknown/trapped imports:** `define_unknown_imports_as_traps_v2` binds unimplemented `v0.2` imports cleanly (using `func_new_concurrent` for `async` imports and `func_new` for sync imports) and pre-registers resource types (`gametest`, `bedrock-packets`, `forms`, `advancement`, `datapack`, `enchantments`, `recipe`, `world`, `entity`, `inventory`, `gui`, `scoreboard`, `boss-bar`, `display`, `block-entity`, etc.) so `v0.2` plugins instantiate unless they invoke a trapped method at runtime.
 
 ## Java packets v0.1 Play support
 

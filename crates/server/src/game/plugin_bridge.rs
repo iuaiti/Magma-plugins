@@ -886,6 +886,8 @@ impl Game {
                 .levels
                 .iter()
                 .any(|level| level.name == END),
+            port: u16::try_from(props.server_port).unwrap_or(25565),
+            java_ip: props.server_ip.clone(),
         }
     }
 
@@ -1025,7 +1027,7 @@ impl Game {
         commands_changed
     }
 
-    fn broadcast_command_trees(&self) {
+    pub(super) fn broadcast_command_trees(&self) {
         for (conn_id, player) in self.in_game() {
             if let Some(peer) = self.peers.get(&conn_id) {
                 let level = self.shared.players.op_level(player.profile.id);

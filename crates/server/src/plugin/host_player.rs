@@ -3123,6 +3123,11 @@ mod tests {
             swimming: false,
             invisible: false,
             on_ground: true,
+            sleeping: false,
+            port: 25565,
+            last_death: None,
+            respawn_full: None,
+            exp_to_level: 100,
         }
     }
 

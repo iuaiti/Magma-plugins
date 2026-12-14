@@ -62,6 +62,41 @@ pub(crate) struct DecodedTracingEvent {
     pub message: String,
 }
 
+pub(crate) fn log_level_from_u8(level: u8) -> Level {
+    match level {
+        0 => Level::Trace,
+        1 => Level::Debug,
+        2 => Level::Info,
+        3 => Level::Warn,
+        _ => Level::Error,
+    }
+}
+
+pub(crate) fn emit_plugin_log_u8(state: &mut PluginState, level: u8, message: &str) {
+    emit_plugin_log(state, log_level_from_u8(level), message);
+}
+
+pub(crate) fn log_tracing_bytes(state: &mut PluginState, event: &[u8]) {
+    if let Some(decoded) = decode_tracing_event(event) {
+        emit_plugin_log(state, decoded.level, &decoded.message);
+        return;
+    }
+
+    match std::str::from_utf8(event) {
+        Ok(text)
+            if text
+                .chars()
+                .all(|ch| !ch.is_control() || ch == '\n' || ch == '\t') =>
+        {
+            emit_plugin_log(state, Level::Info, text);
+        }
+        _ => {
+            let summary = format!("tracing event ({} bytes)", event.len());
+            emit_plugin_log(state, Level::Debug, &summary);
+        }
+    }
+}
+
 struct PostcardReader<'a> {
     bytes: &'a [u8],
     offset: usize,
@@ -228,24 +263,7 @@ impl Host for PluginState {
     }
 
     fn log_tracing(&mut self, event: Vec<u8>) -> wasmtime::Result<()> {
-        if let Some(decoded) = decode_tracing_event(&event) {
-            emit_plugin_log(self, decoded.level, &decoded.message);
-            return Ok(());
-        }
-
-        match std::str::from_utf8(&event) {
-            Ok(text)
-                if text
-                    .chars()
-                    .all(|ch| !ch.is_control() || ch == '\n' || ch == '\t') =>
-            {
-                emit_plugin_log(self, Level::Info, text);
-            }
-            _ => {
-                let summary = format!("tracing event ({} bytes)", event.len());
-                emit_plugin_log(self, Level::Debug, &summary);
-            }
-        }
+        log_tracing_bytes(self, &event);
         Ok(())
     }
 }

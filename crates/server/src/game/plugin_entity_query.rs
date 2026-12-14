@@ -751,7 +751,7 @@ impl Game {
         }
     }
 
-    fn sync_player_dirty(&mut self, conn_id: ConnectionId) {
+    pub(super) fn sync_player_dirty(&mut self, conn_id: ConnectionId) {
         let Some(peer) = self.peers.get_mut(&conn_id) else {
             return;
         };

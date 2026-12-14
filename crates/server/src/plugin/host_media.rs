@@ -55,14 +55,17 @@ pub(crate) fn pascal_to_snake(name: &str) -> String {
     out
 }
 
-pub(crate) fn sound_name(sound: Sound) -> String {
-    let debug = format!("{sound:?}");
-    let variant = debug.rsplit("::").next().unwrap_or(&debug);
+pub(crate) fn sound_name_from_debug(debug: &str) -> String {
+    let variant = debug.rsplit("::").next().unwrap_or(debug);
     let key = normalize_alnum(variant);
     if let Some(&entry) = SOUND_KEY_MAP.get(&key) {
         return entry.to_owned();
     }
     format!("minecraft:{}", pascal_to_snake(variant))
+}
+
+pub(crate) fn sound_name(sound: Sound) -> String {
+    sound_name_from_debug(&format!("{sound:?}"))
 }
 
 pub(crate) fn sound_category_id(category: SoundCategory) -> i32 {
@@ -81,14 +84,17 @@ pub(crate) fn sound_category_id(category: SoundCategory) -> i32 {
     }
 }
 
-pub(crate) fn particle_name(particle: Particle) -> String {
-    let debug = format!("{particle:?}");
-    let variant = debug.rsplit("::").next().unwrap_or(&debug);
+pub(crate) fn particle_name_from_debug(debug: &str) -> String {
+    let variant = debug.rsplit("::").next().unwrap_or(debug);
     let key = normalize_alnum(variant);
     if let Some(&entry) = PARTICLE_KEY_MAP.get(&key) {
         return entry.to_owned();
     }
     format!("minecraft:{}", pascal_to_snake(variant))
+}
+
+pub(crate) fn particle_name(particle: Particle) -> String {
+    particle_name_from_debug(&format!("{particle:?}"))
 }
 
 pub(crate) fn encode_particle_wire(particle_name: &str) -> Option<Vec<u8>> {

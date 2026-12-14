@@ -103,6 +103,31 @@ impl PlayListener {
         (level, progress, self.vitals.experience_points())
     }
 
+    pub(in crate::game) fn exp_to_level(&self) -> i32 {
+        self.vitals.experience_needed()
+    }
+
+    pub(in crate::game) fn swing_hand_live(&mut self, commands: &Outbox, offhand: bool) {
+        let hand = if offhand {
+            super::swing::OFF_HAND
+        } else {
+            super::swing::MAIN_HAND
+        };
+        self.swing(commands, hand, super::swing::SwingAnimation::DEFAULT);
+    }
+
+    pub(in crate::game) fn send_health_live(&self, commands: &Outbox) {
+        self.vitals
+            .force_send_health(commands, &self.entity_data, &self.food);
+    }
+
+    pub(in crate::game) fn last_death_location(&self) -> Option<(String, [i32; 3])> {
+        self.combat
+            .last_death
+            .as_ref()
+            .map(|place| (place.dimension.clone(), place.position))
+    }
+
     pub(in crate::game) fn set_experience_progress_live(&mut self, progress: f32) {
         self.vitals.set_experience_progress(progress);
     }
@@ -290,6 +315,27 @@ impl PlayListener {
     pub(in crate::game) fn set_respawn_location_live(&mut self, dimension: String, pos: [i32; 3]) {
         let spawn = super::respawn::respawn_data(dimension, pos, [0.0, 0.0]);
         self.carried.set_respawn(&spawn, true);
+    }
+
+    pub(in crate::game) fn set_respawn_location_full_live(
+        &mut self,
+        dimension: String,
+        pos: [i32; 3],
+        yaw: f32,
+        pitch: f32,
+        forced: bool,
+    ) {
+        let spawn = super::respawn::respawn_data(dimension, pos, [yaw, pitch]);
+        self.carried.set_respawn(&spawn, forced);
+    }
+
+    pub(in crate::game) fn clear_respawn_location_live(&mut self) {
+        self.carried.clear_respawn();
+    }
+
+    pub(in crate::game) fn respawn_full_snapshot(&self) -> Option<(String, [i32; 3], f32, f32)> {
+        self.respawn_config()
+            .map(|cfg| (cfg.dimension, cfg.position, cfg.yaw, cfg.pitch))
     }
 
     pub(in crate::game) fn respawn_location_snapshot(&self) -> Option<[f64; 3]> {

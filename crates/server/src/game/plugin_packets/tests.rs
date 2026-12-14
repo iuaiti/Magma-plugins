@@ -46,6 +46,7 @@ fn sent(bytes: &[u8]) -> (PluginEvent, Val) {
             packet,
             raw_payload,
             custom_payload: None,
+            extra_packets: Vec::new(),
             cancelled: false,
         },
         original,

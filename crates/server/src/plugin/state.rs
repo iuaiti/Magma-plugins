@@ -29,6 +29,7 @@ use crate::plugin::bindings::generated::pumpkin::plugin::{
     world::{Entity, LivingEntity, Mob, World, WorldBorder},
 };
 use crate::plugin::bridge::{HostBridge, HostQuery, HostReply};
+use crate::plugin::dynamic_event::PluginEvent;
 use crate::plugin::host_text::PluginText;
 
 #[derive(Debug)]
@@ -109,6 +110,14 @@ pub struct ServerSnapshot {
     pub default_gamemode: u8,
     pub allow_nether: bool,
     pub allow_end: bool,
+    pub port: u16,
+    pub java_ip: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct V2EventSlot {
+    pub event: PluginEvent,
+    pub mutable: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -445,13 +454,14 @@ fn build_wasi_ctx(
     let has = |p: &str| permissions.iter().any(|perm| perm == p);
     let outbound = has("network.outbound");
     let loopback_only = has("network.loopback") && !outbound;
-    let allow_dns = has("network.dns") || outbound;
-    wasi.allow_ip_name_lookup(allow_dns);
 
     let tcp_all = outbound || has("network.tcp");
     let tcp_connect = tcp_all || has("network.tcp.connect");
     let tcp_bind = tcp_all || has("network.tcp.bind");
     let allow_tcp = tcp_connect || tcp_bind;
+
+    let allow_dns = has("network.dns") || outbound || tcp_connect;
+    wasi.allow_ip_name_lookup(allow_dns);
 
     let udp_all = outbound || has("network.udp");
     let udp_recv = udp_all || has("network.udp.connect");
@@ -534,6 +544,10 @@ pub struct PluginState {
     pub inventories: Slab<InventoryTarget>,
     pub player_inventories: Slab<ConnectionId>,
     pub guis: Slab<u64>,
+    pub v2_events: Slab<V2EventSlot>,
+    pub registered_java_versions: Vec<String>,
+    pub registered_bedrock_versions: Vec<u32>,
+    pub requested_permissions: Vec<String>,
 }
 
 impl PluginState {
@@ -607,6 +621,10 @@ impl PluginState {
             inventories: Slab::default(),
             player_inventories: Slab::default(),
             guis: Slab::default(),
+            v2_events: Slab::default(),
+            registered_java_versions: Vec::new(),
+            registered_bedrock_versions: Vec::new(),
+            requested_permissions: Vec::new(),
         })
     }
 
@@ -618,6 +636,7 @@ impl PluginState {
         self.wasi_ctx = build_wasi_ctx(host_data_dir, self.compat_dir.as_deref(), permissions)?;
         let has = |p: &str| permissions.iter().any(|perm| perm == p);
         self.wasi_http_hooks.allow_outbound = has("http.outbound") || has("network.outbound");
+        self.requested_permissions = permissions.to_vec();
         Ok(())
     }
 
@@ -868,6 +887,29 @@ impl PluginState {
             .get(gui.rep())
             .copied()
             .ok_or_else(|| wasmtime::format_err!("stale gui handle"))
+    }
+
+    pub fn push_v2_event(&mut self, event: PluginEvent, mutable: bool) -> u32 {
+        self.v2_events.insert(V2EventSlot { event, mutable })
+    }
+
+    pub fn get_v2_event(&self, rep: u32) -> wasmtime::Result<&V2EventSlot> {
+        self.v2_events
+            .get(rep)
+            .ok_or_else(|| wasmtime::format_err!("stale v0.2 event handle"))
+    }
+
+    pub fn get_v2_event_mut(&mut self, rep: u32) -> wasmtime::Result<&mut V2EventSlot> {
+        self.v2_events
+            .get_mut(rep)
+            .ok_or_else(|| wasmtime::format_err!("stale v0.2 event handle"))
+    }
+
+    pub fn take_v2_event(&mut self, rep: u32) -> wasmtime::Result<PluginEvent> {
+        self.v2_events
+            .remove(rep)
+            .map(|slot| slot.event)
+            .ok_or_else(|| wasmtime::format_err!("stale v0.2 event handle"))
     }
 }
 

@@ -30,4 +30,8 @@ impl TickTimes {
         samples.sort_unstable();
         samples
     }
+
+    pub fn samples(&self) -> &[u64; SAMPLES] {
+        &self.samples
+    }
 }

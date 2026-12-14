@@ -38,6 +38,8 @@ fn test_snapshot(players: Vec<PlayerSnapshot>) -> ServerSnapshot {
         default_gamemode: 0,
         allow_nether: true,
         allow_end: true,
+        port: 25565,
+        java_ip: "0.0.0.0".to_owned(),
     }
 }
 
@@ -1932,6 +1934,11 @@ fn phase4_2_inventory_player_inventory_and_gui_host_roundtrip() {
                     swimming: false,
                     invisible: false,
                     on_ground: true,
+                    sleeping: false,
+                    port: 25565,
+                    last_death: None,
+                    respawn_full: None,
+                    exp_to_level: 7,
                 })))
             }
             HostQuery::PlayerGetEquip { slot, .. } => {
@@ -2791,6 +2798,11 @@ fn voice_chat_custom_payload_camera_entity_and_events() {
             swimming: true,
             invisible: true,
             on_ground: false,
+            sleeping: false,
+            port: 25565,
+            last_death: None,
+            respawn_full: None,
+            exp_to_level: 7,
         }))),
         HostQuery::PlayerSendCustomPayload {
             conn_id,
@@ -3373,4 +3385,729 @@ fn phase43_entity_block_entity_display_host_roundtrips() {
             "display:width"
         ]
     );
+}
+
+fn minimal_v2_wat(plugin_name: &str, with_ipc_echo: bool) -> String {
+    let name_len = plugin_name.len();
+    let (ipc_types, ipc_core_import, ipc_core_export, ipc_inst_bind, ipc_lift) = if with_ipc_echo {
+        (
+            r#"
+  (type $bytes (list u8))
+  (type $res_bytes_str (result $bytes (error string)))
+  (core func $task_return_bytes
+    (canon task.return (result $res_bytes_str) (memory (core memory $libc "mem"))))"#,
+            r#"
+    (import "host" "task_return_bytes" (func $task_return_bytes (param i32 i32 i32)))"#,
+            r#"
+    (func (export "handle-ipc") (param i32 i32 i32 i32) (result i32)
+      (call $task_return_bytes (i32.const 0) (i32.const 192) (i32.const 4))
+      (i32.const 0))"#,
+            r#"
+      (export "task_return_bytes" (func $task_return_bytes))"#,
+            r#"
+  (func (export "handle-ipc-message") async
+    (param "sender" string)
+    (param "message" (list u8))
+    (result $res_bytes_str)
+    (canon lift (core func $m "handle-ipc")
+      (memory (core memory $libc "mem"))
+      (realloc (core func $libc "realloc"))
+      async
+      (callback (core func $m "cb"))))"#,
+        )
+    } else {
+        ("", "", "", "", "")
+    };
+
+    format!(
+        r#"(component
+  (type $log_level (enum "trace" "debug" "info" "warn" "error"))
+  (import "pumpkin:plugin/context@0.2.0" (instance $ctx_iface
+    (export "context" (type $context (sub resource)))
+  ))
+  (alias export $ctx_iface "context" (type $context))
+  (import "pumpkin:plugin/logging@0.2.0" (instance $log_iface
+    (alias outer 1 $log_level (type $lvl))
+    (export "log" (func (param "level" $lvl) (param "message" string)))
+  ))
+
+  (core module $libc
+    (memory (export "mem") 1)
+    (global $bump (mut i32) (i32.const 4096))
+    (func (export "realloc") (param $old i32) (param $old_size i32) (param $align i32) (param $new_size i32) (result i32)
+      (local $aligned i32)
+      (local.set $aligned
+        (i32.and
+          (i32.add (global.get $bump) (i32.sub (local.get $align) (i32.const 1)))
+          (i32.xor (i32.sub (local.get $align) (i32.const 1)) (i32.const -1))))
+      (global.set $bump (i32.add (local.get $aligned) (local.get $new_size)))
+      (local.get $aligned))
+    (data (i32.const 0) "{plugin_name}")
+    (data (i32.const 64) "0.2.0")
+    (data (i32.const 128) "v2 loaded")
+    (data (i32.const 160) "v2 unloaded")
+    (data (i32.const 192) "pong")
+  )
+  (core instance $libc (instantiate $libc))
+
+  (core func $log
+    (canon lower (func $log_iface "log") (memory (core memory $libc "mem"))))
+  (core func $ctx_drop (canon resource.drop $context))
+  (type $res_unit_str (result (error string)))
+  (core func $task_return_unit
+    (canon task.return (result $res_unit_str) (memory (core memory $libc "mem")))){ipc_types}
+
+  (core module $m
+    (import "libc" "mem" (memory 1))
+    (import "host" "log" (func $log (param i32 i32 i32)))
+    (import "host" "ctx_drop" (func $ctx_drop (param i32)))
+    (import "host" "task_return_unit" (func $task_return_unit (param i32 i32 i32))){ipc_core_import}
+    (func (export "init-plugin"))
+    (func (export "get-metadata") (result i32)
+      (i32.store offset=0 (i32.const 512) (i32.const 0))
+      (i32.store offset=4 (i32.const 512) (i32.const {name_len}))
+      (i32.store offset=8 (i32.const 512) (i32.const 64))
+      (i32.store offset=12 (i32.const 512) (i32.const 5))
+      (i32.store offset=16 (i32.const 512) (i32.const 0))
+      (i32.store offset=20 (i32.const 512) (i32.const 0))
+      (i32.store offset=24 (i32.const 512) (i32.const 0))
+      (i32.store offset=28 (i32.const 512) (i32.const 0))
+      (i32.store offset=32 (i32.const 512) (i32.const 0))
+      (i32.store offset=36 (i32.const 512) (i32.const 0))
+      (i32.store offset=40 (i32.const 512) (i32.const 0))
+      (i32.store offset=44 (i32.const 512) (i32.const 0))
+      (i32.const 512))
+    (func (export "on-load") (param $ctx i32) (result i32)
+      (call $log (i32.const 2) (i32.const 128) (i32.const 9))
+      (call $ctx_drop (local.get $ctx))
+      (call $task_return_unit (i32.const 0) (i32.const 0) (i32.const 0))
+      (i32.const 0))
+    (func (export "on-unload") (param $ctx i32) (result i32)
+      (call $log (i32.const 2) (i32.const 160) (i32.const 11))
+      (call $ctx_drop (local.get $ctx))
+      (call $task_return_unit (i32.const 0) (i32.const 0) (i32.const 0))
+      (i32.const 0))
+    (func (export "cb") (param i32 i32 i32) (result i32)
+      (i32.const 0)){ipc_core_export}
+  )
+  (core instance $m (instantiate $m
+    (with "libc" (instance $libc))
+    (with "host" (instance
+      (export "log" (func $log))
+      (export "ctx_drop" (func $ctx_drop))
+      (export "task_return_unit" (func $task_return_unit)){ipc_inst_bind}
+    ))
+  ))
+
+  (func (export "init-plugin")
+    (canon lift (core func $m "init-plugin")))
+  (type $plugin_meta (record
+    (field "name" string)
+    (field "version" string)
+    (field "authors" (list string))
+    (field "description" string)
+    (field "dependencies" (list string))
+    (field "permissions" (list string))
+  ))
+  (func $get_meta (result $plugin_meta)
+    (canon lift (core func $m "get-metadata")
+      (memory (core memory $libc "mem"))
+      (realloc (core func $libc "realloc"))))
+  (instance $meta_inst (export "get-metadata" (func $get_meta)))
+  (export "pumpkin:plugin/metadata@0.2.0" (instance $meta_inst))
+
+  (func (export "on-load") async
+    (param "context" (own $context))
+    (result $res_unit_str)
+    (canon lift (core func $m "on-load")
+      (memory (core memory $libc "mem"))
+      (realloc (core func $libc "realloc"))
+      async
+      (callback (core func $m "cb"))))
+  (func (export "on-unload") async
+    (param "context" (own $context))
+    (result $res_unit_str)
+    (canon lift (core func $m "on-unload")
+      (memory (core memory $libc "mem"))
+      (realloc (core func $libc "realloc"))
+      async
+      (callback (core func $m "cb")))){ipc_lift}
+)"#
+    )
+}
+
+#[test]
+fn v2_detect_plugin_abi_classifies_v1_and_v2() {
+    use wasmtime::{Config, Engine, component::Component};
+
+    use crate::plugin::v2::bindings::{PluginAbi, detect_plugin_abi};
+
+    let mut cfg = Config::new();
+    cfg.wasm_component_model(true);
+    cfg.wasm_component_model_async(true);
+    cfg.concurrency_support(true);
+    let engine = Engine::new(&cfg).expect("create async engine");
+
+    let fixture_comp = Component::new(&engine, FIXTURE_WASM).expect("compile fixture");
+    assert_eq!(detect_plugin_abi(&engine, &fixture_comp), PluginAbi::V1);
+
+    let v1_comp = Component::new(
+        &engine,
+        r#"(component (import "pumpkin:plugin/logging@0.1.0" (instance)))"#,
+    )
+    .expect("compile minimal v0.1 component");
+    assert_eq!(detect_plugin_abi(&engine, &v1_comp), PluginAbi::V1);
+
+    let v2_comp = Component::new(
+        &engine,
+        r#"(component (import "pumpkin:plugin/logging@0.2.0" (instance)))"#,
+    )
+    .expect("compile minimal v0.2 component");
+    assert_eq!(detect_plugin_abi(&engine, &v2_comp), PluginAbi::V2);
+}
+
+#[test]
+fn v2_async_component_lifecycle_and_logging() {
+    let mut host = PluginHost::new().expect("create wasmtime engine");
+    let wat = minimal_v2_wat("v2-async-test", false);
+    let (id, actions) = host
+        .load_bytes(
+            "v2_async_test",
+            None,
+            wat.as_bytes(),
+            test_snapshot(Vec::new()),
+            0,
+            true,
+        )
+        .expect("load v0.2 CM-async component");
+    assert!(actions.is_empty());
+
+    let (name, version, meta) = host.plugin_metadata(id).expect("v2 plugin metadata");
+    assert_eq!(name, "v2-async-test");
+    assert_eq!(version, "0.2.0");
+    assert!(meta.permissions.is_empty());
+    assert_eq!(host.active_plugins().len(), 1);
+
+    let logs = host.captured_logs(id);
+    assert!(
+        logs.iter()
+            .any(|(lvl, msg)| lvl == "INFO" && msg.contains("v2 loaded")),
+        "expected v2 loaded log, got: {logs:?}"
+    );
+
+    let _ = host.unload_all(&test_snapshot(Vec::new()), 0);
+    assert!(host.active_plugins().is_empty());
+    let logs = host.captured_logs(id);
+    assert!(
+        logs.iter()
+            .any(|(lvl, msg)| lvl == "INFO" && msg.contains("v2 unloaded")),
+        "expected v2 unloaded log, got: {logs:?}"
+    );
+}
+
+#[test]
+fn v2_dual_abi_coexistence_and_cross_abi_ipc() {
+    use wasmtime::{Config, Engine, Store, component::HasSelf};
+
+    use crate::plugin::bindings::generated::pumpkin::plugin::ipc as v1_ipc;
+    use crate::plugin::state::PluginState;
+    use crate::plugin::v2::bindings::generated::pumpkin::plugin::ipc::HostWithStore as V2IpcHostWithStore;
+
+    let mut host = PluginHost::new().expect("create dual-abi host");
+    let snapshot = test_snapshot(sample_players());
+    let (_v1_id, _) = host
+        .load_bytes(
+            "magma_test_plugin",
+            None,
+            FIXTURE_WASM,
+            snapshot.clone(),
+            0,
+            true,
+        )
+        .expect("load v0.1 fixture");
+
+    let v2_wat = minimal_v2_wat("v2-ipc-echo", true);
+    let (v2_id, _) = host
+        .load_bytes(
+            "v2_ipc_echo",
+            None,
+            v2_wat.as_bytes(),
+            snapshot.clone(),
+            0,
+            true,
+        )
+        .expect("load v0.2 ipc echo plugin");
+
+    assert_eq!(host.active_plugins().len(), 2);
+
+    let mut v1_sender = PluginState::new(
+        "v1-sender".to_owned(),
+        None,
+        snapshot.clone(),
+        false,
+        host.ipc_router(),
+        None,
+    )
+    .expect("create v1 sender state");
+
+    let missing = v1_ipc::Host::send_ipc_message(&mut v1_sender, "missing".to_owned(), vec![1])
+        .expect("v1 ipc call");
+    assert!(matches!(missing, Err(())));
+
+    let v1_to_v2 = v1_ipc::Host::send_ipc_message(
+        &mut v1_sender,
+        "v2-ipc-echo".to_owned(),
+        b"hello".to_vec(),
+    )
+    .expect("v1->v2 ipc");
+    assert_eq!(v1_to_v2, Ok(Ok(b"pong".to_vec())));
+
+    {
+        let held = host.shared_plugin(v2_id).expect("shared v2 entry");
+        let _guard = held.lock().expect("lock v2 plugin");
+        let reentrant = v1_ipc::Host::send_ipc_message(
+            &mut v1_sender,
+            "v2-ipc-echo".to_owned(),
+            vec![9],
+        )
+        .expect("reentrant check");
+        assert!(
+            matches!(reentrant, Ok(Err(ref msg)) if msg.contains("reentrant IPC")),
+            "expected reentrancy guard error, got: {reentrant:?}"
+        );
+    }
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("build current_thread runtime");
+    let mut cfg = Config::new();
+    cfg.wasm_component_model(true);
+    cfg.wasm_component_model_async(true);
+    cfg.concurrency_support(true);
+    let engine = Engine::new(&cfg).expect("engine");
+    let v2_sender_state = PluginState::new(
+        "v2-sender".to_owned(),
+        None,
+        snapshot.clone(),
+        false,
+        host.ipc_router(),
+        None,
+    )
+    .expect("create v2 sender state");
+    let mut store = Store::new(&engine, v2_sender_state);
+    rt.block_on(async {
+        store
+            .run_concurrent(async move |accessor| {
+                let to_v1 = <HasSelf<PluginState> as V2IpcHostWithStore<PluginState>>::send_ipc_message(
+                    accessor,
+                    "magma-test-plugin".to_owned(),
+                    vec![1, 2],
+                )
+                .await
+                .expect("v2->v1 ipc");
+                assert_eq!(to_v1, Ok(Err("ipc not implemented".to_owned())));
+
+                let to_v2 = <HasSelf<PluginState> as V2IpcHostWithStore<PluginState>>::send_ipc_message(
+                    accessor,
+                    "v2-ipc-echo".to_owned(),
+                    vec![3, 4],
+                )
+                .await
+                .expect("v2->v2 ipc");
+                assert_eq!(to_v2, Ok(Ok(b"pong".to_vec())));
+            })
+            .await
+            .expect("run_concurrent");
+    });
+
+    let _ = host.unload_all(&snapshot, 0);
+    assert!(host.active_plugins().is_empty());
+}
+
+#[test]
+fn v2_host_methods_and_event_slot_semantics() {
+    use std::sync::{Arc, Mutex};
+
+    use wasmtime::{Config, Engine, Store, component::{HasSelf, Resource}};
+
+    use crate::plugin::IpcRouter;
+    use crate::plugin::bindings::generated::pumpkin::plugin::java_packets::{
+        ClientboundPacket as V1JavaClientboundPacket, ConfigCPluginMessage as V1ConfigCPluginMessage,
+    };
+    use crate::plugin::bridge::{
+        HostBridge, LivePlayerState, ServerExtendedInfo, ServerTickInfoWire,
+    };
+    use crate::plugin::state::PluginState;
+    use crate::plugin::v2::bindings::generated::pumpkin::plugin::common::BlockPos;
+    use crate::plugin::v2::bindings::generated::pumpkin::plugin::event::{
+        EventType as V2EventType, HostEvent as V2HostEvent, PacketSentEvent, RawPacket,
+        ServerListPingAddress, ServerListPingEvent,
+    };
+    use crate::plugin::v2::bindings::generated::pumpkin::plugin::player::{
+        HostJavaPlayer as V2HostJavaPlayer, HostPlayer as V2HostPlayer,
+    };
+    use crate::plugin::v2::bindings::generated::pumpkin::plugin::server::{
+        HostServer as V2HostServer, HostServerWithStore as V2HostServerWithStore,
+    };
+    use crate::plugin::v2::host_core::{push_v2_text, take_v2_text};
+    use crate::plugin::v2::host_event::v2_event_type_to_v1;
+    use crate::plugin::v2::host_server::{push_v2_player, push_v2_server};
+
+    let shutdown_calls: Arc<Mutex<Vec<bool>>> = Arc::new(Mutex::new(Vec::new()));
+    let shutdown_log = Arc::clone(&shutdown_calls);
+    let unobserved_packets: Arc<Mutex<Vec<(u64, Vec<u8>)>>> = Arc::new(Mutex::new(Vec::new()));
+    let pkt_log = Arc::clone(&unobserved_packets);
+
+    let alice = PlayerSnapshot {
+        conn_id: 1,
+        uuid: 1,
+        name: "Alice".to_owned(),
+        op_level: 0,
+        display_name: Tag::String("Alice".to_owned()),
+    };
+    let alice_for_bridge = alice.clone();
+
+    let bridge = HostBridge::from_fn(move |query| match query {
+        HostQuery::ServerGetExtendedInfo => HostReply::ServerExtendedInfo(Box::new(ServerExtendedInfo {
+            difficulty_locked: false,
+            spawn_protection_radius: 16,
+            port: 25577,
+            java_ip: "127.0.0.1".to_owned(),
+            pvp_enabled: true,
+            whitelist_enforced: false,
+            op_permission_level: 4,
+            idle_timeout: 0,
+            default_gamemode: 0,
+        })),
+        HostQuery::ServerGetTickInfo => HostReply::ServerTickInfo(Box::new(ServerTickInfoWire {
+            tick_rate: 20.0,
+            is_frozen: false,
+            is_sprinting: false,
+            is_stepping: false,
+            average_tick_time: 1.25,
+            tick_count: 42,
+            tick_times_nanos: vec![1_000_000],
+        })),
+        HostQuery::ServerShutdown { save } => {
+            shutdown_log.lock().expect("lock shutdown").push(save);
+            HostReply::Result(Ok(()))
+        }
+        HostQuery::PlayerGetState(1) => HostReply::PlayerState(Some(Box::new(LivePlayerState {
+            snapshot: alice_for_bridge.clone(),
+            position: (0.0, 64.0, 0.0),
+            yaw: 0.0,
+            pitch: 0.0,
+            level_index: 0,
+            world_name: "minecraft:overworld".to_owned(),
+            game_mode: 0,
+            locale: "en_us".to_owned(),
+            ping: 5,
+            ip: "127.0.0.1".to_owned(),
+            tab_list_name: None,
+            team: None,
+            selected_slot: 0,
+            health: 20.0,
+            max_health: 20.0,
+            food_level: 20,
+            saturation: 5.0,
+            exhaustion: 0.0,
+            absorption: 0.0,
+            freeze_ticks: 0,
+            exp_level: 3,
+            exp_progress: 0.5,
+            exp_points: 10,
+            invulnerable: false,
+            flying: false,
+            allow_flying: false,
+            creative: false,
+            allow_modify_world: true,
+            fly_speed: 0.05,
+            walk_speed: 0.1,
+            brand: "vanilla".to_owned(),
+            view_distance: 10,
+            chat_mode: 0,
+            chat_colors: true,
+            skin_parts: 0x7f,
+            main_hand: 1,
+            text_filtering: false,
+            server_listing: true,
+            entity_id: 10,
+            camera_entity_id: 10,
+            head_yaw: 0.0,
+            eye_height: 1.62,
+            width: 0.6,
+            height: 1.8,
+            sneaking: false,
+            sprinting: false,
+            swimming: false,
+            invisible: false,
+            on_ground: true,
+            sleeping: false,
+            port: 51234,
+            last_death: Some(("minecraft:overworld".to_owned(), [1, 64, -2])),
+            respawn_full: Some(("minecraft:the_nether".to_owned(), [10, 70, 20], 90.0, 15.0)),
+            exp_to_level: 17,
+        }))),
+        HostQuery::PlayerSendRawPacketUnobserved { conn_id, bytes } => {
+            pkt_log.lock().expect("lock pkts").push((conn_id, bytes));
+            HostReply::Result(Ok(()))
+        }
+        _ => HostReply::Unavailable,
+    });
+
+    let mut state = PluginState::new(
+        "v2-host-test".to_owned(),
+        None,
+        test_snapshot(vec![alice.clone()]),
+        false,
+        IpcRouter::default(),
+        Some(bridge),
+    )
+    .expect("create PluginState");
+
+    let srv = push_v2_server(&mut state);
+    assert_eq!(
+        V2HostServer::get_minecraft_version(&mut state, Resource::new_borrow(srv.rep()))
+            .expect("mc version"),
+        "26.4"
+    );
+    assert_eq!(
+        V2HostServer::get_port(&mut state, Resource::new_borrow(srv.rep())).expect("port"),
+        25577
+    );
+    assert_eq!(
+        V2HostServer::get_java_ip(&mut state, Resource::new_borrow(srv.rep())).expect("java ip"),
+        "127.0.0.1"
+    );
+    let tick_info =
+        V2HostServer::get_tick_info(&mut state, Resource::new_borrow(srv.rep())).expect("tick info");
+    assert_eq!(tick_info.tick_count, 42);
+    assert_eq!(tick_info.tick_times_nanos, vec![1_000_000]);
+    assert!(
+        !V2HostServer::list_sounds(&mut state, Resource::new_borrow(srv.rep()))
+            .expect("sounds")
+            .is_empty()
+    );
+
+    let p = push_v2_player(&mut state, alice.clone());
+    assert_eq!(
+        V2HostPlayer::get_port(&mut state, Resource::new_borrow(p.rep())).expect("player port"),
+        51234
+    );
+    assert_eq!(
+        V2HostPlayer::get_exp_to_level(&mut state, Resource::new_borrow(p.rep()))
+            .expect("exp to level"),
+        17
+    );
+    assert_eq!(
+        V2HostPlayer::get_last_death_location(&mut state, Resource::new_borrow(p.rep()))
+            .expect("last death"),
+        Some((
+            "minecraft:overworld".to_owned(),
+            BlockPos { x: 1, y: 64, z: -2 }
+        ))
+    );
+    assert_eq!(
+        V2HostPlayer::get_respawn_location_full(&mut state, Resource::new_borrow(p.rep()))
+            .expect("respawn full"),
+        Some((
+            "minecraft:the_nether".to_owned(),
+            BlockPos { x: 10, y: 70, z: 20 },
+            90.0,
+            15.0
+        ))
+    );
+    let jp = V2HostPlayer::as_java(&mut state, Resource::new_borrow(p.rep()))
+        .expect("as_java")
+        .expect("java player");
+    assert_eq!(
+        V2HostJavaPlayer::get_connection_id(&mut state, Resource::new_borrow(jp.rep()))
+            .expect("conn id"),
+        1
+    );
+    V2HostJavaPlayer::send_raw_packet_data_unobserved(
+        &mut state,
+        Resource::new_borrow(jp.rep()),
+        vec![0x1a, 0x2b],
+    )
+    .expect("unobserved packet");
+    V2HostJavaPlayer::drop(&mut state, jp).expect("drop jp");
+    V2HostPlayer::drop(&mut state, p).expect("drop p");
+    assert_eq!(
+        unobserved_packets.lock().expect("lock").as_slice(),
+        &[(1, vec![0x1a, 0x2b])]
+    );
+
+    assert_eq!(
+        v2_event_type_to_v1(V2EventType::PlayerCommandPreprocess),
+        Some(EventType::PlayerCommandSendEvent)
+    );
+    assert_eq!(v2_event_type_to_v1(V2EventType::PlayerCommandSend), None);
+    assert_eq!(
+        v2_event_type_to_v1(V2EventType::ServerListPing),
+        Some(EventType::ServerListPingEvent)
+    );
+
+    let ro_rep = state.push_v2_event(
+        PluginEvent::ServerListPing {
+            hostname: "play.example.com".to_owned(),
+            address_host: "127.0.0.1".to_owned(),
+            address_port: 25565,
+            motd: Tag::String("Old MOTD".to_owned()),
+            max_players: 20,
+            num_players: 1,
+            favicon: None,
+        },
+        false,
+    );
+    let ping_got = V2HostEvent::get_server_list_ping(&mut state, Resource::new_borrow(ro_rep))
+        .expect("get ro ping")
+        .expect("matching variant");
+    assert_eq!(ping_got.hostname, "play.example.com");
+    let _ = take_v2_text(&mut state, ping_got.motd);
+    let new_motd = push_v2_text(&mut state, PluginText::plain("New MOTD"));
+    let ro_set = V2HostEvent::set_server_list_ping(
+        &mut state,
+        Resource::new_borrow(ro_rep),
+        ServerListPingEvent {
+            hostname: "play.example.com".to_owned(),
+            address: ServerListPingAddress {
+                host: "127.0.0.1".to_owned(),
+                port: 25565,
+            },
+            motd: new_motd,
+            max_players: 50,
+            num_players: 3,
+            favicon: None,
+        },
+    )
+    .expect("set ro ping");
+    assert_eq!(ro_set, Err(()));
+    let _ = state.take_v2_event(ro_rep).expect("take ro ping");
+
+    let rw_rep = state.push_v2_event(
+        PluginEvent::ServerListPing {
+            hostname: "play.example.com".to_owned(),
+            address_host: "127.0.0.1".to_owned(),
+            address_port: 25565,
+            motd: Tag::String("Old MOTD".to_owned()),
+            max_players: 20,
+            num_players: 1,
+            favicon: None,
+        },
+        true,
+    );
+    let rw_motd = push_v2_text(&mut state, PluginText::plain("Updated MOTD"));
+    let rw_set = V2HostEvent::set_server_list_ping(
+        &mut state,
+        Resource::new_borrow(rw_rep),
+        ServerListPingEvent {
+            hostname: "mc.example.com".to_owned(),
+            address: ServerListPingAddress {
+                host: "127.0.0.2".to_owned(),
+                port: 25566,
+            },
+            motd: rw_motd,
+            max_players: 100,
+            num_players: 7,
+            favicon: Some("data:image/png;base64,AA==".to_owned()),
+        },
+    )
+    .expect("set rw ping");
+    assert_eq!(rw_set, Ok(()));
+    match state.take_v2_event(rw_rep).expect("take rw ping") {
+        PluginEvent::ServerListPing {
+            hostname,
+            max_players,
+            num_players,
+            favicon,
+            ..
+        } => {
+            assert_eq!(hostname, "mc.example.com");
+            assert_eq!(max_players, 100);
+            assert_eq!(num_players, 7);
+            assert_eq!(favicon.as_deref(), Some("data:image/png;base64,AA=="));
+        }
+        other => panic!("unexpected event: {other:?}"),
+    }
+
+    let pkt_rep = state.push_v2_event(
+        PluginEvent::PacketSent {
+            player: alice,
+            packet: V1JavaClientboundPacket::ConfigCPluginMessage(V1ConfigCPluginMessage {
+                channel: "test:chan".to_owned(),
+                data: vec![1, 2],
+            }),
+            packet_id: 0x01,
+            raw_payload: vec![9],
+            custom_payload: None,
+            extra_packets: Vec::new(),
+            cancelled: false,
+        },
+        true,
+    );
+    let mut pkt_ev = V2HostEvent::get_packet_sent(&mut state, Resource::new_borrow(pkt_rep))
+        .expect("get packet_sent")
+        .expect("matching variant");
+    pkt_ev.extra_packets.push(RawPacket {
+        packet_id: 0x02,
+        payload: vec![3, 4],
+    });
+    assert_eq!(
+        V2HostEvent::set_packet_sent(&mut state, Resource::new_borrow(pkt_rep), pkt_ev)
+            .expect("set packet_sent"),
+        Ok(())
+    );
+    match state.take_v2_event(pkt_rep).expect("take packet_sent") {
+        PluginEvent::PacketSent { extra_packets, .. } => {
+            assert_eq!(extra_packets, vec![(0x02, vec![3, 4])]);
+        }
+        other => panic!("unexpected event: {other:?}"),
+    }
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let mut cfg = Config::new();
+    cfg.wasm_component_model(true);
+    cfg.wasm_component_model_async(true);
+    cfg.concurrency_support(true);
+    let engine = Engine::new(&cfg).expect("engine");
+    let srv_rep = srv.rep();
+    let mut store = Store::new(&engine, state);
+    rt.block_on(async {
+        store
+            .run_concurrent(async move |accessor| {
+                let denied = <HasSelf<PluginState> as V2HostServerWithStore<PluginState>>::shutdown(
+                    accessor,
+                    Resource::new_borrow(srv_rep),
+                    true,
+                )
+                .await
+                .expect("shutdown call");
+                assert!(denied.is_err());
+
+                accessor.with(|mut access| {
+                    access
+                        .get()
+                        .requested_permissions
+                        .push("server.shutdown".to_owned());
+                });
+                let allowed = <HasSelf<PluginState> as V2HostServerWithStore<PluginState>>::shutdown(
+                    accessor,
+                    Resource::new_borrow(srv_rep),
+                    true,
+                )
+                .await
+                .expect("shutdown call with perm");
+                assert_eq!(allowed, Ok(()));
+            })
+            .await
+            .expect("run_concurrent");
+    });
+    let mut state = store.into_data();
+    V2HostServer::drop(&mut state, srv).expect("drop server");
+    assert_eq!(shutdown_calls.lock().expect("lock").as_slice(), &[true]);
 }
