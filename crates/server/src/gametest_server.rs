@@ -123,8 +123,8 @@ pub fn run(
             return ExitCode::FAILURE;
         }
     };
-    let startup_packs = match resources.recv() {
-        Ok(Ok(startup_packs)) => startup_packs,
+    let packs = match resources.recv() {
+        Ok(Ok(startup_packs)) => startup_packs.packs,
         Ok(Err(failure)) => {
             log::warn_from(MAIN_THREAD, &failure);
             return ExitCode::from(SYSTEM_EXIT_FAILURE);
@@ -200,13 +200,7 @@ pub fn run(
         gui: None,
     };
     if start
-        .send((
-            received,
-            wake,
-            Arc::new(AtomicUsize::new(0)),
-            startup,
-            startup_packs,
-        ))
+        .send((received, wake, Arc::new(AtomicUsize::new(0)), startup, packs))
         .is_err()
     {
         return ExitCode::FAILURE;

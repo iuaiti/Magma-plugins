@@ -52,8 +52,6 @@ use calcite_byte_compare as _;
 #[cfg(test)]
 use calcite_bot as _;
 
-#[global_allocator]
-static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use std::env;
 use std::path::{Path, absolute};
@@ -69,8 +67,7 @@ use crate::log::MAIN_THREAD;
 const GAME_TEST_MAIN: &str = "gametest";
 
 fn main() -> ExitCode {
-    #[cfg(target_os = "linux")]
-    let _ = rustix::thread::disable_transparent_huge_pages(true);
+    calcite_allocator::tune();
     clock::read_speed();
     log_file::open(SystemTime::now());
     crash_details::install();

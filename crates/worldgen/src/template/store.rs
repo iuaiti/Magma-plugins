@@ -33,7 +33,8 @@ fn load(name: &str) -> Arc<Template> {
 
 fn vanilla(name: &str) -> Template {
     calcite_data::vanilla_structure(name)
-        .and_then(|bytes| decode_file(bytes).ok())
+        .and_then(Result::ok)
+        .and_then(|bytes| decode_file(&bytes).ok())
         .map(|decoded| Template::new(decoded.size, decoded.palettes, decoded.entities))
         .unwrap_or_default()
 }

@@ -81,7 +81,7 @@ pub enum Command {
 
 pub struct SharedPacket {
     bytes: Box<[u8]>,
-    encoded: std::sync::OnceLock<(usize, Vec<u8>)>,
+    encoded: std::sync::OnceLock<(usize, Box<[u8]>)>,
 }
 
 impl SharedPacket {
@@ -99,12 +99,12 @@ impl SharedPacket {
     pub fn encoded(
         &self,
         threshold: usize,
-        encode: impl FnOnce(&[u8]) -> Vec<u8>,
+        encode: impl FnOnce(&[u8]) -> Box<[u8]>,
     ) -> Option<&[u8]> {
         let (cached_at, encoded) = self
             .encoded
             .get_or_init(|| (threshold, encode(&self.bytes)));
-        (*cached_at == threshold).then_some(encoded.as_slice())
+        (*cached_at == threshold).then_some(&**encoded)
     }
 }
 
