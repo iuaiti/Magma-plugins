@@ -3731,7 +3731,7 @@ impl HostJavaPlayer for PluginState {
     }
 
     fn get_connection_id(&mut self, self_: Resource<JavaPlayer>) -> wasmtime::Result<u64> {
-        Ok(u64::from(self.java_player_snapshot_v2(&self_)?.conn_id))
+        Ok(self.java_player_snapshot_v2(&self_)?.conn_id)
     }
 
     fn get_brand(&mut self, self_: Resource<JavaPlayer>) -> wasmtime::Result<String> {

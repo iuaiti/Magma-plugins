@@ -56,10 +56,29 @@ fn metadata_from_v2(meta: V2PluginMetadata) -> V1PluginMetadata {
     }
 }
 
-fn send_init_once(
-    slot: &StdMutex<Option<SyncSender<wasmtime::Result<(V1PluginMetadata, Vec<HostAction>)>>>>,
-    res: wasmtime::Result<(V1PluginMetadata, Vec<HostAction>)>,
-) {
+type InitPayload = wasmtime::Result<(V1PluginMetadata, Vec<HostAction>)>;
+type HandleEventFunc = TypedFunc<(u32, Resource<V2Server>, Resource<V2Event>), ()>;
+type HandleCommandFunc = TypedFunc<
+    (
+        u32,
+        Resource<V2CommandSender>,
+        Resource<V2Server>,
+        Resource<V2ConsumedArgs>,
+    ),
+    (Result<i32, V2CommandError>,),
+>;
+type HandleSuggestFunc = TypedFunc<
+    (
+        u32,
+        Resource<V2CommandSender>,
+        Resource<V2Server>,
+        V2SuggestionRequest,
+    ),
+    (V2CommandSuggestions,),
+>;
+type HandleIpcFunc = TypedFunc<(String, Vec<u8>), (Result<Vec<u8>, String>,)>;
+
+fn send_init_once(slot: &StdMutex<Option<SyncSender<InitPayload>>>, res: InitPayload) {
     if let Ok(mut guard) = slot.lock()
         && let Some(tx) = guard.take()
     {
@@ -147,6 +166,8 @@ pub struct V2IpcOutcome {
 pub struct V2ShutdownOutcome {
     pub ok_message: Option<String>,
     pub actions: Vec<HostAction>,
+    #[cfg(test)]
+    pub captured_logs: Vec<(String, String)>,
 }
 
 struct BusyGuard<'a> {
@@ -171,31 +192,11 @@ struct PluginExportsV2 {
     get_metadata: TypedFunc<(), (V2PluginMetadata,)>,
     on_load: TypedFunc<(Resource<V2Context>,), (Result<(), String>,)>,
     on_unload: TypedFunc<(Resource<V2Context>,), (Result<(), String>,)>,
-    handle_event: Option<TypedFunc<(u32, Resource<V2Server>, Resource<V2Event>), ()>>,
-    handle_command: Option<
-        TypedFunc<
-            (
-                u32,
-                Resource<V2CommandSender>,
-                Resource<V2Server>,
-                Resource<V2ConsumedArgs>,
-            ),
-            (Result<i32, V2CommandError>,),
-        >,
-    >,
-    handle_command_suggestion: Option<
-        TypedFunc<
-            (
-                u32,
-                Resource<V2CommandSender>,
-                Resource<V2Server>,
-                V2SuggestionRequest,
-            ),
-            (V2CommandSuggestions,),
-        >,
-    >,
+    handle_event: Option<HandleEventFunc>,
+    handle_command: Option<HandleCommandFunc>,
+    handle_command_suggestion: Option<HandleSuggestFunc>,
     handle_task: Option<TypedFunc<(u32, Resource<V2Server>), ()>>,
-    handle_ipc_message: Option<TypedFunc<(String, Vec<u8>), (Result<Vec<u8>, String>,)>>,
+    handle_ipc_message: Option<HandleIpcFunc>,
 }
 
 impl PluginExportsV2 {
@@ -225,7 +226,7 @@ impl PluginExportsV2 {
 
         Ok(Self {
             init_plugin: instance.get_typed_func(&mut *store, "init-plugin")?,
-            get_metadata: instance.get_typed_func(&mut *store, &get_metadata_idx)?,
+            get_metadata: instance.get_typed_func(&mut *store, get_metadata_idx)?,
             on_load: instance.get_typed_func(&mut *store, "on-load")?,
             on_unload: instance.get_typed_func(&mut *store, "on-unload")?,
             handle_event: instance.get_typed_func(&mut *store, "handle-event").ok(),
@@ -594,6 +595,8 @@ impl V2PluginHandle {
             return V2ShutdownOutcome {
                 ok_message: None,
                 actions: Vec::new(),
+                #[cfg(test)]
+                captured_logs: Vec::new(),
             };
         }
         let outcome = match recv_timeout_blocking(&rx, SHUTDOWN_JOIN_GRACE) {
@@ -604,6 +607,8 @@ impl V2PluginHandle {
                     self.inner.plugin_name
                 )),
                 actions: Vec::new(),
+                #[cfg(test)]
+                captured_logs: Vec::new(),
             },
         };
         self.abort_task();
@@ -1060,12 +1065,17 @@ impl V2PluginActor {
                                         SHUTDOWN_UNLOAD_TIMEOUT.as_millis()
                                     )),
                                 };
-                                let actions = accessor.with(|mut access| {
-                                    std::mem::take(&mut access.get().actions)
+                                let (actions, captured_logs) = accessor.with(|mut access| {
+                                    let state = access.get();
+                                    let logs = state.captured_logs.clone().unwrap_or_default();
+                                    (std::mem::take(&mut state.actions), logs)
                                 });
+                                let _ = captured_logs;
                                 let _ = reply.send(V2ShutdownOutcome {
                                     ok_message,
                                     actions,
+                                    #[cfg(test)]
+                                    captured_logs,
                                 });
                                 break;
                             }

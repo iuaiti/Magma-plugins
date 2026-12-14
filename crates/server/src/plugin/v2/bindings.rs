@@ -108,6 +108,9 @@ fn define_trap_resource_v2(
         .iter()
         .any(|&(iface, res)| iface == import_name && res == name)
     {
+        if !seen_resources.contains(&rty) {
+            seen_resources.push(rty);
+        }
         return;
     }
     if !seen_resources.contains(&rty) {
@@ -123,6 +126,25 @@ fn record_instance_resources(
 ) {
     for (_, ext) in inst_ty.exports(engine) {
         if let ComponentItem::Resource(rty) = ext.ty
+            && !seen_resources.contains(&rty)
+        {
+            seen_resources.push(rty);
+        }
+    }
+}
+
+fn record_pre_registered_resources(
+    engine: &wasmtime::Engine,
+    import_name: &str,
+    inst_ty: &wasmtime::component::types::ComponentInstance,
+    pre_registered: &[(&'static str, &'static str)],
+    seen_resources: &mut Vec<ResourceType>,
+) {
+    for (export_name, ext) in inst_ty.exports(engine) {
+        if let ComponentItem::Resource(rty) = ext.ty
+            && pre_registered
+                .iter()
+                .any(|&(iface, res)| iface == import_name && res == export_name)
             && !seen_resources.contains(&rty)
         {
             seen_resources.push(rty);
@@ -421,11 +443,14 @@ pub fn define_unknown_imports_as_traps_v2(
         .collect::<Vec<_>>();
     let mut seen_resources: Vec<ResourceType> = Vec::new();
 
-    for (import_name, import_ty) in imports {
-        if is_provided_wasi_p3(&import_name)
-            || is_fully_implemented_pumpkin_v2(&import_name, skip_ipc)
+    // Pass 1: record all ResourceType identities already registered by WASI P3,
+    // implemented Pumpkin interfaces, and pre-registered trapped interfaces so
+    // aliases (such as root-level `use %world.{entity}`) never get bound with `()`.
+    for (import_name, import_ty) in &imports {
+        if is_provided_wasi_p3(import_name)
+            || is_fully_implemented_pumpkin_v2(import_name, skip_ipc)
         {
-            match &import_ty {
+            match import_ty {
                 ComponentItem::ComponentInstance(inst_ty) => {
                     record_instance_resources(engine, inst_ty, &mut seen_resources);
                 }
@@ -434,6 +459,35 @@ pub fn define_unknown_imports_as_traps_v2(
                 }
                 _ => {}
             }
+        } else {
+            match import_ty {
+                ComponentItem::ComponentInstance(inst_ty) => {
+                    record_pre_registered_resources(
+                        engine,
+                        import_name,
+                        inst_ty,
+                        pre_registered,
+                        &mut seen_resources,
+                    );
+                }
+                ComponentItem::Resource(rty)
+                    if pre_registered
+                        .iter()
+                        .any(|&(iface, res)| iface.is_empty() && res == import_name)
+                        && !seen_resources.contains(rty) =>
+                {
+                    seen_resources.push(*rty);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // Pass 2: bind traps for remaining unknown functions and unaliased resources.
+    for (import_name, import_ty) in imports {
+        if is_provided_wasi_p3(&import_name)
+            || is_fully_implemented_pumpkin_v2(&import_name, skip_ipc)
+        {
             continue;
         }
         match import_ty {

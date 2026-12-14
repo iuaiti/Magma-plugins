@@ -195,6 +195,8 @@ pub(crate) struct LoadedPlugin {
     pub(crate) runtime: Option<PluginRuntime>,
     pub(crate) unloaded: bool,
     recovery: Option<PluginRecovery>,
+    #[cfg(test)]
+    final_captured_logs: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -642,6 +644,8 @@ impl PluginHost {
                         compat_dir: opts.compat_dir.map(Path::to_path_buf),
                         capture_logs: opts.capture_logs,
                     }),
+                    #[cfg(test)]
+                    final_captured_logs: Vec::new(),
                 }));
                 let plugin_id = self.plugins.len();
                 self.plugins.push(Arc::clone(&shared));
@@ -708,6 +712,8 @@ impl PluginHost {
                         compat_dir: opts.compat_dir.map(Path::to_path_buf),
                         capture_logs: opts.capture_logs,
                     }),
+                    #[cfg(test)]
+                    final_captured_logs: Vec::new(),
                 }));
                 let plugin_id = self.plugins.len();
                 self.plugins.push(Arc::clone(&shared));
@@ -762,6 +768,11 @@ impl PluginHost {
                             }
                         }
                         let actions = std::mem::take(&mut rt.store.data_mut().actions);
+                        #[cfg(test)]
+                        {
+                            guard.final_captured_logs =
+                                rt.store.data().captured_logs.clone().unwrap_or_default();
+                        }
                         Some(UnloadKind::V1(name, actions))
                     }
                     PluginRuntime::V2(handle) => Some(UnloadKind::V2(name, version, handle)),
@@ -779,6 +790,10 @@ impl PluginHost {
                         crate::log::error(&msg);
                     } else {
                         crate::log::info(&format!("Unloaded plugin {name} v{version}"));
+                    }
+                    #[cfg(test)]
+                    if let Ok(mut guard) = entry.lock() {
+                        guard.final_captured_logs = outcome.captured_logs;
                     }
                     (name, outcome.actions)
                 }
@@ -1541,11 +1556,12 @@ impl PluginHost {
             .plugins
             .get(plugin_id)
             .and_then(|entry| entry.lock().ok())
-            .and_then(|guard| match guard.runtime.as_ref()? {
-                PluginRuntime::V1(rt) => Some(LogsTarget::V1(
-                    rt.store.data().captured_logs.clone().unwrap_or_default(),
-                )),
-                PluginRuntime::V2(handle) => Some(LogsTarget::V2(handle.clone())),
+            .map(|guard| match &guard.runtime {
+                Some(PluginRuntime::V1(rt)) => {
+                    LogsTarget::V1(rt.store.data().captured_logs.clone().unwrap_or_default())
+                }
+                Some(PluginRuntime::V2(handle)) => LogsTarget::V2(handle.clone()),
+                None => LogsTarget::V1(guard.final_captured_logs.clone()),
             });
         match target {
             Some(LogsTarget::V1(logs)) => logs,

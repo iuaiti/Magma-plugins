@@ -733,6 +733,8 @@ pub(crate) fn extract_immediate_ipc_actions(
     (immediate, retained)
 }
 
+type V1IpcResult = Result<Result<Vec<u8>, String>, ()>;
+
 fn call_v1_ipc_blocking(
     target: &SharedPlugin,
     sender_name: &str,
@@ -740,7 +742,7 @@ fn call_v1_ipc_blocking(
     message: Vec<u8>,
     snapshot: crate::plugin::state::ServerSnapshot,
     ipc_router: &crate::plugin::IpcRouter,
-) -> (Result<Result<Vec<u8>, String>, ()>, Vec<HostAction>) {
+) -> (V1IpcResult, Vec<HostAction>) {
     let Ok(mut target_guard) = target.try_lock() else {
         let reason = format!("reentrant IPC call to plugin '{recipient}' is not supported");
         return (Ok(Err(reason)), Vec::new());

@@ -122,6 +122,7 @@ pub enum PluginEvent {
         sender: Tag,
         cancelled: bool,
     },
+    #[allow(dead_code)]
     ServerListPing {
         hostname: String,
         address_host: String,

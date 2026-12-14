@@ -3421,13 +3421,18 @@ fn minimal_v2_wat(plugin_name: &str, with_ipc_echo: bool) -> String {
 
     format!(
         r#"(component
-  (type $log_level (enum "trace" "debug" "info" "warn" "error"))
+  (import "pumpkin:plugin/world@0.2.0" (instance $world_iface
+    (export "entity" (type (sub resource)))
+  ))
+  (alias export $world_iface "entity" (type $entity))
+  (import "entity" (type $root_entity (eq $entity)))
   (import "pumpkin:plugin/context@0.2.0" (instance $ctx_iface
     (export "context" (type $context (sub resource)))
   ))
   (alias export $ctx_iface "context" (type $context))
   (import "pumpkin:plugin/logging@0.2.0" (instance $log_iface
-    (alias outer 1 $log_level (type $lvl))
+    (type $lvl' (enum "trace" "debug" "info" "warn" "error"))
+    (export "level" (type $lvl (eq $lvl')))
     (export "log" (func (param "level" $lvl) (param "message" string)))
   ))
 
@@ -3513,7 +3518,16 @@ fn minimal_v2_wat(plugin_name: &str, with_ipc_echo: bool) -> String {
     (canon lift (core func $m "get-metadata")
       (memory (core memory $libc "mem"))
       (realloc (core func $libc "realloc"))))
-  (instance $meta_inst (export "get-metadata" (func $get_meta)))
+  (component $meta_comp
+    (import "import-pm" (type $import_pm (eq $plugin_meta)))
+    (import "import-gm" (func $gm (result $import_pm)))
+    (export $export_pm "plugin-metadata" (type $import_pm))
+    (export "get-metadata" (func $gm) (func (result $export_pm)))
+  )
+  (instance $meta_inst (instantiate $meta_comp
+    (with "import-pm" (type $plugin_meta))
+    (with "import-gm" (func $get_meta))
+  ))
   (export "pumpkin:plugin/metadata@0.2.0" (instance $meta_inst))
 
   (func (export "on-load") async
@@ -3753,9 +3767,10 @@ fn v2_host_methods_and_event_slot_semantics() {
     use crate::plugin::v2::host_event::v2_event_type_to_v1;
     use crate::plugin::v2::host_server::{push_v2_player, push_v2_server};
 
+    type UnobservedPacketLog = Arc<Mutex<Vec<(u64, Vec<u8>)>>>;
     let shutdown_calls: Arc<Mutex<Vec<bool>>> = Arc::new(Mutex::new(Vec::new()));
     let shutdown_log = Arc::clone(&shutdown_calls);
-    let unobserved_packets: Arc<Mutex<Vec<(u64, Vec<u8>)>>> = Arc::new(Mutex::new(Vec::new()));
+    let unobserved_packets: UnobservedPacketLog = Arc::new(Mutex::new(Vec::new()));
     let pkt_log = Arc::clone(&unobserved_packets);
 
     let alice = PlayerSnapshot {
