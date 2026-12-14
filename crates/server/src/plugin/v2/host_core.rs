@@ -15,13 +15,13 @@ use crate::plugin::host_text::{
     PluginText, TextClick, TextContent, TextHover, named_color_from_index, rgb_hex,
 };
 use crate::plugin::host_uuid::{format_uuid, generate_v4_u128, parse_uuid};
-use crate::plugin::state::{HostAction, PluginState, GUEST_DATA_FOLDER};
+use crate::plugin::state::{GUEST_DATA_FOLDER, HostAction, PluginState};
 use crate::plugin::v2::bindings::generated::pumpkin::plugin::{
+    command::Command,
     common::{ArgbColor, NamedColor, RgbColor},
     context::{
         Context, Host as ContextHost, HostContext, HostContextWithStore, MarketplaceMetadata,
     },
-    command::Command,
     event::{EventPriority, EventType},
     ipc::{self, HostWithStore as IpcHostWithStore},
     logging::{Host as LoggingHost, Level},
@@ -226,11 +226,13 @@ fn named_color_v2_str(color: NamedColor) -> &'static str {
 }
 
 fn rgb_hex_v2(color: RgbColor) -> String {
-    rgb_hex(crate::plugin::bindings::generated::pumpkin::plugin::common::RgbColor {
-        r: color.r,
-        g: color.g,
-        b: color.b,
-    })
+    rgb_hex(
+        crate::plugin::bindings::generated::pumpkin::plugin::common::RgbColor {
+            r: color.r,
+            g: color.g,
+            b: color.b,
+        },
+    )
 }
 
 impl TextHost for PluginState {}
@@ -531,7 +533,10 @@ impl HostTextComponent for PluginState {
         id: String,
         name: Option<Resource<TextComponent>>,
     ) -> wasmtime::Result<()> {
-        let inner = name.map(|h| take_v2_text(self, h)).transpose()?.map(Box::new);
+        let inner = name
+            .map(|h| take_v2_text(self, h))
+            .transpose()?
+            .map(Box::new);
         text_mut_v2(self, &self_)?.hover = Some(TextHover::Entity {
             entity_type,
             id,
@@ -711,7 +716,9 @@ impl<T> HostContextWithStore<T> for HasSelf<PluginState> {
 
 impl ipc::Host for PluginState {}
 
-pub(crate) fn extract_immediate_ipc_actions(actions: Vec<HostAction>) -> (Vec<HostAction>, Vec<HostAction>) {
+pub(crate) fn extract_immediate_ipc_actions(
+    actions: Vec<HostAction>,
+) -> (Vec<HostAction>, Vec<HostAction>) {
     let mut immediate = Vec::new();
     let mut retained = Vec::new();
     for action in actions {
@@ -881,9 +888,7 @@ impl<T> IpcHostWithStore<T> for HasSelf<PluginState> {
                 match joined {
                     Ok(pair) => pair,
                     Err(_) => {
-                        return Ok(Ok(Err(format!(
-                            "IPC call to plugin '{recipient}' failed"
-                        ))));
+                        return Ok(Ok(Err(format!("IPC call to plugin '{recipient}' failed"))));
                     }
                 }
             }

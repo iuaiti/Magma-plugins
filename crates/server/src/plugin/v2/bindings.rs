@@ -85,7 +85,9 @@ fn define_trap_func_v2(
     if func_ty.async_() {
         let _ = linker_inst.func_new_concurrent(name, move |_, _, _, _| {
             let fqn = fqn.clone();
-            Box::pin(async move { wasmtime::bail!("unknown async import: `{fqn}` has not been defined") })
+            Box::pin(async move {
+                wasmtime::bail!("unknown async import: `{fqn}` has not been defined")
+            })
         });
     } else {
         let _ = linker_inst.func_new(name, move |_, _, _, _| {
@@ -346,10 +348,7 @@ pub fn register_trapped_resource_types_v2(
         pre,
         "pumpkin:plugin/display@0.2.0",
         ("display-entity", wit::display::DisplayEntity),
-        (
-            "block-display-entity",
-            wit::display::BlockDisplayEntity
-        ),
+        ("block-display-entity", wit::display::BlockDisplayEntity),
         ("item-display-entity", wit::display::ItemDisplayEntity),
         ("text-display-entity", wit::display::TextDisplayEntity),
         ("interaction-entity", wit::display::InteractionEntity),
@@ -358,10 +357,7 @@ pub fn register_trapped_resource_types_v2(
         linker,
         pre,
         "pumpkin:plugin/enchantments@0.2.0",
-        (
-            "enchantment-manager",
-            wit::enchantments::EnchantmentManager
-        ),
+        ("enchantment-manager", wit::enchantments::EnchantmentManager),
     );
     trap_resources_v2!(
         linker,

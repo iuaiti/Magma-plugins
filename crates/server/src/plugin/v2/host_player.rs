@@ -793,7 +793,8 @@ impl HostPlayer for PluginState {
     fn as_entity(&mut self, self_: Resource<Player>) -> wasmtime::Result<Resource<Entity>> {
         let snap = self.player_snapshot_v2(&self_)?;
         Ok(Resource::new_own(
-            self.entities.insert(crate::plugin::state::EntityHandle::Player(snap)),
+            self.entities
+                .insert(crate::plugin::state::EntityHandle::Player(snap)),
         ))
     }
 
@@ -918,7 +919,7 @@ impl HostPlayer for PluginState {
             Some(HostReply::PlayerState(Some(live))) => live.snapshot.display_name,
             _ => self.player_snapshot_v2(&self_)?.display_name,
         };
-        Ok(push_v2_text(self, PluginText::from_nbt(&tag)))
+        Ok(push_v2_text(self, PluginText::from_nbt_tag(tag)))
     }
 
     fn set_display_name(
@@ -942,7 +943,7 @@ impl HostPlayer for PluginState {
         let live = self.require_player_state_v2("player.get-tab-list-name", &self_)?;
         Ok(live
             .tab_list_name
-            .map(|tag| push_v2_text(self, PluginText::from_nbt(&tag))))
+            .map(|tag| push_v2_text(self, PluginText::from_nbt_tag(tag))))
     }
 
     fn set_tab_list_name(
@@ -977,7 +978,10 @@ impl HostPlayer for PluginState {
         )? {
             HostReply::Unit => Ok(()),
             HostReply::Result(Err(err)) => Err(wasmtime::format_err!("{err}")),
-            other => Err(unexpected_reply("player.add-custom-chat-completions", other)),
+            other => Err(unexpected_reply(
+                "player.add-custom-chat-completions",
+                other,
+            )),
         }
     }
 
@@ -1020,7 +1024,10 @@ impl HostPlayer for PluginState {
         )? {
             HostReply::Unit => Ok(()),
             HostReply::Result(Err(err)) => Err(wasmtime::format_err!("{err}")),
-            other => Err(unexpected_reply("player.set-custom-chat-completions", other)),
+            other => Err(unexpected_reply(
+                "player.set-custom-chat-completions",
+                other,
+            )),
         }
     }
 
@@ -1433,7 +1440,11 @@ impl HostPlayer for PluginState {
         )
     }
 
-    fn reset_block_change(&mut self, self_: Resource<Player>, pos: BlockPos) -> wasmtime::Result<()> {
+    fn reset_block_change(
+        &mut self,
+        self_: Resource<Player>,
+        pos: BlockPos,
+    ) -> wasmtime::Result<()> {
         let conn_id = self.player_snapshot_v2(&self_)?.conn_id;
         require_live_unit_v2(
             self,
@@ -1462,7 +1473,9 @@ impl HostPlayer for PluginState {
         progress: f32,
     ) -> wasmtime::Result<()> {
         if !progress.is_finite() {
-            return Err(wasmtime::format_err!("invalid block damage progress {progress}"));
+            return Err(wasmtime::format_err!(
+                "invalid block damage progress {progress}"
+            ));
         }
         let conn_id = self.player_snapshot_v2(&self_)?.conn_id;
         require_live_unit_v2(
@@ -1729,18 +1742,17 @@ impl HostPlayer for PluginState {
             },
         )? {
             HostReply::StatusEffect(None) => Ok(None),
-            HostReply::StatusEffect(Some(wire)) => {
-                Ok(status_effect_from_name_v2(&wire.effect_name).map(|ty| {
-                    StatusEffectInstance {
-                        effect_type: ty,
-                        duration: wire.duration,
-                        amplifier: wire.amplifier,
-                        ambient: wire.ambient,
-                        show_particles: wire.show_particles,
-                        show_icon: wire.show_icon,
-                    }
-                }))
-            }
+            HostReply::StatusEffect(Some(wire)) => Ok(status_effect_from_name_v2(
+                &wire.effect_name,
+            )
+            .map(|ty| StatusEffectInstance {
+                effect_type: ty,
+                duration: wire.duration,
+                amplifier: wire.amplifier,
+                ambient: wire.ambient,
+                show_particles: wire.show_particles,
+                show_icon: wire.show_icon,
+            })),
             other => Err(unexpected_reply("player.get-effect", other)),
         }
     }
@@ -1775,7 +1787,11 @@ impl HostPlayer for PluginState {
         Err(unsupported("player.get-post-effects"))
     }
 
-    fn has_post_effect(&mut self, _self_: Resource<Player>, _effect: String) -> wasmtime::Result<bool> {
+    fn has_post_effect(
+        &mut self,
+        _self_: Resource<Player>,
+        _effect: String,
+    ) -> wasmtime::Result<bool> {
         Err(unsupported("player.has-post-effect"))
     }
 
@@ -1795,7 +1811,9 @@ impl HostPlayer for PluginState {
             },
         )? {
             HostReply::I32(value) => Ok(value),
-            HostReply::Result(Err(err)) => Err(wasmtime::format_err!("player.get-statistic: {err}")),
+            HostReply::Result(Err(err)) => {
+                Err(wasmtime::format_err!("player.get-statistic: {err}"))
+            }
             other => Err(unexpected_reply("player.get-statistic", other)),
         }
     }
@@ -1818,7 +1836,9 @@ impl HostPlayer for PluginState {
             },
         )? {
             HostReply::Unit => Ok(()),
-            HostReply::Result(Err(err)) => Err(wasmtime::format_err!("player.set-statistic: {err}")),
+            HostReply::Result(Err(err)) => {
+                Err(wasmtime::format_err!("player.set-statistic: {err}"))
+            }
             other => Err(unexpected_reply("player.set-statistic", other)),
         }
     }
@@ -1890,11 +1910,17 @@ impl HostPlayer for PluginState {
 
     fn send_stats(&mut self, self_: Resource<Player>) -> wasmtime::Result<()> {
         let conn_id = self.player_snapshot_v2(&self_)?.conn_id;
-        require_live_unit_v2(self, "player.send-stats", HostQuery::PlayerSendStats(conn_id))
+        require_live_unit_v2(
+            self,
+            "player.send-stats",
+            HostQuery::PlayerSendStats(conn_id),
+        )
     }
 
     fn get_team(&mut self, self_: Resource<Player>) -> wasmtime::Result<Option<String>> {
-        Ok(self.require_player_state_v2("player.get-team", &self_)?.team)
+        Ok(self
+            .require_player_state_v2("player.get-team", &self_)?
+            .team)
     }
 
     fn start_cooldown(
@@ -2014,7 +2040,8 @@ impl HostPlayer for PluginState {
     ) -> wasmtime::Result<Resource<Inventory>> {
         let conn_id = self.player_snapshot_v2(&self_)?.conn_id;
         Ok(Resource::new_own(
-            self.inventories.insert(InventoryTarget::PlayerEnder(conn_id)),
+            self.inventories
+                .insert(InventoryTarget::PlayerEnder(conn_id)),
         ))
     }
 
@@ -2108,7 +2135,9 @@ impl HostPlayer for PluginState {
 
     fn set_max_health(&mut self, self_: Resource<Player>, max_health: f32) -> wasmtime::Result<()> {
         if !max_health.is_finite() || max_health <= 0.0 {
-            return Err(wasmtime::format_err!("invalid player max health {max_health}"));
+            return Err(wasmtime::format_err!(
+                "invalid player max health {max_health}"
+            ));
         }
         let conn_id = self.player_snapshot_v2(&self_)?.conn_id;
         require_live_unit_v2(
@@ -2135,7 +2164,9 @@ impl HostPlayer for PluginState {
 
     fn set_saturation(&mut self, self_: Resource<Player>, saturation: f32) -> wasmtime::Result<()> {
         if !saturation.is_finite() {
-            return Err(wasmtime::format_err!("invalid player saturation {saturation}"));
+            return Err(wasmtime::format_err!(
+                "invalid player saturation {saturation}"
+            ));
         }
         let conn_id = self.player_snapshot_v2(&self_)?.conn_id;
         require_live_unit_v2(
@@ -2158,7 +2189,9 @@ impl HostPlayer for PluginState {
 
     fn set_exhaustion(&mut self, self_: Resource<Player>, exhaustion: f32) -> wasmtime::Result<()> {
         if !exhaustion.is_finite() {
-            return Err(wasmtime::format_err!("invalid player exhaustion {exhaustion}"));
+            return Err(wasmtime::format_err!(
+                "invalid player exhaustion {exhaustion}"
+            ));
         }
         let conn_id = self.player_snapshot_v2(&self_)?.conn_id;
         require_live_unit_v2(
@@ -2181,7 +2214,9 @@ impl HostPlayer for PluginState {
 
     fn set_absorption(&mut self, self_: Resource<Player>, absorption: f32) -> wasmtime::Result<()> {
         if !absorption.is_finite() {
-            return Err(wasmtime::format_err!("invalid player absorption {absorption}"));
+            return Err(wasmtime::format_err!(
+                "invalid player absorption {absorption}"
+            ));
         }
         let conn_id = self.player_snapshot_v2(&self_)?.conn_id;
         require_live_unit_v2(
@@ -2489,7 +2524,11 @@ impl HostPlayer for PluginState {
             .view_distance)
     }
 
-    fn hide_player(&mut self, self_: Resource<Player>, other: Resource<Player>) -> wasmtime::Result<()> {
+    fn hide_player(
+        &mut self,
+        self_: Resource<Player>,
+        other: Resource<Player>,
+    ) -> wasmtime::Result<()> {
         let viewer = self.player_snapshot_v2(&self_)?.conn_id;
         let target = take_v2_player(self, other)?.conn_id;
         require_live_unit_v2(
@@ -2499,7 +2538,11 @@ impl HostPlayer for PluginState {
         )
     }
 
-    fn show_player(&mut self, self_: Resource<Player>, other: Resource<Player>) -> wasmtime::Result<()> {
+    fn show_player(
+        &mut self,
+        self_: Resource<Player>,
+        other: Resource<Player>,
+    ) -> wasmtime::Result<()> {
         let viewer = self.player_snapshot_v2(&self_)?.conn_id;
         let target = take_v2_player(self, other)?.conn_id;
         require_live_unit_v2(
@@ -2509,13 +2552,14 @@ impl HostPlayer for PluginState {
         )
     }
 
-    fn can_see(&mut self, self_: Resource<Player>, other: Resource<Player>) -> wasmtime::Result<bool> {
+    fn can_see(
+        &mut self,
+        self_: Resource<Player>,
+        other: Resource<Player>,
+    ) -> wasmtime::Result<bool> {
         let viewer = self.player_snapshot_v2(&self_)?.conn_id;
         let target = take_v2_player(self, other)?.conn_id;
-        self.require_player_bool_v2(
-            "player.can-see",
-            HostQuery::PlayerCanSee { viewer, target },
-        )
+        self.require_player_bool_v2("player.can-see", HostQuery::PlayerCanSee { viewer, target })
     }
 
     fn can_see_player(
@@ -2592,10 +2636,17 @@ impl HostPlayer for PluginState {
         include_fluids: bool,
     ) -> wasmtime::Result<Option<RayTraceBlockResult>> {
         if !max_distance.is_finite() || max_distance < 0.0 {
-            return Err(wasmtime::format_err!("invalid ray trace distance {max_distance}"));
+            return Err(wasmtime::format_err!(
+                "invalid ray trace distance {max_distance}"
+            ));
         }
         Ok(self
-            .player_raycast_block_v2("player.ray-trace-block", &self_, max_distance, include_fluids)?
+            .player_raycast_block_v2(
+                "player.ray-trace-block",
+                &self_,
+                max_distance,
+                include_fluids,
+            )?
             .map(ray_block_hit_to_v2))
     }
 
@@ -2605,7 +2656,9 @@ impl HostPlayer for PluginState {
         max_distance: f64,
     ) -> wasmtime::Result<Option<RayTraceEntityResult>> {
         if !max_distance.is_finite() || max_distance < 0.0 {
-            return Err(wasmtime::format_err!("invalid ray trace distance {max_distance}"));
+            return Err(wasmtime::format_err!(
+                "invalid ray trace distance {max_distance}"
+            ));
         }
         let conn_id = self.player_snapshot_v2(&self_)?.conn_id;
         match self.require_live(
@@ -2615,9 +2668,10 @@ impl HostPlayer for PluginState {
                 max_distance,
             },
         )? {
-            HostReply::RaycastEntities(hits) => {
-                Ok(hits.into_iter().next().map(|h| ray_entity_hit_to_v2(self, h)))
-            }
+            HostReply::RaycastEntities(hits) => Ok(hits
+                .into_iter()
+                .next()
+                .map(|h| ray_entity_hit_to_v2(self, h))),
             other => Err(unexpected_reply("player.ray-trace-entity", other)),
         }
     }
@@ -2660,7 +2714,9 @@ impl HostPlayer for PluginState {
         include_fluids: bool,
     ) -> wasmtime::Result<Option<RayTraceBlockResult>> {
         if !max_distance.is_finite() || max_distance < 0.0 {
-            return Err(wasmtime::format_err!("invalid target block distance {max_distance}"));
+            return Err(wasmtime::format_err!(
+                "invalid target block distance {max_distance}"
+            ));
         }
         Ok(self
             .player_raycast_block_v2(
@@ -2685,9 +2741,7 @@ impl HostPlayer for PluginState {
                 entity_type: projectile_type_name_v2(kind).to_owned(),
             },
         )? {
-            HostReply::Entity(opt) => {
-                Ok(opt.map(|snap| push_v2_entity_from_snapshot(self, &snap)))
-            }
+            HostReply::Entity(opt) => Ok(opt.map(|snap| push_v2_entity_from_snapshot(self, &snap))),
             other => Err(unexpected_reply("player.launch-projectile", other)),
         }
     }
@@ -2763,7 +2817,9 @@ impl HostPlayer for PluginState {
     }
 
     fn get_port(&mut self, self_: Resource<Player>) -> wasmtime::Result<u16> {
-        Ok(self.require_player_state_v2("player.get-port", &self_)?.port)
+        Ok(self
+            .require_player_state_v2("player.get-port", &self_)?
+            .port)
     }
 
     fn clear_display_name(&mut self, self_: Resource<Player>) -> wasmtime::Result<()> {
@@ -3151,7 +3207,10 @@ impl<T> HostPlayerWithStore<T> for HasSelf<PluginState> {
         Self::teleport(accessor, self_, position, yaw, pitch, world_ref).await
     }
 
-    async fn respawn(accessor: &Accessor<T, Self>, self_: Resource<Player>) -> wasmtime::Result<()> {
+    async fn respawn(
+        accessor: &Accessor<T, Self>,
+        self_: Resource<Player>,
+    ) -> wasmtime::Result<()> {
         accessor.with(|mut access| {
             let state = access.get();
             let conn_id = state.player_snapshot_v2(&self_)?.conn_id;
@@ -3532,7 +3591,9 @@ impl<T> HostPlayerWithStore<T> for HasSelf<PluginState> {
         accessor.with(|mut access| {
             let state = access.get();
             if !progress.is_finite() {
-                return Err(wasmtime::format_err!("invalid experience progress {progress}"));
+                return Err(wasmtime::format_err!(
+                    "invalid experience progress {progress}"
+                ));
             }
             let conn_id = state.player_snapshot_v2(&self_)?.conn_id;
             require_live_unit_v2(
@@ -3620,7 +3681,10 @@ impl<T> HostPlayerWithStore<T> for HasSelf<PluginState> {
         Err(unsupported("player.award-advancement"))
     }
 
-    async fn wake_up(accessor: &Accessor<T, Self>, self_: Resource<Player>) -> wasmtime::Result<()> {
+    async fn wake_up(
+        accessor: &Accessor<T, Self>,
+        self_: Resource<Player>,
+    ) -> wasmtime::Result<()> {
         accessor.with(|mut access| {
             let state = access.get();
             let conn_id = state.player_snapshot_v2(&self_)?.conn_id;
@@ -3748,7 +3812,10 @@ impl HostJavaPlayer for PluginState {
         }
     }
 
-    fn get_scoreboard(&mut self, self_: Resource<JavaPlayer>) -> wasmtime::Result<Resource<Scoreboard>> {
+    fn get_scoreboard(
+        &mut self,
+        self_: Resource<JavaPlayer>,
+    ) -> wasmtime::Result<Resource<Scoreboard>> {
         let conn_id = self.java_player_snapshot_v2(&self_)?.conn_id;
         Ok(Resource::new_own(
             self.scoreboards.insert(ScoreboardTarget::Player(conn_id)),

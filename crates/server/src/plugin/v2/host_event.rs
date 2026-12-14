@@ -22,8 +22,9 @@ use crate::plugin::state::{PlayerSnapshot, PluginState, WorldHandle};
 use crate::plugin::v2::bindings::generated::pumpkin::plugin::{
     common::{BlockPos, ClickType, Hand},
     event::{
-        self, AsyncPlayerChatEvent, AsyncPlayerPreLoginEvent, AreaEffectCloudApplyEvent,
-        ArrowBodyCountChangeEvent, BatToggleSleepEvent, BedrockConnectionPacketReceivedEvent,
+        self, AreaEffectCloudApplyEvent, ArrowBodyCountChangeEvent, AsyncPlayerChatEvent,
+        AsyncPlayerPreLoginEvent, AsyncStructureGenerateEvent, AsyncStructureSpawnEvent,
+        BatToggleSleepEvent, BedrockConnectionPacketReceivedEvent,
         BedrockConnectionPacketSentEvent, BedrockFormResponseEvent, BellResonateEvent,
         BellRingEvent, BlockBreakEvent, BlockBrushEvent, BlockBurnEvent, BlockCanBuildEvent,
         BlockCookEvent, BlockDamageAbortEvent, BlockDamageEvent, BlockDestroyEvent,
@@ -49,20 +50,19 @@ use crate::plugin::v2::bindings::generated::pumpkin::plugin::{
         EntityRegainHealthEvent, EntityRemoveEvent, EntityResurrectEvent, EntityShootBowEvent,
         EntitySpawnEvent, EntitySpellCastEvent, EntityTameEvent, EntityTargetBlockEvent,
         EntityTargetEvent, EntityTargetLivingEntityEvent, EntityTeleportEvent,
-        EntityToggleGlideEvent, EntityToggleSitEvent, EntityToggleSwimEvent,
-        EntityTransformEvent, EntityUnleashEvent, Event, EventType as V2EventType, ExpBottleEvent,
-        ExplosionPrimeEvent, FireworkExplodeEvent, FluidLevelChangeEvent, FoodLevelChangeEvent,
-        FurnaceBurnEvent, FurnaceExtractEvent, FurnaceSmeltEvent, FurnaceStartSmeltEvent,
-        GenericGameEvent, HangingBreakByEntityEvent, HangingBreakEvent, HangingPlaceEvent,
+        EntityToggleGlideEvent, EntityToggleSitEvent, EntityToggleSwimEvent, EntityTransformEvent,
+        EntityUnleashEvent, Event, EventType as V2EventType, ExpBottleEvent, ExplosionPrimeEvent,
+        FireworkExplodeEvent, FluidLevelChangeEvent, FoodLevelChangeEvent, FurnaceBurnEvent,
+        FurnaceExtractEvent, FurnaceSmeltEvent, FurnaceStartSmeltEvent, GenericGameEvent,
+        HangingBreakByEntityEvent, HangingBreakEvent, HangingPlaceEvent,
         HopperInventorySearchEvent, HorseJumpEvent, Host, HostEvent, InteractAction,
-        InventoryBlockStartEvent, InventoryClickEvent, InventoryCloseEvent,
-        InventoryCreativeEvent, InventoryDragEvent, InventoryInteractEvent,
-        InventoryMoveItemEvent, InventoryOpenEvent, InventoryPickupItemEvent, ItemDespawnEvent,
-        ItemMergeEvent, ItemSpawnEvent, JavaConnectionPacketReceivedEvent,
-        JavaConnectionPacketSentEvent, LeavesDecayEvent, LightningStrikeEvent,
-        LingeringPotionSplashEvent, LootGenerateEvent, MapInitializeEvent, MoistureChangeEvent,
-        NotePlayEvent, PacketReceivedEvent, PacketSentEvent, PigZapEvent, PigZombieAngerEvent,
-        PiglinBarterEvent, PlayerAdvancementDoneEvent, PlayerAnimationEvent,
+        InventoryBlockStartEvent, InventoryClickEvent, InventoryCloseEvent, InventoryCreativeEvent,
+        InventoryDragEvent, InventoryInteractEvent, InventoryMoveItemEvent, InventoryOpenEvent,
+        InventoryPickupItemEvent, ItemDespawnEvent, ItemMergeEvent, ItemSpawnEvent,
+        JavaConnectionPacketReceivedEvent, JavaConnectionPacketSentEvent, LeavesDecayEvent,
+        LightningStrikeEvent, LingeringPotionSplashEvent, LootGenerateEvent, MapInitializeEvent,
+        MoistureChangeEvent, NotePlayEvent, PacketReceivedEvent, PacketSentEvent, PigZapEvent,
+        PigZombieAngerEvent, PiglinBarterEvent, PlayerAdvancementDoneEvent, PlayerAnimationEvent,
         PlayerArmorStandManipulateEvent, PlayerBedEnterEvent, PlayerBedLeaveEvent,
         PlayerBucketEmptyEvent, PlayerBucketEntityEvent, PlayerBucketFillEvent,
         PlayerChangeWorldEvent, PlayerChangedMainHandEvent, PlayerChangedWorldEvent,
@@ -77,10 +77,10 @@ use crate::plugin::v2::bindings::generated::pumpkin::plugin::{
         PlayerKickEvent, PlayerLeashEntityEvent, PlayerLeaveEvent, PlayerLevelChangeEvent,
         PlayerLinksSendEvent, PlayerLocaleChangeEvent, PlayerLoginEvent, PlayerMoveEvent,
         PlayerNameEntityEvent, PlayerOpenSignEvent, PlayerPermissionCheckEvent,
-        PlayerPickupArrowEvent, PlayerPortalEvent, PlayerPreLoginEvent,
-        PlayerRecipeBookClickEvent, PlayerRecipeBookSettingsChangeEvent, PlayerRecipeDiscoverEvent,
-        PlayerRegisterChannelEvent, PlayerResourcePackStatusEvent, PlayerRespawnEvent,
-        PlayerRiptideEvent, PlayerShearEntityEvent, PlayerShowEntityEvent, PlayerSpawnChangeEvent,
+        PlayerPickupArrowEvent, PlayerPortalEvent, PlayerPreLoginEvent, PlayerRecipeBookClickEvent,
+        PlayerRecipeBookSettingsChangeEvent, PlayerRecipeDiscoverEvent, PlayerRegisterChannelEvent,
+        PlayerResourcePackStatusEvent, PlayerRespawnEvent, PlayerRiptideEvent,
+        PlayerShearEntityEvent, PlayerShowEntityEvent, PlayerSpawnChangeEvent,
         PlayerSpawnLocationEvent, PlayerStatisticIncrementEvent, PlayerSwapHandsEvent,
         PlayerTakeLecternBookEvent, PlayerTeleportEvent, PlayerToggleFlightEvent,
         PlayerToggleSneakEvent, PlayerToggleSprintEvent, PlayerTransferEvent,
@@ -92,16 +92,15 @@ use crate::plugin::v2::bindings::generated::pumpkin::plugin::{
         RaidTriggerEvent, RawPacket, SculkBloomEvent, ServerBroadcastEvent, ServerCommandEvent,
         ServerListPingAddress, ServerListPingEvent, ServerLoadEvent, ServerTickEndEvent,
         ServerTickStartEvent, ServerboundPacket, ServiceRegisterEvent, ServiceUnregisterEvent,
-        SheepDyeWoolEvent, SheepRegrowWoolEvent, SignChangeEvent, SlimeSplitEvent,
-        SmithItemEvent, SpawnChangeEvent, SpawnerSpawnEvent, SpongeAbsorbEvent,
-        StriderTemperatureChangeEvent, StructureGrowEvent, TabCompleteEvent, TimeSkipEvent,
-        TntPrimeEvent, TradeSelectEvent, TrialSpawnerSpawnEvent, VaultDisplayItemEvent,
-        VehicleBlockCollisionEvent, VehicleCollisionEvent, VehicleCreateEvent,
-        VehicleDamageEvent, VehicleDestroyEvent, VehicleEnterEvent, VehicleEntityCollisionEvent,
-        VehicleExitEvent, VehicleMoveEvent, VehicleUpdateEvent, VillagerAcquireTradeEvent,
-        VillagerCareerChangeEvent, VillagerReplenishTradeEvent, VillagerReputationChangeEvent,
-        WardenAngerChangeEvent, WeatherChangeEvent, ThunderChangeEvent, WorldInitEvent,
-        WorldLoadEvent, WorldSaveEvent, WorldUnloadEvent,
+        SheepDyeWoolEvent, SheepRegrowWoolEvent, SignChangeEvent, SlimeSplitEvent, SmithItemEvent,
+        SpawnChangeEvent, SpawnerSpawnEvent, SpongeAbsorbEvent, StriderTemperatureChangeEvent,
+        StructureGrowEvent, TabCompleteEvent, ThunderChangeEvent, TimeSkipEvent, TntPrimeEvent,
+        TradeSelectEvent, TrialSpawnerSpawnEvent, VaultDisplayItemEvent,
+        VehicleBlockCollisionEvent, VehicleCollisionEvent, VehicleCreateEvent, VehicleDamageEvent,
+        VehicleDestroyEvent, VehicleEnterEvent, VehicleEntityCollisionEvent, VehicleExitEvent,
+        VehicleMoveEvent, VehicleUpdateEvent, VillagerAcquireTradeEvent, VillagerCareerChangeEvent,
+        VillagerReplenishTradeEvent, VillagerReputationChangeEvent, WardenAngerChangeEvent,
+        WeatherChangeEvent, WorldInitEvent, WorldLoadEvent, WorldSaveEvent, WorldUnloadEvent,
     },
     item_stack::ItemStack as WitItemStack,
     java_packets::{
@@ -159,7 +158,10 @@ pub(crate) fn v2_event_type_to_v1(ty: V2EventType) -> Option<V1EventType> {
     })
 }
 
-fn push_player_world_v2(state: &mut PluginState, player: Option<&PlayerSnapshot>) -> Resource<World> {
+fn push_player_world_v2(
+    state: &mut PluginState,
+    player: Option<&PlayerSnapshot>,
+) -> Resource<World> {
     if let Some(p) = player
         && let Some(HostReply::PlayerState(Some(live))) =
             state.query_live(HostQuery::PlayerGetState(p.conn_id))
@@ -169,18 +171,19 @@ fn push_player_world_v2(state: &mut PluginState, player: Option<&PlayerSnapshot>
             name: live.world_name,
         }));
     }
-    let fallback = state
-        .snapshot
-        .worlds
-        .first()
-        .map(|w| WorldHandle {
-            level_index: w.level_index,
-            name: w.name.clone(),
-        })
-        .unwrap_or_else(|| WorldHandle {
+    let fallback = match state.query_live(HostQuery::GetAllWorlds) {
+        Some(HostReply::Worlds(mut worlds)) if !worlds.is_empty() => {
+            let first = worlds.swap_remove(0);
+            WorldHandle {
+                level_index: first.level_index,
+                name: first.name,
+            }
+        }
+        _ => WorldHandle {
             level_index: 0,
             name: "minecraft:overworld".to_owned(),
-        });
+        },
+    };
     Resource::new_own(state.worlds.insert(fallback))
 }
 
@@ -342,14 +345,12 @@ fn serverbound_packet_to_v2(
                 data: cp.data.clone(),
             }))
         }
-        V1JavaServerboundPacket::ConfigSPluginMessage(cp) => {
-            ServerboundPacket::Java(V2JavaServerboundPacket::ConfigSPluginMessage(
-                V2ConfigSPluginMessage {
-                    channel: cp.channel.clone(),
-                    data: cp.data.clone(),
-                },
-            ))
-        }
+        V1JavaServerboundPacket::ConfigSPluginMessage(cp) => ServerboundPacket::Java(
+            V2JavaServerboundPacket::ConfigSPluginMessage(V2ConfigSPluginMessage {
+                channel: cp.channel.clone(),
+                data: cp.data.clone(),
+            }),
+        ),
         _ => ServerboundPacket::Unknown,
     }
 }
@@ -395,14 +396,12 @@ fn clientbound_packet_to_v2(
                 data: cp.data.clone(),
             }))
         }
-        V1JavaClientboundPacket::ConfigCPluginMessage(cp) => {
-            ClientboundPacket::Java(V2JavaClientboundPacket::ConfigCPluginMessage(
-                V2ConfigCPluginMessage {
-                    channel: cp.channel.clone(),
-                    data: cp.data.clone(),
-                },
-            ))
-        }
+        V1JavaClientboundPacket::ConfigCPluginMessage(cp) => ClientboundPacket::Java(
+            V2JavaClientboundPacket::ConfigCPluginMessage(V2ConfigCPluginMessage {
+                channel: cp.channel.clone(),
+                data: cp.data.clone(),
+            }),
+        ),
         _ => ClientboundPacket::Unknown,
     }
 }
@@ -529,7 +528,7 @@ impl HostEvent for PluginState {
             _ => return Ok(Err(())),
         };
         let player = push_v2_player(self, p);
-        let join_message = push_v2_text(self, PluginText::from_nbt(&msg));
+        let join_message = push_v2_text(self, PluginText::from_nbt_tag(msg));
         Ok(Ok(PlayerJoinEvent {
             player,
             join_message,
@@ -575,7 +574,7 @@ impl HostEvent for PluginState {
             _ => return Ok(Err(())),
         };
         let player = push_v2_player(self, p);
-        let leave_message = push_v2_text(self, PluginText::from_nbt(&msg));
+        let leave_message = push_v2_text(self, PluginText::from_nbt_tag(msg));
         Ok(Ok(PlayerLeaveEvent {
             player,
             leave_message,
@@ -908,10 +907,7 @@ impl HostEvent for PluginState {
         data: BlockBreakEvent,
     ) -> wasmtime::Result<Result<(), ()>> {
         let _ = self.worlds.remove(data.target_world.rep());
-        let new_player = data
-            .player
-            .map(|p| take_v2_player(self, p))
-            .transpose()?;
+        let new_player = data.player.map(|p| take_v2_player(self, p)).transpose()?;
         let slot = self.get_v2_event_mut(self_.rep())?;
         if !slot.mutable {
             return Ok(Err(()));
@@ -1046,8 +1042,8 @@ impl HostEvent for PluginState {
             } => (message.clone(), sender.clone(), *cancelled),
             _ => return Ok(Err(())),
         };
-        let message = push_v2_text(self, PluginText::from_nbt(&msg));
-        let sender = push_v2_text(self, PluginText::from_nbt(&snd));
+        let message = push_v2_text(self, PluginText::from_nbt_tag(msg));
+        let sender = push_v2_text(self, PluginText::from_nbt_tag(snd));
         Ok(Ok(ServerBroadcastEvent {
             message,
             sender,
@@ -1105,7 +1101,7 @@ impl HostEvent for PluginState {
                 ),
                 _ => return Ok(Err(())),
             };
-        let motd = push_v2_text(self, PluginText::from_nbt(&motd));
+        let motd = push_v2_text(self, PluginText::from_nbt_tag(motd));
         Ok(Ok(ServerListPingEvent {
             hostname,
             address: ServerListPingAddress { host, port },
@@ -1937,261 +1933,1406 @@ impl HostEvent for PluginState {
     }
 
     unsupported_event_pairs!(
-        (get_player_transfer, set_player_transfer, PlayerTransferEvent, "player-transfer"),
-        (get_player_login, set_player_login, PlayerLoginEvent, "player-login"),
-        (get_player_command_send, set_player_command_send, PlayerCommandSendEvent, "player-command-send"),
-        (get_player_permission_check, set_player_permission_check, PlayerPermissionCheckEvent, "player-permission-check"),
-        (get_player_change_world, set_player_change_world, PlayerChangeWorldEvent, "player-change-world"),
-        (get_player_respawn, set_player_respawn, PlayerRespawnEvent, "player-respawn"),
-        (get_player_exp_change, set_player_exp_change, PlayerExpChangeEvent, "player-exp-change"),
-        (get_player_changed_main_hand, set_player_changed_main_hand, PlayerChangedMainHandEvent, "player-changed-main-hand"),
-        (get_player_fish, set_player_fish, PlayerFishEvent, "player-fish"),
-        (get_player_egg_throw, set_player_egg_throw, PlayerEggThrowEvent, "player-egg-throw"),
-        (get_player_interact_unknown_entity, set_player_interact_unknown_entity, PlayerInteractUnknownEntityEvent, "player-interact-unknown-entity"),
-        (get_player_interact_entity, set_player_interact_entity, PlayerInteractEntityEvent, "player-interact-entity"),
-        (get_block_redstone, set_block_redstone, BlockRedstoneEvent, "block-redstone"),
+        (
+            get_player_transfer,
+            set_player_transfer,
+            PlayerTransferEvent,
+            "player-transfer"
+        ),
+        (
+            get_player_login,
+            set_player_login,
+            PlayerLoginEvent,
+            "player-login"
+        ),
+        (
+            get_player_command_send,
+            set_player_command_send,
+            PlayerCommandSendEvent,
+            "player-command-send"
+        ),
+        (
+            get_player_permission_check,
+            set_player_permission_check,
+            PlayerPermissionCheckEvent,
+            "player-permission-check"
+        ),
+        (
+            get_player_change_world,
+            set_player_change_world,
+            PlayerChangeWorldEvent,
+            "player-change-world"
+        ),
+        (
+            get_player_respawn,
+            set_player_respawn,
+            PlayerRespawnEvent,
+            "player-respawn"
+        ),
+        (
+            get_player_exp_change,
+            set_player_exp_change,
+            PlayerExpChangeEvent,
+            "player-exp-change"
+        ),
+        (
+            get_player_changed_main_hand,
+            set_player_changed_main_hand,
+            PlayerChangedMainHandEvent,
+            "player-changed-main-hand"
+        ),
+        (
+            get_player_fish,
+            set_player_fish,
+            PlayerFishEvent,
+            "player-fish"
+        ),
+        (
+            get_player_egg_throw,
+            set_player_egg_throw,
+            PlayerEggThrowEvent,
+            "player-egg-throw"
+        ),
+        (
+            get_player_interact_unknown_entity,
+            set_player_interact_unknown_entity,
+            PlayerInteractUnknownEntityEvent,
+            "player-interact-unknown-entity"
+        ),
+        (
+            get_player_interact_entity,
+            set_player_interact_entity,
+            PlayerInteractEntityEvent,
+            "player-interact-entity"
+        ),
+        (
+            get_block_redstone,
+            set_block_redstone,
+            BlockRedstoneEvent,
+            "block-redstone"
+        ),
         (get_block_burn, set_block_burn, BlockBurnEvent, "block-burn"),
-        (get_block_destroy, set_block_destroy, BlockDestroyEvent, "block-destroy"),
-        (get_block_can_build, set_block_can_build, BlockCanBuildEvent, "block-can-build"),
+        (
+            get_block_destroy,
+            set_block_destroy,
+            BlockDestroyEvent,
+            "block-destroy"
+        ),
+        (
+            get_block_can_build,
+            set_block_can_build,
+            BlockCanBuildEvent,
+            "block-can-build"
+        ),
         (get_block_grow, set_block_grow, BlockGrowEvent, "block-grow"),
-        (get_dialog_click_action, set_dialog_click_action, DialogClickActionEvent, "dialog-click-action"),
-        (get_dialog_show, set_dialog_show, DialogShowEvent, "dialog-show"),
-        (get_dialog_clear, set_dialog_clear, DialogClearEvent, "dialog-clear"),
-        (get_bedrock_form_response, set_bedrock_form_response, BedrockFormResponseEvent, "bedrock-form-response"),
-        (get_server_load, set_server_load, ServerLoadEvent, "server-load"),
-        (get_spawn_change, set_spawn_change, SpawnChangeEvent, "spawn-change"),
-        (get_tab_complete, set_tab_complete, TabCompleteEvent, "tab-complete"),
-        (get_plugin_enable, set_plugin_enable, PluginEnableEvent, "plugin-enable"),
-        (get_plugin_disable, set_plugin_disable, PluginDisableEvent, "plugin-disable"),
-        (get_service_register, set_service_register, ServiceRegisterEvent, "service-register"),
-        (get_service_unregister, set_service_unregister, ServiceUnregisterEvent, "service-unregister"),
-        (get_java_connection_packet_received, set_java_connection_packet_received, JavaConnectionPacketReceivedEvent, "java-connection-packet-received"),
-        (get_java_connection_packet_sent, set_java_connection_packet_sent, JavaConnectionPacketSentEvent, "java-connection-packet-sent"),
-        (get_bedrock_connection_packet_received, set_bedrock_connection_packet_received, BedrockConnectionPacketReceivedEvent, "bedrock-connection-packet-received"),
-        (get_bedrock_connection_packet_sent, set_bedrock_connection_packet_sent, BedrockConnectionPacketSentEvent, "bedrock-connection-packet-sent"),
+        (
+            get_dialog_click_action,
+            set_dialog_click_action,
+            DialogClickActionEvent,
+            "dialog-click-action"
+        ),
+        (
+            get_dialog_show,
+            set_dialog_show,
+            DialogShowEvent,
+            "dialog-show"
+        ),
+        (
+            get_dialog_clear,
+            set_dialog_clear,
+            DialogClearEvent,
+            "dialog-clear"
+        ),
+        (
+            get_bedrock_form_response,
+            set_bedrock_form_response,
+            BedrockFormResponseEvent,
+            "bedrock-form-response"
+        ),
+        (
+            get_server_load,
+            set_server_load,
+            ServerLoadEvent,
+            "server-load"
+        ),
+        (
+            get_spawn_change,
+            set_spawn_change,
+            SpawnChangeEvent,
+            "spawn-change"
+        ),
+        (
+            get_tab_complete,
+            set_tab_complete,
+            TabCompleteEvent,
+            "tab-complete"
+        ),
+        (
+            get_plugin_enable,
+            set_plugin_enable,
+            PluginEnableEvent,
+            "plugin-enable"
+        ),
+        (
+            get_plugin_disable,
+            set_plugin_disable,
+            PluginDisableEvent,
+            "plugin-disable"
+        ),
+        (
+            get_service_register,
+            set_service_register,
+            ServiceRegisterEvent,
+            "service-register"
+        ),
+        (
+            get_service_unregister,
+            set_service_unregister,
+            ServiceUnregisterEvent,
+            "service-unregister"
+        ),
+        (
+            get_java_connection_packet_received,
+            set_java_connection_packet_received,
+            JavaConnectionPacketReceivedEvent,
+            "java-connection-packet-received"
+        ),
+        (
+            get_java_connection_packet_sent,
+            set_java_connection_packet_sent,
+            JavaConnectionPacketSentEvent,
+            "java-connection-packet-sent"
+        ),
+        (
+            get_bedrock_connection_packet_received,
+            set_bedrock_connection_packet_received,
+            BedrockConnectionPacketReceivedEvent,
+            "bedrock-connection-packet-received"
+        ),
+        (
+            get_bedrock_connection_packet_sent,
+            set_bedrock_connection_packet_sent,
+            BedrockConnectionPacketSentEvent,
+            "bedrock-connection-packet-sent"
+        ),
         (get_chunk_load, set_chunk_load, ChunkLoadEvent, "chunk-load"),
         (get_chunk_save, set_chunk_save, ChunkSaveEvent, "chunk-save"),
         (get_chunk_send, set_chunk_send, ChunkSendEvent, "chunk-send"),
-        (get_entity_damage, set_entity_damage, EntityDamageEvent, "entity-damage"),
-        (get_entity_death, set_entity_death, EntityDeathEvent, "entity-death"),
-        (get_player_death, set_player_death, PlayerDeathEvent, "player-death"),
-        (get_entity_spawn, set_entity_spawn, EntitySpawnEvent, "entity-spawn"),
-        (get_entity_combust, set_entity_combust, EntityCombustEvent, "entity-combust"),
-        (get_entity_regain_health, set_entity_regain_health, EntityRegainHealthEvent, "entity-regain-health"),
-        (get_entity_air_change, set_entity_air_change, EntityAirChangeEvent, "entity-air-change"),
-        (get_entity_breed, set_entity_breed, EntityBreedEvent, "entity-breed"),
-        (get_entity_dismount, set_entity_dismount, EntityDismountEvent, "entity-dismount"),
+        (
+            get_entity_damage,
+            set_entity_damage,
+            EntityDamageEvent,
+            "entity-damage"
+        ),
+        (
+            get_entity_death,
+            set_entity_death,
+            EntityDeathEvent,
+            "entity-death"
+        ),
+        (
+            get_player_death,
+            set_player_death,
+            PlayerDeathEvent,
+            "player-death"
+        ),
+        (
+            get_entity_spawn,
+            set_entity_spawn,
+            EntitySpawnEvent,
+            "entity-spawn"
+        ),
+        (
+            get_entity_combust,
+            set_entity_combust,
+            EntityCombustEvent,
+            "entity-combust"
+        ),
+        (
+            get_entity_regain_health,
+            set_entity_regain_health,
+            EntityRegainHealthEvent,
+            "entity-regain-health"
+        ),
+        (
+            get_entity_air_change,
+            set_entity_air_change,
+            EntityAirChangeEvent,
+            "entity-air-change"
+        ),
+        (
+            get_entity_breed,
+            set_entity_breed,
+            EntityBreedEvent,
+            "entity-breed"
+        ),
+        (
+            get_entity_dismount,
+            set_entity_dismount,
+            EntityDismountEvent,
+            "entity-dismount"
+        ),
         (get_entity_dye, set_entity_dye, EntityDyeEvent, "entity-dye"),
-        (get_entity_enter_love_mode, set_entity_enter_love_mode, EntityEnterLoveModeEvent, "entity-enter-love-mode"),
-        (get_entity_explode, set_entity_explode, EntityExplodeEvent, "entity-explode"),
-        (get_entity_mount, set_entity_mount, EntityMountEvent, "entity-mount"),
-        (get_entity_pickup_item, set_entity_pickup_item, EntityPickupItemEvent, "entity-pickup-item"),
-        (get_entity_portal, set_entity_portal, EntityPortalEvent, "entity-portal"),
-        (get_entity_resurrect, set_entity_resurrect, EntityResurrectEvent, "entity-resurrect"),
-        (get_entity_shoot_bow, set_entity_shoot_bow, EntityShootBowEvent, "entity-shoot-bow"),
-        (get_entity_tame, set_entity_tame, EntityTameEvent, "entity-tame"),
-        (get_entity_target, set_entity_target, EntityTargetEvent, "entity-target"),
-        (get_entity_teleport, set_entity_teleport, EntityTeleportEvent, "entity-teleport"),
-        (get_entity_toggle_glide, set_entity_toggle_glide, EntityToggleGlideEvent, "entity-toggle-glide"),
-        (get_entity_transform, set_entity_transform, EntityTransformEvent, "entity-transform"),
-        (get_player_item_consume, set_player_item_consume, PlayerItemConsumeEvent, "player-item-consume"),
-        (get_player_item_damage, set_player_item_damage, PlayerItemDamageEvent, "player-item-damage"),
-        (get_player_bed_enter, set_player_bed_enter, PlayerBedEnterEvent, "player-bed-enter"),
-        (get_player_bed_leave, set_player_bed_leave, PlayerBedLeaveEvent, "player-bed-leave"),
-        (get_player_bucket_empty, set_player_bucket_empty, PlayerBucketEmptyEvent, "player-bucket-empty"),
-        (get_player_bucket_fill, set_player_bucket_fill, PlayerBucketFillEvent, "player-bucket-fill"),
-        (get_block_damage, set_block_damage, BlockDamageEvent, "block-damage"),
-        (get_block_ignite, set_block_ignite, BlockIgniteEvent, "block-ignite"),
-        (get_block_from_to, set_block_from_to, BlockFromToEvent, "block-from-to"),
+        (
+            get_entity_enter_love_mode,
+            set_entity_enter_love_mode,
+            EntityEnterLoveModeEvent,
+            "entity-enter-love-mode"
+        ),
+        (
+            get_entity_explode,
+            set_entity_explode,
+            EntityExplodeEvent,
+            "entity-explode"
+        ),
+        (
+            get_entity_mount,
+            set_entity_mount,
+            EntityMountEvent,
+            "entity-mount"
+        ),
+        (
+            get_entity_pickup_item,
+            set_entity_pickup_item,
+            EntityPickupItemEvent,
+            "entity-pickup-item"
+        ),
+        (
+            get_entity_portal,
+            set_entity_portal,
+            EntityPortalEvent,
+            "entity-portal"
+        ),
+        (
+            get_entity_resurrect,
+            set_entity_resurrect,
+            EntityResurrectEvent,
+            "entity-resurrect"
+        ),
+        (
+            get_entity_shoot_bow,
+            set_entity_shoot_bow,
+            EntityShootBowEvent,
+            "entity-shoot-bow"
+        ),
+        (
+            get_entity_tame,
+            set_entity_tame,
+            EntityTameEvent,
+            "entity-tame"
+        ),
+        (
+            get_entity_target,
+            set_entity_target,
+            EntityTargetEvent,
+            "entity-target"
+        ),
+        (
+            get_entity_teleport,
+            set_entity_teleport,
+            EntityTeleportEvent,
+            "entity-teleport"
+        ),
+        (
+            get_entity_toggle_glide,
+            set_entity_toggle_glide,
+            EntityToggleGlideEvent,
+            "entity-toggle-glide"
+        ),
+        (
+            get_entity_transform,
+            set_entity_transform,
+            EntityTransformEvent,
+            "entity-transform"
+        ),
+        (
+            get_player_item_consume,
+            set_player_item_consume,
+            PlayerItemConsumeEvent,
+            "player-item-consume"
+        ),
+        (
+            get_player_item_damage,
+            set_player_item_damage,
+            PlayerItemDamageEvent,
+            "player-item-damage"
+        ),
+        (
+            get_player_bed_enter,
+            set_player_bed_enter,
+            PlayerBedEnterEvent,
+            "player-bed-enter"
+        ),
+        (
+            get_player_bed_leave,
+            set_player_bed_leave,
+            PlayerBedLeaveEvent,
+            "player-bed-leave"
+        ),
+        (
+            get_player_bucket_empty,
+            set_player_bucket_empty,
+            PlayerBucketEmptyEvent,
+            "player-bucket-empty"
+        ),
+        (
+            get_player_bucket_fill,
+            set_player_bucket_fill,
+            PlayerBucketFillEvent,
+            "player-bucket-fill"
+        ),
+        (
+            get_block_damage,
+            set_block_damage,
+            BlockDamageEvent,
+            "block-damage"
+        ),
+        (
+            get_block_ignite,
+            set_block_ignite,
+            BlockIgniteEvent,
+            "block-ignite"
+        ),
+        (
+            get_block_from_to,
+            set_block_from_to,
+            BlockFromToEvent,
+            "block-from-to"
+        ),
         (get_block_form, set_block_form, BlockFormEvent, "block-form"),
         (get_block_fade, set_block_fade, BlockFadeEvent, "block-fade"),
-        (get_block_dispense, set_block_dispense, BlockDispenseEvent, "block-dispense"),
-        (get_block_explode, set_block_explode, BlockExplodeEvent, "block-explode"),
-        (get_block_physics, set_block_physics, BlockPhysicsEvent, "block-physics"),
-        (get_block_piston_extend, set_block_piston_extend, BlockPistonExtendEvent, "block-piston-extend"),
-        (get_block_piston_retract, set_block_piston_retract, BlockPistonRetractEvent, "block-piston-retract"),
+        (
+            get_block_dispense,
+            set_block_dispense,
+            BlockDispenseEvent,
+            "block-dispense"
+        ),
+        (
+            get_block_explode,
+            set_block_explode,
+            BlockExplodeEvent,
+            "block-explode"
+        ),
+        (
+            get_block_physics,
+            set_block_physics,
+            BlockPhysicsEvent,
+            "block-physics"
+        ),
+        (
+            get_block_piston_extend,
+            set_block_piston_extend,
+            BlockPistonExtendEvent,
+            "block-piston-extend"
+        ),
+        (
+            get_block_piston_retract,
+            set_block_piston_retract,
+            BlockPistonRetractEvent,
+            "block-piston-retract"
+        ),
         (get_note_play, set_note_play, NotePlayEvent, "note-play"),
-        (get_sign_change, set_sign_change, SignChangeEvent, "sign-change"),
-        (get_sponge_absorb, set_sponge_absorb, SpongeAbsorbEvent, "sponge-absorb"),
+        (
+            get_sign_change,
+            set_sign_change,
+            SignChangeEvent,
+            "sign-change"
+        ),
+        (
+            get_sponge_absorb,
+            set_sponge_absorb,
+            SpongeAbsorbEvent,
+            "sponge-absorb"
+        ),
         (get_tnt_prime, set_tnt_prime, TntPrimeEvent, "tnt-prime"),
-        (get_weather_change, set_weather_change, WeatherChangeEvent, "weather-change"),
-        (get_thunder_change, set_thunder_change, ThunderChangeEvent, "thunder-change"),
+        (
+            get_weather_change,
+            set_weather_change,
+            WeatherChangeEvent,
+            "weather-change"
+        ),
+        (
+            get_thunder_change,
+            set_thunder_change,
+            ThunderChangeEvent,
+            "thunder-change"
+        ),
         (get_world_load, set_world_load, WorldLoadEvent, "world-load"),
-        (get_world_unload, set_world_unload, WorldUnloadEvent, "world-unload"),
-        (get_async_structure_generate, set_async_structure_generate, AsyncStructureGenerateEvent, "async-structure-generate"),
-        (get_async_structure_spawn, set_async_structure_spawn, AsyncStructureSpawnEvent, "async-structure-spawn"),
-        (get_chunk_populate, set_chunk_populate, ChunkPopulateEvent, "chunk-populate"),
-        (get_chunk_unload, set_chunk_unload, ChunkUnloadEvent, "chunk-unload"),
-        (get_entities_load, set_entities_load, EntitiesLoadEvent, "entities-load"),
-        (get_entities_unload, set_entities_unload, EntitiesUnloadEvent, "entities-unload"),
-        (get_generic_game, set_generic_game, GenericGameEvent, "generic-game"),
-        (get_loot_generate, set_loot_generate, LootGenerateEvent, "loot-generate"),
-        (get_portal_create, set_portal_create, PortalCreateEvent, "portal-create"),
-        (get_structure_grow, set_structure_grow, StructureGrowEvent, "structure-grow"),
+        (
+            get_world_unload,
+            set_world_unload,
+            WorldUnloadEvent,
+            "world-unload"
+        ),
+        (
+            get_async_structure_generate,
+            set_async_structure_generate,
+            AsyncStructureGenerateEvent,
+            "async-structure-generate"
+        ),
+        (
+            get_async_structure_spawn,
+            set_async_structure_spawn,
+            AsyncStructureSpawnEvent,
+            "async-structure-spawn"
+        ),
+        (
+            get_chunk_populate,
+            set_chunk_populate,
+            ChunkPopulateEvent,
+            "chunk-populate"
+        ),
+        (
+            get_chunk_unload,
+            set_chunk_unload,
+            ChunkUnloadEvent,
+            "chunk-unload"
+        ),
+        (
+            get_entities_load,
+            set_entities_load,
+            EntitiesLoadEvent,
+            "entities-load"
+        ),
+        (
+            get_entities_unload,
+            set_entities_unload,
+            EntitiesUnloadEvent,
+            "entities-unload"
+        ),
+        (
+            get_generic_game,
+            set_generic_game,
+            GenericGameEvent,
+            "generic-game"
+        ),
+        (
+            get_loot_generate,
+            set_loot_generate,
+            LootGenerateEvent,
+            "loot-generate"
+        ),
+        (
+            get_portal_create,
+            set_portal_create,
+            PortalCreateEvent,
+            "portal-create"
+        ),
+        (
+            get_structure_grow,
+            set_structure_grow,
+            StructureGrowEvent,
+            "structure-grow"
+        ),
         (get_time_skip, set_time_skip, TimeSkipEvent, "time-skip"),
         (get_world_init, set_world_init, WorldInitEvent, "world-init"),
         (get_world_save, set_world_save, WorldSaveEvent, "world-save"),
-        (get_inventory_drag, set_inventory_drag, InventoryDragEvent, "inventory-drag"),
+        (
+            get_inventory_drag,
+            set_inventory_drag,
+            InventoryDragEvent,
+            "inventory-drag"
+        ),
         (get_craft_item, set_craft_item, CraftItemEvent, "craft-item"),
-        (get_furnace_smelt, set_furnace_smelt, FurnaceSmeltEvent, "furnace-smelt"),
+        (
+            get_furnace_smelt,
+            set_furnace_smelt,
+            FurnaceSmeltEvent,
+            "furnace-smelt"
+        ),
         (get_brew, set_brew, BrewEvent, "brew"),
-        (get_brewing_stand_fuel, set_brewing_stand_fuel, BrewingStandFuelEvent, "brewing-stand-fuel"),
-        (get_furnace_burn, set_furnace_burn, FurnaceBurnEvent, "furnace-burn"),
-        (get_furnace_extract, set_furnace_extract, FurnaceExtractEvent, "furnace-extract"),
-        (get_furnace_start_smelt, set_furnace_start_smelt, FurnaceStartSmeltEvent, "furnace-start-smelt"),
-        (get_hopper_inventory_search, set_hopper_inventory_search, HopperInventorySearchEvent, "hopper-inventory-search"),
-        (get_inventory_creative, set_inventory_creative, InventoryCreativeEvent, "inventory-creative"),
-        (get_inventory_interact, set_inventory_interact, InventoryInteractEvent, "inventory-interact"),
-        (get_inventory_move_item, set_inventory_move_item, InventoryMoveItemEvent, "inventory-move-item"),
-        (get_inventory_pickup_item, set_inventory_pickup_item, InventoryPickupItemEvent, "inventory-pickup-item"),
-        (get_prepare_anvil, set_prepare_anvil, PrepareAnvilEvent, "prepare-anvil"),
-        (get_prepare_grindstone, set_prepare_grindstone, PrepareGrindstoneEvent, "prepare-grindstone"),
-        (get_prepare_inventory_result, set_prepare_inventory_result, PrepareInventoryResultEvent, "prepare-inventory-result"),
-        (get_prepare_item_craft, set_prepare_item_craft, PrepareItemCraftEvent, "prepare-item-craft"),
-        (get_prepare_smithing, set_prepare_smithing, PrepareSmithingEvent, "prepare-smithing"),
+        (
+            get_brewing_stand_fuel,
+            set_brewing_stand_fuel,
+            BrewingStandFuelEvent,
+            "brewing-stand-fuel"
+        ),
+        (
+            get_furnace_burn,
+            set_furnace_burn,
+            FurnaceBurnEvent,
+            "furnace-burn"
+        ),
+        (
+            get_furnace_extract,
+            set_furnace_extract,
+            FurnaceExtractEvent,
+            "furnace-extract"
+        ),
+        (
+            get_furnace_start_smelt,
+            set_furnace_start_smelt,
+            FurnaceStartSmeltEvent,
+            "furnace-start-smelt"
+        ),
+        (
+            get_hopper_inventory_search,
+            set_hopper_inventory_search,
+            HopperInventorySearchEvent,
+            "hopper-inventory-search"
+        ),
+        (
+            get_inventory_creative,
+            set_inventory_creative,
+            InventoryCreativeEvent,
+            "inventory-creative"
+        ),
+        (
+            get_inventory_interact,
+            set_inventory_interact,
+            InventoryInteractEvent,
+            "inventory-interact"
+        ),
+        (
+            get_inventory_move_item,
+            set_inventory_move_item,
+            InventoryMoveItemEvent,
+            "inventory-move-item"
+        ),
+        (
+            get_inventory_pickup_item,
+            set_inventory_pickup_item,
+            InventoryPickupItemEvent,
+            "inventory-pickup-item"
+        ),
+        (
+            get_prepare_anvil,
+            set_prepare_anvil,
+            PrepareAnvilEvent,
+            "prepare-anvil"
+        ),
+        (
+            get_prepare_grindstone,
+            set_prepare_grindstone,
+            PrepareGrindstoneEvent,
+            "prepare-grindstone"
+        ),
+        (
+            get_prepare_inventory_result,
+            set_prepare_inventory_result,
+            PrepareInventoryResultEvent,
+            "prepare-inventory-result"
+        ),
+        (
+            get_prepare_item_craft,
+            set_prepare_item_craft,
+            PrepareItemCraftEvent,
+            "prepare-item-craft"
+        ),
+        (
+            get_prepare_smithing,
+            set_prepare_smithing,
+            PrepareSmithingEvent,
+            "prepare-smithing"
+        ),
         (get_smith_item, set_smith_item, SmithItemEvent, "smith-item"),
-        (get_trade_select, set_trade_select, TradeSelectEvent, "trade-select"),
-        (get_vehicle_block_collision, set_vehicle_block_collision, VehicleBlockCollisionEvent, "vehicle-block-collision"),
-        (get_vehicle_collision, set_vehicle_collision, VehicleCollisionEvent, "vehicle-collision"),
-        (get_vehicle_create, set_vehicle_create, VehicleCreateEvent, "vehicle-create"),
-        (get_vehicle_damage, set_vehicle_damage, VehicleDamageEvent, "vehicle-damage"),
-        (get_vehicle_destroy, set_vehicle_destroy, VehicleDestroyEvent, "vehicle-destroy"),
-        (get_vehicle_enter, set_vehicle_enter, VehicleEnterEvent, "vehicle-enter"),
-        (get_vehicle_entity_collision, set_vehicle_entity_collision, VehicleEntityCollisionEvent, "vehicle-entity-collision"),
-        (get_vehicle_exit, set_vehicle_exit, VehicleExitEvent, "vehicle-exit"),
-        (get_vehicle_move, set_vehicle_move, VehicleMoveEvent, "vehicle-move"),
-        (get_vehicle_update, set_vehicle_update, VehicleUpdateEvent, "vehicle-update"),
-        (get_prepare_item_enchant, set_prepare_item_enchant, PrepareItemEnchantEvent, "prepare-item-enchant"),
-        (get_enchant_item, set_enchant_item, EnchantItemEvent, "enchant-item"),
-        (get_map_initialize, set_map_initialize, MapInitializeEvent, "map-initialize"),
-        (get_hanging_break, set_hanging_break, HangingBreakEvent, "hanging-break"),
-        (get_hanging_break_by_entity, set_hanging_break_by_entity, HangingBreakByEntityEvent, "hanging-break-by-entity"),
-        (get_hanging_place, set_hanging_place, HangingPlaceEvent, "hanging-place"),
-        (get_bell_resonate, set_bell_resonate, BellResonateEvent, "bell-resonate"),
+        (
+            get_trade_select,
+            set_trade_select,
+            TradeSelectEvent,
+            "trade-select"
+        ),
+        (
+            get_vehicle_block_collision,
+            set_vehicle_block_collision,
+            VehicleBlockCollisionEvent,
+            "vehicle-block-collision"
+        ),
+        (
+            get_vehicle_collision,
+            set_vehicle_collision,
+            VehicleCollisionEvent,
+            "vehicle-collision"
+        ),
+        (
+            get_vehicle_create,
+            set_vehicle_create,
+            VehicleCreateEvent,
+            "vehicle-create"
+        ),
+        (
+            get_vehicle_damage,
+            set_vehicle_damage,
+            VehicleDamageEvent,
+            "vehicle-damage"
+        ),
+        (
+            get_vehicle_destroy,
+            set_vehicle_destroy,
+            VehicleDestroyEvent,
+            "vehicle-destroy"
+        ),
+        (
+            get_vehicle_enter,
+            set_vehicle_enter,
+            VehicleEnterEvent,
+            "vehicle-enter"
+        ),
+        (
+            get_vehicle_entity_collision,
+            set_vehicle_entity_collision,
+            VehicleEntityCollisionEvent,
+            "vehicle-entity-collision"
+        ),
+        (
+            get_vehicle_exit,
+            set_vehicle_exit,
+            VehicleExitEvent,
+            "vehicle-exit"
+        ),
+        (
+            get_vehicle_move,
+            set_vehicle_move,
+            VehicleMoveEvent,
+            "vehicle-move"
+        ),
+        (
+            get_vehicle_update,
+            set_vehicle_update,
+            VehicleUpdateEvent,
+            "vehicle-update"
+        ),
+        (
+            get_prepare_item_enchant,
+            set_prepare_item_enchant,
+            PrepareItemEnchantEvent,
+            "prepare-item-enchant"
+        ),
+        (
+            get_enchant_item,
+            set_enchant_item,
+            EnchantItemEvent,
+            "enchant-item"
+        ),
+        (
+            get_map_initialize,
+            set_map_initialize,
+            MapInitializeEvent,
+            "map-initialize"
+        ),
+        (
+            get_hanging_break,
+            set_hanging_break,
+            HangingBreakEvent,
+            "hanging-break"
+        ),
+        (
+            get_hanging_break_by_entity,
+            set_hanging_break_by_entity,
+            HangingBreakByEntityEvent,
+            "hanging-break-by-entity"
+        ),
+        (
+            get_hanging_place,
+            set_hanging_place,
+            HangingPlaceEvent,
+            "hanging-place"
+        ),
+        (
+            get_bell_resonate,
+            set_bell_resonate,
+            BellResonateEvent,
+            "bell-resonate"
+        ),
         (get_bell_ring, set_bell_ring, BellRingEvent, "bell-ring"),
-        (get_block_brush, set_block_brush, BlockBrushEvent, "block-brush"),
+        (
+            get_block_brush,
+            set_block_brush,
+            BlockBrushEvent,
+            "block-brush"
+        ),
         (get_block_cook, set_block_cook, BlockCookEvent, "block-cook"),
-        (get_block_damage_abort, set_block_damage_abort, BlockDamageAbortEvent, "block-damage-abort"),
-        (get_block_dispense_armor, set_block_dispense_armor, BlockDispenseArmorEvent, "block-dispense-armor"),
-        (get_block_dispense_loot, set_block_dispense_loot, BlockDispenseLootEvent, "block-dispense-loot"),
-        (get_block_drop_item, set_block_drop_item, BlockDropItemEvent, "block-drop-item"),
+        (
+            get_block_damage_abort,
+            set_block_damage_abort,
+            BlockDamageAbortEvent,
+            "block-damage-abort"
+        ),
+        (
+            get_block_dispense_armor,
+            set_block_dispense_armor,
+            BlockDispenseArmorEvent,
+            "block-dispense-armor"
+        ),
+        (
+            get_block_dispense_loot,
+            set_block_dispense_loot,
+            BlockDispenseLootEvent,
+            "block-dispense-loot"
+        ),
+        (
+            get_block_drop_item,
+            set_block_drop_item,
+            BlockDropItemEvent,
+            "block-drop-item"
+        ),
         (get_block_exp, set_block_exp, BlockExpEvent, "block-exp"),
-        (get_block_fertilize, set_block_fertilize, BlockFertilizeEvent, "block-fertilize"),
-        (get_block_multi_place, set_block_multi_place, BlockMultiPlaceEvent, "block-multi-place"),
-        (get_block_receive_game, set_block_receive_game, BlockReceiveGameEvent, "block-receive-game"),
-        (get_block_shear_entity, set_block_shear_entity, BlockShearEntityEvent, "block-shear-entity"),
-        (get_block_spread, set_block_spread, BlockSpreadEvent, "block-spread"),
-        (get_brewing_start, set_brewing_start, BrewingStartEvent, "brewing-start"),
-        (get_campfire_start, set_campfire_start, CampfireStartEvent, "campfire-start"),
-        (get_cauldron_level_change, set_cauldron_level_change, CauldronLevelChangeEvent, "cauldron-level-change"),
-        (get_crafter_craft, set_crafter_craft, CrafterCraftEvent, "crafter-craft"),
-        (get_entity_block_form, set_entity_block_form, EntityBlockFormEvent, "entity-block-form"),
-        (get_fluid_level_change, set_fluid_level_change, FluidLevelChangeEvent, "fluid-level-change"),
-        (get_inventory_block_start, set_inventory_block_start, InventoryBlockStartEvent, "inventory-block-start"),
-        (get_leaves_decay, set_leaves_decay, LeavesDecayEvent, "leaves-decay"),
-        (get_moisture_change, set_moisture_change, MoistureChangeEvent, "moisture-change"),
-        (get_sculk_bloom, set_sculk_bloom, SculkBloomEvent, "sculk-bloom"),
-        (get_vault_display_item, set_vault_display_item, VaultDisplayItemEvent, "vault-display-item"),
-        (get_creature_spawn, set_creature_spawn, CreatureSpawnEvent, "creature-spawn"),
-        (get_ender_dragon_change_phase, set_ender_dragon_change_phase, EnderDragonChangePhaseEvent, "ender-dragon-change-phase"),
-        (get_entity_break_door, set_entity_break_door, EntityBreakDoorEvent, "entity-break-door"),
-        (get_entity_change_block, set_entity_change_block, EntityChangeBlockEvent, "entity-change-block"),
-        (get_entity_damage_by_block, set_entity_damage_by_block, EntityDamageByBlockEvent, "entity-damage-by-block"),
-        (get_entity_damage_by_entity, set_entity_damage_by_entity, EntityDamageByEntityEvent, "entity-damage-by-entity"),
-        (get_entity_drop_item, set_entity_drop_item, EntityDropItemEvent, "entity-drop-item"),
-        (get_entity_enter_block, set_entity_enter_block, EntityEnterBlockEvent, "entity-enter-block"),
-        (get_entity_exhaustion, set_entity_exhaustion, EntityExhaustionEvent, "entity-exhaustion"),
-        (get_entity_interact, set_entity_interact, EntityInteractEvent, "entity-interact"),
-        (get_entity_knockback, set_entity_knockback, EntityKnockbackEvent, "entity-knockback"),
-        (get_entity_place, set_entity_place, EntityPlaceEvent, "entity-place"),
-        (get_entity_pose_change, set_entity_pose_change, EntityPoseChangeEvent, "entity-pose-change"),
-        (get_entity_potion_effect, set_entity_potion_effect, EntityPotionEffectEvent, "entity-potion-effect"),
-        (get_entity_spell_cast, set_entity_spell_cast, EntitySpellCastEvent, "entity-spell-cast"),
-        (get_entity_target_living_entity, set_entity_target_living_entity, EntityTargetLivingEntityEvent, "entity-target-living-entity"),
-        (get_entity_toggle_sit, set_entity_toggle_sit, EntityToggleSitEvent, "entity-toggle-sit"),
-        (get_entity_toggle_swim, set_entity_toggle_swim, EntityToggleSwimEvent, "entity-toggle-swim"),
-        (get_explosion_prime, set_explosion_prime, ExplosionPrimeEvent, "explosion-prime"),
-        (get_firework_explode, set_firework_explode, FireworkExplodeEvent, "firework-explode"),
-        (get_food_level_change, set_food_level_change, FoodLevelChangeEvent, "food-level-change"),
-        (get_item_despawn, set_item_despawn, ItemDespawnEvent, "item-despawn"),
+        (
+            get_block_fertilize,
+            set_block_fertilize,
+            BlockFertilizeEvent,
+            "block-fertilize"
+        ),
+        (
+            get_block_multi_place,
+            set_block_multi_place,
+            BlockMultiPlaceEvent,
+            "block-multi-place"
+        ),
+        (
+            get_block_receive_game,
+            set_block_receive_game,
+            BlockReceiveGameEvent,
+            "block-receive-game"
+        ),
+        (
+            get_block_shear_entity,
+            set_block_shear_entity,
+            BlockShearEntityEvent,
+            "block-shear-entity"
+        ),
+        (
+            get_block_spread,
+            set_block_spread,
+            BlockSpreadEvent,
+            "block-spread"
+        ),
+        (
+            get_brewing_start,
+            set_brewing_start,
+            BrewingStartEvent,
+            "brewing-start"
+        ),
+        (
+            get_campfire_start,
+            set_campfire_start,
+            CampfireStartEvent,
+            "campfire-start"
+        ),
+        (
+            get_cauldron_level_change,
+            set_cauldron_level_change,
+            CauldronLevelChangeEvent,
+            "cauldron-level-change"
+        ),
+        (
+            get_crafter_craft,
+            set_crafter_craft,
+            CrafterCraftEvent,
+            "crafter-craft"
+        ),
+        (
+            get_entity_block_form,
+            set_entity_block_form,
+            EntityBlockFormEvent,
+            "entity-block-form"
+        ),
+        (
+            get_fluid_level_change,
+            set_fluid_level_change,
+            FluidLevelChangeEvent,
+            "fluid-level-change"
+        ),
+        (
+            get_inventory_block_start,
+            set_inventory_block_start,
+            InventoryBlockStartEvent,
+            "inventory-block-start"
+        ),
+        (
+            get_leaves_decay,
+            set_leaves_decay,
+            LeavesDecayEvent,
+            "leaves-decay"
+        ),
+        (
+            get_moisture_change,
+            set_moisture_change,
+            MoistureChangeEvent,
+            "moisture-change"
+        ),
+        (
+            get_sculk_bloom,
+            set_sculk_bloom,
+            SculkBloomEvent,
+            "sculk-bloom"
+        ),
+        (
+            get_vault_display_item,
+            set_vault_display_item,
+            VaultDisplayItemEvent,
+            "vault-display-item"
+        ),
+        (
+            get_creature_spawn,
+            set_creature_spawn,
+            CreatureSpawnEvent,
+            "creature-spawn"
+        ),
+        (
+            get_ender_dragon_change_phase,
+            set_ender_dragon_change_phase,
+            EnderDragonChangePhaseEvent,
+            "ender-dragon-change-phase"
+        ),
+        (
+            get_entity_break_door,
+            set_entity_break_door,
+            EntityBreakDoorEvent,
+            "entity-break-door"
+        ),
+        (
+            get_entity_change_block,
+            set_entity_change_block,
+            EntityChangeBlockEvent,
+            "entity-change-block"
+        ),
+        (
+            get_entity_damage_by_block,
+            set_entity_damage_by_block,
+            EntityDamageByBlockEvent,
+            "entity-damage-by-block"
+        ),
+        (
+            get_entity_damage_by_entity,
+            set_entity_damage_by_entity,
+            EntityDamageByEntityEvent,
+            "entity-damage-by-entity"
+        ),
+        (
+            get_entity_drop_item,
+            set_entity_drop_item,
+            EntityDropItemEvent,
+            "entity-drop-item"
+        ),
+        (
+            get_entity_enter_block,
+            set_entity_enter_block,
+            EntityEnterBlockEvent,
+            "entity-enter-block"
+        ),
+        (
+            get_entity_exhaustion,
+            set_entity_exhaustion,
+            EntityExhaustionEvent,
+            "entity-exhaustion"
+        ),
+        (
+            get_entity_interact,
+            set_entity_interact,
+            EntityInteractEvent,
+            "entity-interact"
+        ),
+        (
+            get_entity_knockback,
+            set_entity_knockback,
+            EntityKnockbackEvent,
+            "entity-knockback"
+        ),
+        (
+            get_entity_place,
+            set_entity_place,
+            EntityPlaceEvent,
+            "entity-place"
+        ),
+        (
+            get_entity_pose_change,
+            set_entity_pose_change,
+            EntityPoseChangeEvent,
+            "entity-pose-change"
+        ),
+        (
+            get_entity_potion_effect,
+            set_entity_potion_effect,
+            EntityPotionEffectEvent,
+            "entity-potion-effect"
+        ),
+        (
+            get_entity_spell_cast,
+            set_entity_spell_cast,
+            EntitySpellCastEvent,
+            "entity-spell-cast"
+        ),
+        (
+            get_entity_target_living_entity,
+            set_entity_target_living_entity,
+            EntityTargetLivingEntityEvent,
+            "entity-target-living-entity"
+        ),
+        (
+            get_entity_toggle_sit,
+            set_entity_toggle_sit,
+            EntityToggleSitEvent,
+            "entity-toggle-sit"
+        ),
+        (
+            get_entity_toggle_swim,
+            set_entity_toggle_swim,
+            EntityToggleSwimEvent,
+            "entity-toggle-swim"
+        ),
+        (
+            get_explosion_prime,
+            set_explosion_prime,
+            ExplosionPrimeEvent,
+            "explosion-prime"
+        ),
+        (
+            get_firework_explode,
+            set_firework_explode,
+            FireworkExplodeEvent,
+            "firework-explode"
+        ),
+        (
+            get_food_level_change,
+            set_food_level_change,
+            FoodLevelChangeEvent,
+            "food-level-change"
+        ),
+        (
+            get_item_despawn,
+            set_item_despawn,
+            ItemDespawnEvent,
+            "item-despawn"
+        ),
         (get_item_merge, set_item_merge, ItemMergeEvent, "item-merge"),
         (get_item_spawn, set_item_spawn, ItemSpawnEvent, "item-spawn"),
-        (get_piglin_barter, set_piglin_barter, PiglinBarterEvent, "piglin-barter"),
-        (get_projectile_hit, set_projectile_hit, ProjectileHitEvent, "projectile-hit"),
-        (get_projectile_launch, set_projectile_launch, ProjectileLaunchEvent, "projectile-launch"),
-        (get_sheep_dye_wool, set_sheep_dye_wool, SheepDyeWoolEvent, "sheep-dye-wool"),
-        (get_sheep_regrow_wool, set_sheep_regrow_wool, SheepRegrowWoolEvent, "sheep-regrow-wool"),
-        (get_slime_split, set_slime_split, SlimeSplitEvent, "slime-split"),
-        (get_strider_temperature_change, set_strider_temperature_change, StriderTemperatureChangeEvent, "strider-temperature-change"),
-        (get_villager_acquire_trade, set_villager_acquire_trade, VillagerAcquireTradeEvent, "villager-acquire-trade"),
-        (get_villager_career_change, set_villager_career_change, VillagerCareerChangeEvent, "villager-career-change"),
-        (get_villager_replenish_trade, set_villager_replenish_trade, VillagerReplenishTradeEvent, "villager-replenish-trade"),
-        (get_warden_anger_change, set_warden_anger_change, WardenAngerChangeEvent, "warden-anger-change"),
-        (get_area_effect_cloud_apply, set_area_effect_cloud_apply, AreaEffectCloudApplyEvent, "area-effect-cloud-apply"),
-        (get_arrow_body_count_change, set_arrow_body_count_change, ArrowBodyCountChangeEvent, "arrow-body-count-change"),
-        (get_bat_toggle_sleep, set_bat_toggle_sleep, BatToggleSleepEvent, "bat-toggle-sleep"),
-        (get_creeper_power, set_creeper_power, CreeperPowerEvent, "creeper-power"),
-        (get_entity_combust_by_block, set_entity_combust_by_block, EntityCombustByBlockEvent, "entity-combust-by-block"),
-        (get_entity_combust_by_entity, set_entity_combust_by_entity, EntityCombustByEntityEvent, "entity-combust-by-entity"),
-        (get_entity_knockback_by_entity, set_entity_knockback_by_entity, EntityKnockbackByEntityEvent, "entity-knockback-by-entity"),
-        (get_entity_portal_enter, set_entity_portal_enter, EntityPortalEnterEvent, "entity-portal-enter"),
-        (get_entity_portal_exit, set_entity_portal_exit, EntityPortalExitEvent, "entity-portal-exit"),
-        (get_entity_remove, set_entity_remove, EntityRemoveEvent, "entity-remove"),
-        (get_entity_target_block, set_entity_target_block, EntityTargetBlockEvent, "entity-target-block"),
-        (get_entity_unleash, set_entity_unleash, EntityUnleashEvent, "entity-unleash"),
+        (
+            get_piglin_barter,
+            set_piglin_barter,
+            PiglinBarterEvent,
+            "piglin-barter"
+        ),
+        (
+            get_projectile_hit,
+            set_projectile_hit,
+            ProjectileHitEvent,
+            "projectile-hit"
+        ),
+        (
+            get_projectile_launch,
+            set_projectile_launch,
+            ProjectileLaunchEvent,
+            "projectile-launch"
+        ),
+        (
+            get_sheep_dye_wool,
+            set_sheep_dye_wool,
+            SheepDyeWoolEvent,
+            "sheep-dye-wool"
+        ),
+        (
+            get_sheep_regrow_wool,
+            set_sheep_regrow_wool,
+            SheepRegrowWoolEvent,
+            "sheep-regrow-wool"
+        ),
+        (
+            get_slime_split,
+            set_slime_split,
+            SlimeSplitEvent,
+            "slime-split"
+        ),
+        (
+            get_strider_temperature_change,
+            set_strider_temperature_change,
+            StriderTemperatureChangeEvent,
+            "strider-temperature-change"
+        ),
+        (
+            get_villager_acquire_trade,
+            set_villager_acquire_trade,
+            VillagerAcquireTradeEvent,
+            "villager-acquire-trade"
+        ),
+        (
+            get_villager_career_change,
+            set_villager_career_change,
+            VillagerCareerChangeEvent,
+            "villager-career-change"
+        ),
+        (
+            get_villager_replenish_trade,
+            set_villager_replenish_trade,
+            VillagerReplenishTradeEvent,
+            "villager-replenish-trade"
+        ),
+        (
+            get_warden_anger_change,
+            set_warden_anger_change,
+            WardenAngerChangeEvent,
+            "warden-anger-change"
+        ),
+        (
+            get_area_effect_cloud_apply,
+            set_area_effect_cloud_apply,
+            AreaEffectCloudApplyEvent,
+            "area-effect-cloud-apply"
+        ),
+        (
+            get_arrow_body_count_change,
+            set_arrow_body_count_change,
+            ArrowBodyCountChangeEvent,
+            "arrow-body-count-change"
+        ),
+        (
+            get_bat_toggle_sleep,
+            set_bat_toggle_sleep,
+            BatToggleSleepEvent,
+            "bat-toggle-sleep"
+        ),
+        (
+            get_creeper_power,
+            set_creeper_power,
+            CreeperPowerEvent,
+            "creeper-power"
+        ),
+        (
+            get_entity_combust_by_block,
+            set_entity_combust_by_block,
+            EntityCombustByBlockEvent,
+            "entity-combust-by-block"
+        ),
+        (
+            get_entity_combust_by_entity,
+            set_entity_combust_by_entity,
+            EntityCombustByEntityEvent,
+            "entity-combust-by-entity"
+        ),
+        (
+            get_entity_knockback_by_entity,
+            set_entity_knockback_by_entity,
+            EntityKnockbackByEntityEvent,
+            "entity-knockback-by-entity"
+        ),
+        (
+            get_entity_portal_enter,
+            set_entity_portal_enter,
+            EntityPortalEnterEvent,
+            "entity-portal-enter"
+        ),
+        (
+            get_entity_portal_exit,
+            set_entity_portal_exit,
+            EntityPortalExitEvent,
+            "entity-portal-exit"
+        ),
+        (
+            get_entity_remove,
+            set_entity_remove,
+            EntityRemoveEvent,
+            "entity-remove"
+        ),
+        (
+            get_entity_target_block,
+            set_entity_target_block,
+            EntityTargetBlockEvent,
+            "entity-target-block"
+        ),
+        (
+            get_entity_unleash,
+            set_entity_unleash,
+            EntityUnleashEvent,
+            "entity-unleash"
+        ),
         (get_exp_bottle, set_exp_bottle, ExpBottleEvent, "exp-bottle"),
         (get_horse_jump, set_horse_jump, HorseJumpEvent, "horse-jump"),
-        (get_lingering_potion_splash, set_lingering_potion_splash, LingeringPotionSplashEvent, "lingering-potion-splash"),
+        (
+            get_lingering_potion_splash,
+            set_lingering_potion_splash,
+            LingeringPotionSplashEvent,
+            "lingering-potion-splash"
+        ),
         (get_pig_zap, set_pig_zap, PigZapEvent, "pig-zap"),
-        (get_pig_zombie_anger, set_pig_zombie_anger, PigZombieAngerEvent, "pig-zombie-anger"),
-        (get_potion_splash, set_potion_splash, PotionSplashEvent, "potion-splash"),
-        (get_spawner_spawn, set_spawner_spawn, SpawnerSpawnEvent, "spawner-spawn"),
-        (get_trial_spawner_spawn, set_trial_spawner_spawn, TrialSpawnerSpawnEvent, "trial-spawner-spawn"),
-        (get_villager_reputation_change, set_villager_reputation_change, VillagerReputationChangeEvent, "villager-reputation-change"),
-        (get_async_player_chat, set_async_player_chat, AsyncPlayerChatEvent, "async-player-chat"),
-        (get_async_player_pre_login, set_async_player_pre_login, AsyncPlayerPreLoginEvent, "async-player-pre-login"),
-        (get_player_advancement_done, set_player_advancement_done, PlayerAdvancementDoneEvent, "player-advancement-done"),
-        (get_player_animation, set_player_animation, PlayerAnimationEvent, "player-animation"),
-        (get_player_armor_stand_manipulate, set_player_armor_stand_manipulate, PlayerArmorStandManipulateEvent, "player-armor-stand-manipulate"),
-        (get_player_bucket_entity, set_player_bucket_entity, PlayerBucketEntityEvent, "player-bucket-entity"),
-        (get_player_changed_world, set_player_changed_world, PlayerChangedWorldEvent, "player-changed-world"),
-        (get_player_channel, set_player_channel, PlayerChannelEvent, "player-channel"),
-        (get_player_edit_book, set_player_edit_book, PlayerEditBookEvent, "player-edit-book"),
-        (get_player_elytra_boost, set_player_elytra_boost, PlayerElytraBoostEvent, "player-elytra-boost"),
-        (get_player_exp_cooldown_change, set_player_exp_cooldown_change, PlayerExpCooldownChangeEvent, "player-exp-cooldown-change"),
-        (get_player_harvest_block, set_player_harvest_block, PlayerHarvestBlockEvent, "player-harvest-block"),
-        (get_player_item_break, set_player_item_break, PlayerItemBreakEvent, "player-item-break"),
-        (get_player_item_mend, set_player_item_mend, PlayerItemMendEvent, "player-item-mend"),
-        (get_player_kick, set_player_kick, PlayerKickEvent, "player-kick"),
-        (get_player_leash_entity, set_player_leash_entity, PlayerLeashEntityEvent, "player-leash-entity"),
-        (get_player_level_change, set_player_level_change, PlayerLevelChangeEvent, "player-level-change"),
-        (get_player_locale_change, set_player_locale_change, PlayerLocaleChangeEvent, "player-locale-change"),
-        (get_player_name_entity, set_player_name_entity, PlayerNameEntityEvent, "player-name-entity"),
-        (get_player_open_sign, set_player_open_sign, PlayerOpenSignEvent, "player-open-sign"),
-        (get_player_portal, set_player_portal, PlayerPortalEvent, "player-portal"),
-        (get_player_pre_login, set_player_pre_login, PlayerPreLoginEvent, "player-pre-login"),
-        (get_player_riptide, set_player_riptide, PlayerRiptideEvent, "player-riptide"),
-        (get_player_shear_entity, set_player_shear_entity, PlayerShearEntityEvent, "player-shear-entity"),
-        (get_player_spawn_change, set_player_spawn_change, PlayerSpawnChangeEvent, "player-spawn-change"),
-        (get_player_statistic_increment, set_player_statistic_increment, PlayerStatisticIncrementEvent, "player-statistic-increment"),
-        (get_player_take_lectern_book, set_player_take_lectern_book, PlayerTakeLecternBookEvent, "player-take-lectern-book"),
-        (get_player_unleash_entity, set_player_unleash_entity, PlayerUnleashEntityEvent, "player-unleash-entity"),
-        (get_player_velocity, set_player_velocity, PlayerVelocityEvent, "player-velocity"),
-        (get_player_input, set_player_input, PlayerInputEvent, "player-input"),
-        (get_player_interact_at_entity, set_player_interact_at_entity, PlayerInteractAtEntityEvent, "player-interact-at-entity"),
-        (get_player_links_send, set_player_links_send, PlayerLinksSendEvent, "player-links-send"),
-        (get_player_pickup_arrow, set_player_pickup_arrow, PlayerPickupArrowEvent, "player-pickup-arrow"),
-        (get_player_recipe_book_click, set_player_recipe_book_click, PlayerRecipeBookClickEvent, "player-recipe-book-click"),
-        (get_player_recipe_book_settings_change, set_player_recipe_book_settings_change, PlayerRecipeBookSettingsChangeEvent, "player-recipe-book-settings-change"),
-        (get_player_recipe_discover, set_player_recipe_discover, PlayerRecipeDiscoverEvent, "player-recipe-discover"),
-        (get_player_register_channel, set_player_register_channel, PlayerRegisterChannelEvent, "player-register-channel"),
-        (get_player_spawn_location, set_player_spawn_location, PlayerSpawnLocationEvent, "player-spawn-location"),
-        (get_player_unregister_channel, set_player_unregister_channel, PlayerUnregisterChannelEvent, "player-unregister-channel"),
-        (get_raid_finish, set_raid_finish, RaidFinishEvent, "raid-finish"),
-        (get_raid_spawn_wave, set_raid_spawn_wave, RaidSpawnWaveEvent, "raid-spawn-wave"),
+        (
+            get_pig_zombie_anger,
+            set_pig_zombie_anger,
+            PigZombieAngerEvent,
+            "pig-zombie-anger"
+        ),
+        (
+            get_potion_splash,
+            set_potion_splash,
+            PotionSplashEvent,
+            "potion-splash"
+        ),
+        (
+            get_spawner_spawn,
+            set_spawner_spawn,
+            SpawnerSpawnEvent,
+            "spawner-spawn"
+        ),
+        (
+            get_trial_spawner_spawn,
+            set_trial_spawner_spawn,
+            TrialSpawnerSpawnEvent,
+            "trial-spawner-spawn"
+        ),
+        (
+            get_villager_reputation_change,
+            set_villager_reputation_change,
+            VillagerReputationChangeEvent,
+            "villager-reputation-change"
+        ),
+        (
+            get_async_player_chat,
+            set_async_player_chat,
+            AsyncPlayerChatEvent,
+            "async-player-chat"
+        ),
+        (
+            get_async_player_pre_login,
+            set_async_player_pre_login,
+            AsyncPlayerPreLoginEvent,
+            "async-player-pre-login"
+        ),
+        (
+            get_player_advancement_done,
+            set_player_advancement_done,
+            PlayerAdvancementDoneEvent,
+            "player-advancement-done"
+        ),
+        (
+            get_player_animation,
+            set_player_animation,
+            PlayerAnimationEvent,
+            "player-animation"
+        ),
+        (
+            get_player_armor_stand_manipulate,
+            set_player_armor_stand_manipulate,
+            PlayerArmorStandManipulateEvent,
+            "player-armor-stand-manipulate"
+        ),
+        (
+            get_player_bucket_entity,
+            set_player_bucket_entity,
+            PlayerBucketEntityEvent,
+            "player-bucket-entity"
+        ),
+        (
+            get_player_changed_world,
+            set_player_changed_world,
+            PlayerChangedWorldEvent,
+            "player-changed-world"
+        ),
+        (
+            get_player_channel,
+            set_player_channel,
+            PlayerChannelEvent,
+            "player-channel"
+        ),
+        (
+            get_player_edit_book,
+            set_player_edit_book,
+            PlayerEditBookEvent,
+            "player-edit-book"
+        ),
+        (
+            get_player_elytra_boost,
+            set_player_elytra_boost,
+            PlayerElytraBoostEvent,
+            "player-elytra-boost"
+        ),
+        (
+            get_player_exp_cooldown_change,
+            set_player_exp_cooldown_change,
+            PlayerExpCooldownChangeEvent,
+            "player-exp-cooldown-change"
+        ),
+        (
+            get_player_harvest_block,
+            set_player_harvest_block,
+            PlayerHarvestBlockEvent,
+            "player-harvest-block"
+        ),
+        (
+            get_player_item_break,
+            set_player_item_break,
+            PlayerItemBreakEvent,
+            "player-item-break"
+        ),
+        (
+            get_player_item_mend,
+            set_player_item_mend,
+            PlayerItemMendEvent,
+            "player-item-mend"
+        ),
+        (
+            get_player_kick,
+            set_player_kick,
+            PlayerKickEvent,
+            "player-kick"
+        ),
+        (
+            get_player_leash_entity,
+            set_player_leash_entity,
+            PlayerLeashEntityEvent,
+            "player-leash-entity"
+        ),
+        (
+            get_player_level_change,
+            set_player_level_change,
+            PlayerLevelChangeEvent,
+            "player-level-change"
+        ),
+        (
+            get_player_locale_change,
+            set_player_locale_change,
+            PlayerLocaleChangeEvent,
+            "player-locale-change"
+        ),
+        (
+            get_player_name_entity,
+            set_player_name_entity,
+            PlayerNameEntityEvent,
+            "player-name-entity"
+        ),
+        (
+            get_player_open_sign,
+            set_player_open_sign,
+            PlayerOpenSignEvent,
+            "player-open-sign"
+        ),
+        (
+            get_player_portal,
+            set_player_portal,
+            PlayerPortalEvent,
+            "player-portal"
+        ),
+        (
+            get_player_pre_login,
+            set_player_pre_login,
+            PlayerPreLoginEvent,
+            "player-pre-login"
+        ),
+        (
+            get_player_riptide,
+            set_player_riptide,
+            PlayerRiptideEvent,
+            "player-riptide"
+        ),
+        (
+            get_player_shear_entity,
+            set_player_shear_entity,
+            PlayerShearEntityEvent,
+            "player-shear-entity"
+        ),
+        (
+            get_player_spawn_change,
+            set_player_spawn_change,
+            PlayerSpawnChangeEvent,
+            "player-spawn-change"
+        ),
+        (
+            get_player_statistic_increment,
+            set_player_statistic_increment,
+            PlayerStatisticIncrementEvent,
+            "player-statistic-increment"
+        ),
+        (
+            get_player_take_lectern_book,
+            set_player_take_lectern_book,
+            PlayerTakeLecternBookEvent,
+            "player-take-lectern-book"
+        ),
+        (
+            get_player_unleash_entity,
+            set_player_unleash_entity,
+            PlayerUnleashEntityEvent,
+            "player-unleash-entity"
+        ),
+        (
+            get_player_velocity,
+            set_player_velocity,
+            PlayerVelocityEvent,
+            "player-velocity"
+        ),
+        (
+            get_player_input,
+            set_player_input,
+            PlayerInputEvent,
+            "player-input"
+        ),
+        (
+            get_player_interact_at_entity,
+            set_player_interact_at_entity,
+            PlayerInteractAtEntityEvent,
+            "player-interact-at-entity"
+        ),
+        (
+            get_player_links_send,
+            set_player_links_send,
+            PlayerLinksSendEvent,
+            "player-links-send"
+        ),
+        (
+            get_player_pickup_arrow,
+            set_player_pickup_arrow,
+            PlayerPickupArrowEvent,
+            "player-pickup-arrow"
+        ),
+        (
+            get_player_recipe_book_click,
+            set_player_recipe_book_click,
+            PlayerRecipeBookClickEvent,
+            "player-recipe-book-click"
+        ),
+        (
+            get_player_recipe_book_settings_change,
+            set_player_recipe_book_settings_change,
+            PlayerRecipeBookSettingsChangeEvent,
+            "player-recipe-book-settings-change"
+        ),
+        (
+            get_player_recipe_discover,
+            set_player_recipe_discover,
+            PlayerRecipeDiscoverEvent,
+            "player-recipe-discover"
+        ),
+        (
+            get_player_register_channel,
+            set_player_register_channel,
+            PlayerRegisterChannelEvent,
+            "player-register-channel"
+        ),
+        (
+            get_player_spawn_location,
+            set_player_spawn_location,
+            PlayerSpawnLocationEvent,
+            "player-spawn-location"
+        ),
+        (
+            get_player_unregister_channel,
+            set_player_unregister_channel,
+            PlayerUnregisterChannelEvent,
+            "player-unregister-channel"
+        ),
+        (
+            get_raid_finish,
+            set_raid_finish,
+            RaidFinishEvent,
+            "raid-finish"
+        ),
+        (
+            get_raid_spawn_wave,
+            set_raid_spawn_wave,
+            RaidSpawnWaveEvent,
+            "raid-spawn-wave"
+        ),
         (get_raid_stop, set_raid_stop, RaidStopEvent, "raid-stop"),
-        (get_raid_trigger, set_raid_trigger, RaidTriggerEvent, "raid-trigger"),
-        (get_lightning_strike, set_lightning_strike, LightningStrikeEvent, "lightning-strike"),
+        (
+            get_raid_trigger,
+            set_raid_trigger,
+            RaidTriggerEvent,
+            "raid-trigger"
+        ),
+        (
+            get_lightning_strike,
+            set_lightning_strike,
+            LightningStrikeEvent,
+            "lightning-strike"
+        ),
     );
 
     fn drop(&mut self, rep: Resource<Event>) -> wasmtime::Result<()> {

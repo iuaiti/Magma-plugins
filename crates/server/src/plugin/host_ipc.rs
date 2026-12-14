@@ -1,7 +1,7 @@
+use crate::plugin::PluginRuntime;
 use crate::plugin::bindings::generated::pumpkin::plugin::ipc;
 use crate::plugin::state::{HostAction, PluginState};
 use crate::plugin::v2::host_core::extract_immediate_ipc_actions;
-use crate::plugin::PluginRuntime;
 
 impl ipc::Host for PluginState {
     fn send_ipc_message(

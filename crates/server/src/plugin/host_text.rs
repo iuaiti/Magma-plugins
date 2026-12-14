@@ -646,7 +646,10 @@ impl PluginState {
             .ok_or_else(|| wasmtime::format_err!("stale text-component handle"))
     }
 
-    pub(crate) fn text_ref(&self, handle: &Resource<TextComponent>) -> wasmtime::Result<&PluginText> {
+    pub(crate) fn text_ref(
+        &self,
+        handle: &Resource<TextComponent>,
+    ) -> wasmtime::Result<&PluginText> {
         self.texts
             .get(handle.rep())
             .ok_or_else(|| wasmtime::format_err!("stale text-component handle"))

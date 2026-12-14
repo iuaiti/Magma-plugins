@@ -3654,23 +3654,17 @@ fn v2_dual_abi_coexistence_and_cross_abi_ipc() {
         .expect("v1 ipc call");
     assert!(matches!(missing, Err(())));
 
-    let v1_to_v2 = v1_ipc::Host::send_ipc_message(
-        &mut v1_sender,
-        "v2-ipc-echo".to_owned(),
-        b"hello".to_vec(),
-    )
-    .expect("v1->v2 ipc");
+    let v1_to_v2 =
+        v1_ipc::Host::send_ipc_message(&mut v1_sender, "v2-ipc-echo".to_owned(), b"hello".to_vec())
+            .expect("v1->v2 ipc");
     assert_eq!(v1_to_v2, Ok(Ok(b"pong".to_vec())));
 
     {
         let held = host.shared_plugin(v2_id).expect("shared v2 entry");
         let _guard = held.lock().expect("lock v2 plugin");
-        let reentrant = v1_ipc::Host::send_ipc_message(
-            &mut v1_sender,
-            "v2-ipc-echo".to_owned(),
-            vec![9],
-        )
-        .expect("reentrant check");
+        let reentrant =
+            v1_ipc::Host::send_ipc_message(&mut v1_sender, "v2-ipc-echo".to_owned(), vec![9])
+                .expect("reentrant check");
         assert!(
             matches!(reentrant, Ok(Err(ref msg)) if msg.contains("reentrant IPC")),
             "expected reentrancy guard error, got: {reentrant:?}"
@@ -3699,22 +3693,24 @@ fn v2_dual_abi_coexistence_and_cross_abi_ipc() {
     rt.block_on(async {
         store
             .run_concurrent(async move |accessor| {
-                let to_v1 = <HasSelf<PluginState> as V2IpcHostWithStore<PluginState>>::send_ipc_message(
-                    accessor,
-                    "magma-test-plugin".to_owned(),
-                    vec![1, 2],
-                )
-                .await
-                .expect("v2->v1 ipc");
+                let to_v1 =
+                    <HasSelf<PluginState> as V2IpcHostWithStore<PluginState>>::send_ipc_message(
+                        accessor,
+                        "magma-test-plugin".to_owned(),
+                        vec![1, 2],
+                    )
+                    .await
+                    .expect("v2->v1 ipc");
                 assert_eq!(to_v1, Ok(Err("ipc not implemented".to_owned())));
 
-                let to_v2 = <HasSelf<PluginState> as V2IpcHostWithStore<PluginState>>::send_ipc_message(
-                    accessor,
-                    "v2-ipc-echo".to_owned(),
-                    vec![3, 4],
-                )
-                .await
-                .expect("v2->v2 ipc");
+                let to_v2 =
+                    <HasSelf<PluginState> as V2IpcHostWithStore<PluginState>>::send_ipc_message(
+                        accessor,
+                        "v2-ipc-echo".to_owned(),
+                        vec![3, 4],
+                    )
+                    .await
+                    .expect("v2->v2 ipc");
                 assert_eq!(to_v2, Ok(Ok(b"pong".to_vec())));
             })
             .await
@@ -3729,11 +3725,15 @@ fn v2_dual_abi_coexistence_and_cross_abi_ipc() {
 fn v2_host_methods_and_event_slot_semantics() {
     use std::sync::{Arc, Mutex};
 
-    use wasmtime::{Config, Engine, Store, component::{HasSelf, Resource}};
+    use wasmtime::{
+        Config, Engine, Store,
+        component::{HasSelf, Resource},
+    };
 
     use crate::plugin::IpcRouter;
     use crate::plugin::bindings::generated::pumpkin::plugin::java_packets::{
-        ClientboundPacket as V1JavaClientboundPacket, ConfigCPluginMessage as V1ConfigCPluginMessage,
+        ClientboundPacket as V1JavaClientboundPacket,
+        ConfigCPluginMessage as V1ConfigCPluginMessage,
     };
     use crate::plugin::bridge::{
         HostBridge, LivePlayerState, ServerExtendedInfo, ServerTickInfoWire,
@@ -3769,17 +3769,19 @@ fn v2_host_methods_and_event_slot_semantics() {
     let alice_for_bridge = alice.clone();
 
     let bridge = HostBridge::from_fn(move |query| match query {
-        HostQuery::ServerGetExtendedInfo => HostReply::ServerExtendedInfo(Box::new(ServerExtendedInfo {
-            difficulty_locked: false,
-            spawn_protection_radius: 16,
-            port: 25577,
-            java_ip: "127.0.0.1".to_owned(),
-            pvp_enabled: true,
-            whitelist_enforced: false,
-            op_permission_level: 4,
-            idle_timeout: 0,
-            default_gamemode: 0,
-        })),
+        HostQuery::ServerGetExtendedInfo => {
+            HostReply::ServerExtendedInfo(Box::new(ServerExtendedInfo {
+                difficulty_locked: false,
+                spawn_protection_radius: 16,
+                port: 25577,
+                java_ip: "127.0.0.1".to_owned(),
+                pvp_enabled: true,
+                whitelist_enforced: false,
+                op_permission_level: 4,
+                idle_timeout: 0,
+                default_gamemode: 0,
+            }))
+        }
         HostQuery::ServerGetTickInfo => HostReply::ServerTickInfo(Box::new(ServerTickInfoWire {
             tick_rate: 20.0,
             is_frozen: false,
@@ -3880,8 +3882,8 @@ fn v2_host_methods_and_event_slot_semantics() {
         V2HostServer::get_java_ip(&mut state, Resource::new_borrow(srv.rep())).expect("java ip"),
         "127.0.0.1"
     );
-    let tick_info =
-        V2HostServer::get_tick_info(&mut state, Resource::new_borrow(srv.rep())).expect("tick info");
+    let tick_info = V2HostServer::get_tick_info(&mut state, Resource::new_borrow(srv.rep()))
+        .expect("tick info");
     assert_eq!(tick_info.tick_count, 42);
     assert_eq!(tick_info.tick_times_nanos, vec![1_000_000]);
     assert!(
@@ -3900,24 +3902,18 @@ fn v2_host_methods_and_event_slot_semantics() {
             .expect("exp to level"),
         17
     );
-    assert_eq!(
-        V2HostPlayer::get_last_death_location(&mut state, Resource::new_borrow(p.rep()))
-            .expect("last death"),
-        Some((
-            "minecraft:overworld".to_owned(),
-            BlockPos { x: 1, y: 64, z: -2 }
-        ))
-    );
-    assert_eq!(
+    let death = V2HostPlayer::get_last_death_location(&mut state, Resource::new_borrow(p.rep()))
+        .expect("last death")
+        .expect("some death");
+    assert_eq!(death.0, "minecraft:overworld");
+    assert_eq!((death.1.x, death.1.y, death.1.z), (1, 64, -2));
+    let respawn =
         V2HostPlayer::get_respawn_location_full(&mut state, Resource::new_borrow(p.rep()))
-            .expect("respawn full"),
-        Some((
-            "minecraft:the_nether".to_owned(),
-            BlockPos { x: 10, y: 70, z: 20 },
-            90.0,
-            15.0
-        ))
-    );
+            .expect("respawn full")
+            .expect("some respawn");
+    assert_eq!(respawn.0, "minecraft:the_nether");
+    assert_eq!((respawn.1.x, respawn.1.y, respawn.1.z), (10, 70, 20));
+    assert_eq!((respawn.2, respawn.3), (90.0, 15.0));
     let jp = V2HostPlayer::as_java(&mut state, Resource::new_borrow(p.rep()))
         .expect("as_java")
         .expect("java player");
@@ -3966,7 +3962,7 @@ fn v2_host_methods_and_event_slot_semantics() {
         .expect("matching variant");
     assert_eq!(ping_got.hostname, "play.example.com");
     let _ = take_v2_text(&mut state, ping_got.motd);
-    let new_motd = push_v2_text(&mut state, PluginText::plain("New MOTD"));
+    let new_motd = push_v2_text(&mut state, PluginText::plain("New MOTD".to_owned()));
     let ro_set = V2HostEvent::set_server_list_ping(
         &mut state,
         Resource::new_borrow(ro_rep),
@@ -3998,7 +3994,7 @@ fn v2_host_methods_and_event_slot_semantics() {
         },
         true,
     );
-    let rw_motd = push_v2_text(&mut state, PluginText::plain("Updated MOTD"));
+    let rw_motd = push_v2_text(&mut state, PluginText::plain("Updated MOTD".to_owned()));
     let rw_set = V2HostEvent::set_server_list_ping(
         &mut state,
         Resource::new_borrow(rw_rep),
@@ -4080,13 +4076,14 @@ fn v2_host_methods_and_event_slot_semantics() {
     rt.block_on(async {
         store
             .run_concurrent(async move |accessor| {
-                let denied = <HasSelf<PluginState> as V2HostServerWithStore<PluginState>>::shutdown(
-                    accessor,
-                    Resource::new_borrow(srv_rep),
-                    true,
-                )
-                .await
-                .expect("shutdown call");
+                let denied =
+                    <HasSelf<PluginState> as V2HostServerWithStore<PluginState>>::shutdown(
+                        accessor,
+                        Resource::new_borrow(srv_rep),
+                        true,
+                    )
+                    .await
+                    .expect("shutdown call");
                 assert!(denied.is_err());
 
                 accessor.with(|mut access| {
@@ -4095,13 +4092,14 @@ fn v2_host_methods_and_event_slot_semantics() {
                         .requested_permissions
                         .push("server.shutdown".to_owned());
                 });
-                let allowed = <HasSelf<PluginState> as V2HostServerWithStore<PluginState>>::shutdown(
-                    accessor,
-                    Resource::new_borrow(srv_rep),
-                    true,
-                )
-                .await
-                .expect("shutdown call with perm");
+                let allowed =
+                    <HasSelf<PluginState> as V2HostServerWithStore<PluginState>>::shutdown(
+                        accessor,
+                        Resource::new_borrow(srv_rep),
+                        true,
+                    )
+                    .await
+                    .expect("shutdown call with perm");
                 assert_eq!(allowed, Ok(()));
             })
             .await

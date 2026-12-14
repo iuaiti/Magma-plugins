@@ -21,7 +21,7 @@ use crate::plugin::bridge::{CachedPermissionDefault, HostBridge};
 use crate::plugin::dynamic_event::PluginEvent;
 use crate::plugin::host_server::permission_level_to_u8;
 use crate::plugin::state::{
-    HostAction, IpcRouter, PluginCommandArgValue, PluginState, SenderSnapshot, ServerSnapshot,
+    HostAction, PluginCommandArgValue, PluginState, SenderSnapshot, ServerSnapshot,
 };
 use crate::plugin::v2::bindings::generated::exports::pumpkin::plugin::metadata::PluginMetadata as V2PluginMetadata;
 use crate::plugin::v2::bindings::generated::pumpkin::plugin::command::{
@@ -35,7 +35,7 @@ use crate::plugin::v2::bindings::generated::pumpkin::plugin::server::Server as V
 use crate::plugin::v2::host_command::{push_v2_consumed_args, push_v2_sender};
 use crate::plugin::v2::host_core::{push_v2_context, take_v2_text};
 use crate::plugin::v2::host_server::push_v2_server;
-use crate::plugin::{PluginCommandError, PluginSuggestionResult, SuggestionRequest};
+use crate::plugin::{IpcRouter, PluginCommandError, PluginSuggestionResult, SuggestionRequest};
 
 const _: fn() = || {
     fn assert_send_static<T: Send + 'static>() {}
@@ -67,9 +67,7 @@ fn send_init_once(
     }
 }
 
-fn cache_permissions_snapshot(
-    state: &PluginState,
-) -> HashMap<String, CachedPermissionDefault> {
+fn cache_permissions_snapshot(state: &PluginState) -> HashMap<String, CachedPermissionDefault> {
     state
         .permissions
         .iter()
@@ -211,8 +209,9 @@ impl PluginExportsV2 {
             .component_type()
             .exports(engine)
             .find_map(|(name, _)| {
-                (name == "pumpkin:plugin/metadata" || name.starts_with("pumpkin:plugin/metadata@0.2."))
-                    .then(|| name.to_owned())
+                (name == "pumpkin:plugin/metadata"
+                    || name.starts_with("pumpkin:plugin/metadata@0.2."))
+                .then(|| name.to_owned())
             })
             .ok_or_else(|| wasmtime::format_err!("missing export `pumpkin:plugin/metadata@0.2`"))?;
         let metadata_iface = instance
@@ -235,7 +234,9 @@ impl PluginExportsV2 {
                 .get_typed_func(&mut *store, "handle-command-suggestion")
                 .ok(),
             handle_task: instance.get_typed_func(&mut *store, "handle-task").ok(),
-            handle_ipc_message: instance.get_typed_func(&mut *store, "handle-ipc-message").ok(),
+            handle_ipc_message: instance
+                .get_typed_func(&mut *store, "handle-ipc-message")
+                .ok(),
         })
     }
 }

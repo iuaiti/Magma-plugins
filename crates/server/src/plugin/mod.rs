@@ -648,7 +648,8 @@ impl PluginHost {
                 if let Ok(mut router) = self.ipc_router.lock() {
                     router.insert(router_key, shared);
                 }
-                let remaining = self.consume_host_actions(plugin_id, raw_actions, opts.current_tick);
+                let remaining =
+                    self.consume_host_actions(plugin_id, raw_actions, opts.current_tick);
                 Ok((plugin_id, remaining))
             }
             PluginAbi::V2 => {
@@ -713,7 +714,8 @@ impl PluginHost {
                 if let Ok(mut router) = self.ipc_router.lock() {
                     router.insert(router_key, shared);
                 }
-                let remaining = self.consume_host_actions(plugin_id, raw_actions, opts.current_tick);
+                let remaining =
+                    self.consume_host_actions(plugin_id, raw_actions, opts.current_tick);
                 Ok((plugin_id, remaining))
             }
         }
@@ -847,7 +849,9 @@ impl PluginHost {
                             trapped,
                         ))
                     }
-                    PluginRuntime::V2(handle) => Some(DispatchStep::V2(plugin_name, handle.clone())),
+                    PluginRuntime::V2(handle) => {
+                        Some(DispatchStep::V2(plugin_name, handle.clone()))
+                    }
                 }
             })() else {
                 continue;
@@ -1015,8 +1019,15 @@ impl PluginHost {
         };
         let snapshot_for_recovery = snapshot.clone();
         enum ExecStep {
-            V1(Result<Result<i32, PluginCommandError>, String>, Vec<HostAction>),
-            V2(V2PluginHandle),
+            V1(
+                Result<Result<i32, PluginCommandError>, String>,
+                Vec<HostAction>,
+            ),
+            V2 {
+                handle: V2PluginHandle,
+                sender: SenderSnapshot,
+                args: HashMap<String, PluginCommandArgValue>,
+            },
         }
         let step = {
             let mut guard = entry
@@ -1071,12 +1082,20 @@ impl PluginHost {
                     };
                     ExecStep::V1(outcome, raw_actions)
                 }
-                PluginRuntime::V2(handle) => ExecStep::V2(handle.clone()),
+                PluginRuntime::V2(handle) => ExecStep::V2 {
+                    handle: handle.clone(),
+                    sender,
+                    args,
+                },
             }
         };
         let (outcome, raw_actions) = match step {
             ExecStep::V1(outcome, raw_actions) => (outcome, raw_actions),
-            ExecStep::V2(handle) => {
+            ExecStep::V2 {
+                handle,
+                sender,
+                args,
+            } => {
                 let res = handle.execute_command_blocking(
                     command_id,
                     sender,
@@ -1115,7 +1134,11 @@ impl PluginHost {
         let snapshot_for_recovery = snapshot.clone();
         enum SuggestStep {
             V1(Result<PluginSuggestionResult, String>, Vec<HostAction>),
-            V2(V2PluginHandle),
+            V2 {
+                handle: V2PluginHandle,
+                sender: SenderSnapshot,
+                request: SuggestionRequest,
+            },
         }
         let step = {
             let mut guard = entry
@@ -1164,12 +1187,20 @@ impl PluginHost {
                     };
                     SuggestStep::V1(result, raw_actions)
                 }
-                PluginRuntime::V2(handle) => SuggestStep::V2(handle.clone()),
+                PluginRuntime::V2(handle) => SuggestStep::V2 {
+                    handle: handle.clone(),
+                    sender,
+                    request,
+                },
             }
         };
         let (result, raw_actions) = match step {
             SuggestStep::V1(result, raw_actions) => (result, raw_actions),
-            SuggestStep::V2(handle) => {
+            SuggestStep::V2 {
+                handle,
+                sender,
+                request,
+            } => {
                 let res = handle.suggest_command_blocking(
                     handler_id,
                     sender,
@@ -1200,7 +1231,16 @@ impl PluginHost {
         self.scheduler.remove_plugin(plugin_id);
         let entry = self.plugins.get(plugin_id).cloned()?;
         let outcome: wasmtime::Result<(String, Vec<HostAction>)> = (|| {
-            let (old_runtime, abi, component, instance_pre, label, host_data_dir, compat_dir, capture_logs) = {
+            let (
+                old_runtime,
+                abi,
+                component,
+                instance_pre,
+                label,
+                host_data_dir,
+                compat_dir,
+                capture_logs,
+            ) = {
                 let mut guard = entry
                     .lock()
                     .map_err(|_| wasmtime::format_err!("plugin id {plugin_id} lock poisoned"))?;
@@ -1266,10 +1306,9 @@ impl PluginHost {
                     let plugin_name = metadata.name.clone();
                     let plugin_version = metadata.version.clone();
                     store.data_mut().plugin_name.clone_from(&plugin_name);
-                    store.data_mut().apply_wasi_permissions(
-                        host_data_dir.as_deref(),
-                        &metadata.permissions,
-                    )?;
+                    store
+                        .data_mut()
+                        .apply_wasi_permissions(host_data_dir.as_deref(), &metadata.permissions)?;
                     let ctx = store.data_mut().push_context();
                     let (load_result,) = exports.on_load.call(&mut store, (ctx,))?;
                     if let Err(reason) = load_result {

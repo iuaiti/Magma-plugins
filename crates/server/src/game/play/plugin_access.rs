@@ -116,7 +116,7 @@ impl PlayListener {
         self.swing(commands, hand, super::swing::SwingAnimation::DEFAULT);
     }
 
-    pub(in crate::game) fn send_health_live(&self, commands: &Outbox) {
+    pub(in crate::game) fn send_health_live(&mut self, commands: &Outbox) {
         self.vitals
             .force_send_health(commands, &self.entity_data, &self.food);
     }

@@ -574,7 +574,10 @@ impl HostServer for PluginState {
     }
 
     fn get_spawn_protection_radius(&mut self, _self_: Resource<Server>) -> wasmtime::Result<u32> {
-        Ok(extended_info_live_or_snapshot(self, "server.get-spawn-protection-radius")?.spawn_protection_radius)
+        Ok(
+            extended_info_live_or_snapshot(self, "server.get-spawn-protection-radius")?
+                .spawn_protection_radius,
+        )
     }
 
     fn get_port(&mut self, _self_: Resource<Server>) -> wasmtime::Result<u16> {
@@ -675,7 +678,10 @@ impl HostServer for PluginState {
     }
 
     fn is_whitelist_enforced(&mut self, _self_: Resource<Server>) -> wasmtime::Result<bool> {
-        Ok(extended_info_live_or_snapshot(self, "server.is-whitelist-enforced")?.whitelist_enforced)
+        Ok(
+            extended_info_live_or_snapshot(self, "server.is-whitelist-enforced")?
+                .whitelist_enforced,
+        )
     }
 
     fn get_op_permission_level(
@@ -988,10 +994,9 @@ impl HostOpManager for PluginState {
 
     fn list_ops(&mut self, _self_: Resource<OpManager>) -> wasmtime::Result<Vec<OpEntry>> {
         match self.query_live(HostQuery::ListOps) {
-            Some(HostReply::Ops(ops)) => Ok(ops
-                .into_iter()
-                .map(op_entry_from_snapshot_v2)
-                .collect()),
+            Some(HostReply::Ops(ops)) => {
+                Ok(ops.into_iter().map(op_entry_from_snapshot_v2).collect())
+            }
             Some(other) => Err(unexpected_reply("op-manager.list-ops", other)),
             None => Ok(self
                 .snapshot
@@ -1133,10 +1138,9 @@ impl HostBanManager for PluginState {
         _self_: Resource<BanManager>,
     ) -> wasmtime::Result<Vec<BannedIpEntry>> {
         match self.require_live("ban-manager.list-ip-bans", HostQuery::ListIpBans)? {
-            HostReply::IpBans(entries) => Ok(entries
-                .into_iter()
-                .map(banned_ip_from_record_v2)
-                .collect()),
+            HostReply::IpBans(entries) => {
+                Ok(entries.into_iter().map(banned_ip_from_record_v2).collect())
+            }
             other => Err(unexpected_reply("ban-manager.list-ip-bans", other)),
         }
     }

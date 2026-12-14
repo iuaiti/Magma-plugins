@@ -3490,10 +3490,10 @@ impl Game {
                 HostReply::Unit
             }
             HostQuery::PlayerSendHealth(conn_id) => {
-                let Some(peer) = self.peers.get(&conn_id) else {
+                let Some(peer) = self.peers.get_mut(&conn_id) else {
                     return HostReply::Unavailable;
                 };
-                let Listener::Play(player) = &peer.listener else {
+                let Listener::Play(player) = &mut peer.listener else {
                     return HostReply::Unavailable;
                 };
                 player.send_health_live(&peer.commands);
@@ -3565,13 +3565,7 @@ impl Game {
                 pitch,
                 force,
             } => {
-                let Some(dim) = self
-                    .shared
-                    .world
-                    .levels
-                    .get(level)
-                    .map(|l| l.name.clone())
-                else {
+                let Some(dim) = self.shared.world.levels.get(level).map(|l| l.name.clone()) else {
                     return HostReply::Unavailable;
                 };
                 let Some(player) = self.player_mut(conn_id) else {
@@ -3697,7 +3691,11 @@ impl Game {
                     1 => Some(play::remove_boss_bar(id)),
                     2 => Some(play::boss_bar_progress(id, health)),
                     3 => Some(play::boss_bar_name(id, &title_tag)),
-                    4 => Some(play::boss_bar_style(id, i32::from(color), i32::from(division))),
+                    4 => Some(play::boss_bar_style(
+                        id,
+                        i32::from(color),
+                        i32::from(division),
+                    )),
                     5 => Some(play::boss_bar_properties(id, flags)),
                     _ => None,
                 };
