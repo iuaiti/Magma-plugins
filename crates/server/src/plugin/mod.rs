@@ -52,7 +52,7 @@ use bindings::generated::pumpkin::plugin::server::Server;
 use bridge::{CachedPermissionDefault, ClientCache};
 use dynamic_event::{HandleEventExport, is_supported_event_type, priority_rank};
 use host_scheduler::SchedulerTable;
-use state::{HostAction, PluginState, ServerSnapshot};
+use state::{HostAction, PluginCommandArgValue, PluginState, SenderSnapshot, ServerSnapshot};
 use v2::actor::{V2ActorSpawnParams, V2PluginActor, V2PluginHandle};
 use v2::bindings::{PluginAbi, detect_plugin_abi};
 

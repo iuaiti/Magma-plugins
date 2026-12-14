@@ -793,7 +793,7 @@ impl V2PluginActor {
                                         actions,
                                         trapped: None,
                                     },
-                                    Err(trap) => V2EventOutcome {
+                                    Err(ref trap) => V2EventOutcome {
                                         event: None,
                                         actions,
                                         trapped: Some(format!("{trap:#}")),

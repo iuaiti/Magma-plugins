@@ -109,7 +109,6 @@ use crate::plugin::v2::bindings::generated::pumpkin::plugin::{
         ConfigSPluginMessage as V2ConfigSPluginMessage, SCustomPayload as V2SCustomPayload,
         ServerboundPacket as V2JavaServerboundPacket,
     },
-    player::Player,
     screens::Screen,
     world::World,
 };

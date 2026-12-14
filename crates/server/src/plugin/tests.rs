@@ -3739,10 +3739,9 @@ fn v2_host_methods_and_event_slot_semantics() {
         HostBridge, LivePlayerState, ServerExtendedInfo, ServerTickInfoWire,
     };
     use crate::plugin::state::PluginState;
-    use crate::plugin::v2::bindings::generated::pumpkin::plugin::common::BlockPos;
     use crate::plugin::v2::bindings::generated::pumpkin::plugin::event::{
-        EventType as V2EventType, HostEvent as V2HostEvent, PacketSentEvent, RawPacket,
-        ServerListPingAddress, ServerListPingEvent,
+        EventType as V2EventType, HostEvent as V2HostEvent, RawPacket, ServerListPingAddress,
+        ServerListPingEvent,
     };
     use crate::plugin::v2::bindings::generated::pumpkin::plugin::player::{
         HostJavaPlayer as V2HostJavaPlayer, HostPlayer as V2HostPlayer,
