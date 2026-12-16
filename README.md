@@ -10,6 +10,9 @@
   </a>
 </p>
 
+> [!WARNING]
+> **The repository has now been officially archived and will no longer be maintained, as [pumpkinmc](https://pumpkinmc.org/) is already excellent.** .
+
 **Magma Plugin** is a fork of [Calcite](#upstream) (a Minecraft: Java Edition server written from scratch in Rust; `main` tracks **Minecraft 26.4**, while `mc-26.3` tracks **Minecraft 26.3**) that adds a Dual-ABI WebAssembly plugin host implementing both Pumpkin's frozen **`pumpkin:plugin@0.1.0`** (`v0.1`, synchronous WASI Preview 2) and **`pumpkin:plugin@0.2.0`** (`v0.2`, WASI Preview 3 + WebAssembly Component Model Async) WIT contracts. Plugins run via Wasmtime (`wasmtime` 51, component model + `component-model-async`, Cranelift, `unsafe_code = "forbid"`), with synchronous `v0.1` execution and persistent Tokio `Store::run_concurrent` actors for `v0.2`.
 
 ## Status & Scope
